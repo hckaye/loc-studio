@@ -109,7 +109,7 @@ export default {
 
 ## 確かめ方
 
-計算列の値は、CLI のコマンドには出ません。CLI では、登録されたことを `plugins` で確かめます。
+CLI では、まず、登録されたことを `plugins` で確かめます。
 
 ```sh
 node apps/cli/dist/index.js plugins --project <プロジェクト>
@@ -121,7 +121,28 @@ node apps/cli/dist/index.js plugins --project <プロジェクト>
     mystudio.lines  <- mystudio-columns [project]
 ```
 
-「警告」に「設定の columns[2] の列 "mystudio.lines" は登録されていません」が出ていなければ、設定の `use` は合っています。値は画面の表で確かめます。
+「警告」に「設定の columns[2] の列 "mystudio.lines" は登録されていません」が出ていなければ、設定の `use` は合っています。
+
+計算した値は、`query` に `--limit` と `--columns` を付けて読みます（`--columns` に書くのは、列の ID と言語の ID です）。計算列が返したエラーは、`--json` を付けると、セルの `error` に出ます。設定の `max` を 1 にしたサンプルプロジェクトのコピーでは、本文が 2 行の `CH01_INTRO_003` で、次の出力になりました。
+
+```sh
+node apps/cli/dist/index.js query --project <プロジェクト> --where 'key = CH01_INTRO_003' --limit 1 --columns lines@ja
+```
+
+```
+行:
+  Assets/Text/chapter01.csv  CH01_INTRO_003
+    lines@ja: 2
+```
+
+```json
+"lines@ja": {
+  "value": 2,
+  "error": "1 行を超えています"
+}
+```
+
+`query` は、プロジェクトのフォルダに `.loc-studio/`（共有 DB）を作ります。画面の表での見え方は、画面で確かめます。
 
 サービス層の `rows()` を呼んで確かめた結果は次のとおりです。サンプルプロジェクトのコピーで、設定を `{ "use": "mystudio.lines", "id": "lines", "options": { "max": 0 } }` と `{ "use": "builtin.length", "id": "len" }` にすると、行 `UI_OK` のセル `lines@ja` は `{"value":1,"error":"0 行を超えています"}`、セル `len@ja` は `{"value":2}` でした。画面でのセルの表示は確かめていません。
 

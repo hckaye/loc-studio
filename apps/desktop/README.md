@@ -109,6 +109,7 @@ npm run check:desktop
 - 2026-11-17 に Windows 11（x64）で、0.4.0 の配布物（`loc-studio Setup 0.4.0.exe`、`loc-studio-0.4.0-win.zip`）を `npm run build:web` と `npm run dist:desktop` で作り、`npm run check:desktop`（42 項目）がすべて通りました。インストーラーの実行は、この版でも確かめていません。
 - 2026-11-18 に Windows 11（x64）で、0.5.0 の配布物（`loc-studio Setup 0.5.0.exe`、`loc-studio-0.5.0-win.zip`）を `npm run build:web` と `npm run dist:desktop` で作り、`npm run check:desktop`（42 項目）がすべて通りました。この版で足した LLM のプラグイン（翻訳の評価、プロンプトの設定）と、一括アクションからの生成は、配布物では操作していません（本番ビルドのサーバーに対する `npm run check:browser` で確かめています）。インストーラーの実行は、この版でも確かめていません。
 - 同じ日に、0.5.1 の配布物（`loc-studio Setup 0.5.1.exe`、`loc-studio-0.5.1-win.zip`）を `npm run build:web` と `npm run dist:desktop` で作り、`npm run check:desktop`（42 項目）がすべて通りました。0.5.1 は文書を足した版で、プログラムのコードは 0.5.0 と同じです。インストーラーの実行は、この版でも確かめていません。
+- 2026-11-30 に Windows 11（x64）で、0.5.2 の配布物（`loc-studio Setup 0.5.2.exe`、`loc-studio-0.5.2-win.zip`）を `npm run build:web` と `npm run dist:desktop` で作り、`npm run check:desktop`（42 項目）がすべて通りました。0.5.2 も文書を足した版で、プログラムのコードは 0.5.0 と同じです。インストーラーの実行は、この版でも確かめていません。
 
 コードを読んで確認しただけのことは次のとおりです。
 

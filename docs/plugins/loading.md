@@ -155,7 +155,7 @@ import words from "./words.json";
 import { helper } from "./helper";
 ```
 
-上の構成（`tiny-dep` は CommonJS のパッケージ）を、CLI と、サービス層の信頼の確認つきの読み込みの両方で確かめました。信頼の確認の対象のファイルには、`helper.ts`、`index.ts`、`words.json` と、`node_modules/tiny-dep` の中のファイルが入りました。ES モジュールだけを配るパッケージは確かめていません。
+上の構成（`tiny-dep` は CommonJS のパッケージ）を、CLI と、サービス層の信頼の確認つきの読み込みの両方で確かめました。信頼の確認の対象のファイルには、`helper.ts`、`index.ts`、`words.json` と、`node_modules/tiny-dep` の中のファイルが入りました。ES モジュールだけを配るパッケージ（string-width 9.0.0）を同じ形で置いた場合と、npm パッケージを 1 つのファイルにバンドルする手順は、[llm-authoring.md](llm-authoring.md#npm-パッケージを使うプラグインをバンドルする) にあります。
 
 単一ファイルのプラグインは、同じフォルダにある補助のファイルを相対 import できます。補助のファイルは、プラグインとして読み込まれないよう、名前を `_` で始めます（`import { shout } from "./_shared"`）。
 

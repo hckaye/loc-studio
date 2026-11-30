@@ -25,6 +25,7 @@
 | [plugins/settings.md](plugins/settings.md) | プラグインの設定（項目の宣言、プラグインごとの設定ファイル、設定の画面での編集） |
 | [plugins/loading.md](plugins/loading.md) | 読み込みの決まり（プラグインフォルダと層、`plugin.json`、TypeScript、SDK の import） |
 | [plugins/trust.md](plugins/trust.md) | 画面での信頼の確認、import の条件、個人のプラグインの制限 |
+| [plugins/llm-authoring.md](plugins/llm-authoring.md) | LLM にプラグインを書かせるときに、そのまま読ませる決まり（書き出し方、import、npm パッケージのバンドル、確かめ方） |
 | [bundled-plugins/](bundled-plugins/README.md) | 同梱のプラグイン（`@loc-studio/builtin`、`@loc-studio/plugin-llm`）の使い方、設定項目、設計、実装。同じ種類のプラグインを書くときの、実装の例としても読める |
 
 ## 拡張ポイントの種類
@@ -263,6 +264,7 @@ node apps/cli/dist/index.js plugins --project <プロジェクト>
 | --- | --- | --- |
 | `plugins` の「プラグイン」に出ず、エラーもない | 置き場所が対象外。プラグインフォルダの下の階層にある、名前が `_` か `.` で始まる、`*.test.*` や `.d.ts` である、フォルダに `plugin.json` も `index.*` もない、のどれか | `<プロジェクト>/loc-studio-plugins/` の直下に置く。フォルダ形式なら `index.ts` を作る。「探したプラグインフォルダ」に出るパスが、置いた場所と同じか確かめる |
 | 読み込みエラー「既定のエクスポート（export default）がありません。」 | `export const plugin = ...` のように、名前付きで書き出している | `export default` で書き出す |
+| `plugins` の「プラグイン」に、ファイル名かフォルダ名を名前にした、版が `-` のプラグインとして出て、「登録された実装」には何も出ない。エラーもない | 既定のエクスポートが、プラグインを包んだオブジェクトになっている。`export default { plugin: ... }` と書いた、CommonJS に変換したファイル（`exports.default = ...`）を `.cjs` で置いた、CommonJS の形式でバンドルした、のどれか | プラグインのオブジェクトそのものを `export default` で書き出す。バンドルは ES モジュールの形式にする（[llm-authoring.md](plugins/llm-authoring.md#入口のファイルの書き方)） |
 | 読み込みエラー「validators[0]（"x"） に関数 validate がありません。」「validators[0]（"x"） の version は文字列にしてください。」 | 必須の項目が足りない | [守る決まり](#守る決まり)の表の項目を足す |
 | 読み込みエラー「validators は配列にしてください。」 | 欄に、配列でない値を書いている | `validators: [ ... ]` のように配列にする |
 | 読み込みエラー「Cannot find module '...'」 | import したパッケージかファイルが見つからない | 相対パスを確かめる。パッケージはプラグイン自身の `node_modules` に置く |
@@ -301,7 +303,7 @@ CLI の `plugins` の「警告」に出るのは、`tree`、`formats`、`syntaxe
 | フォーマット | [format.md](plugins/format.md) | CLI: `tree`、`validate`、`run`、`save` | 同じ |
 | ツリー（フォルダ 1 つを並べる例） | [tree.md](plugins/tree.md) | CLI: `tree`。サービス層: `setText`、`save`（外で書き換えたあとの保存を含む） | Windows で初めて確かめた |
 | ツリー、外部 API の列ソース | [tree.md](plugins/tree.md)、[source.md](plugins/source.md) | モック API と CLI: `tree`、`status`。保存と競合は `packages/server/src/remote-example.test.ts` | CLI の `tree` と `status`、トークンがないときのエラー |
-| 計算列 | [column.md](plugins/column.md) | サービス層: `rows`。CLI: `plugins` | 同じ（`max` が 0 の場合） |
+| 計算列 | [column.md](plugins/column.md) | サービス層: `rows`。CLI: `plugins`。CLI の `query` で値を読む確かめ方は、2026-11-30 に足して確かめた（`max` が 1 の場合） | 同じ（`max` が 0 の場合） |
 | 列と列ソース | [source.md](plugins/source.md) | CLI: `set`。サービス層: `rows` | 同じ |
 | レビューの列ソース | [source.md](plugins/source.md) | サービス層: `postReview`、`reviews`、`rows` | 同じ |
 | 生成器 | [generator.md](plugins/generator.md) | CLI: `generate`（`--dry-run`、本実行、再実行） | 同じ |
@@ -309,6 +311,7 @@ CLI の `plugins` の「警告」に出るのは、`tree`、`formats`、`syntaxe
 | アクション（レビューの転載先） | [action.md](plugins/action.md) | サービス層: `postReview`（`forward: true`） | 同じ |
 | 独自描画 | [renderer.md](plugins/renderer.md) | 本番ビルドのサーバー: `trustPlugins`、`info`、`GET /api/renderer/<id>`。jsdom で `render`。headless の Chrome で表示 | 信頼のあとに `info().renderers` に出ることと、列の値の保存だけ |
 | フォルダ形式での npm パッケージの import | [loading.md](plugins/loading.md) | CLI: `plugins`、`validate`。サービス層: 信頼の確認つきの読み込み | Windows で初めて確かめた |
+| npm パッケージのバンドルと、ES モジュールだけを配るパッケージ（string-width 9.0.0）の import | [llm-authoring.md](plugins/llm-authoring.md) | CLI: `plugins`、`validate`。コア: 信頼の確認つきの読み込み（`loadPluginDirs`） | 2026-11-30 に Windows で初めて確かめた |
 
 サービス層を `pluginTrust: "prompt"`（画面のローカルモードと同じ）で開き、設定ファイルとプラグインを信頼したあとに、この文書群のすべての例と、`examples/sample-project`、`examples/remote-project` のプラグインが、読み込みエラーなしで読み込まれることも確かめました。TypeScript の例は、`strict`、`noUncheckedIndexedAccess`、`verbatimModuleSyntax` を有効にした `tsc` で、SDK の型に対して型検査が通ることを確かめています。どちらも、Windows でやり直して同じ結果でした。
 
@@ -316,5 +319,4 @@ CLI の `plugins` の「警告」に出るのは、`tree`、`formats`、`syntaxe
 
 - 画面（ブラウザ）での、これらのプラグインの動作と、信頼のダイアログの操作。説明はコードに基づきます。独自描画は、headless の Chrome で表示だけを確かめました。
 - 自作のツリープロバイダーと、外部 API の列ソースの、実際の外部サービスに対する動作。確かめたのはモック API だけです。
-- ES モジュールだけを配る npm パッケージの import。確かめたのは、プラグインの `node_modules` に置いた CommonJS のパッケージです。
 - 別のコピーの SDK が読み込まれる環境（バンドルした画面のビルドなど）での、エラークラスの照合（[loading.md](plugins/loading.md#sdk-の-import)）。

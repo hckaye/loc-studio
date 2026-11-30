@@ -1,6 +1,6 @@
 {
   "name": "@loc-studio/desktop",
-  "version": "0.5.1",
+  "version": "0.5.2",
   "private": true,
   "description": "loc-studio デスクトップ版（Electron の殻）",
   "author": "loc-studio",

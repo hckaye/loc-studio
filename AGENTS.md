@@ -26,6 +26,7 @@ Postgres を使うテストは、環境変数 `LOC_STUDIO_TEST_PG_URL` に接続
 | すること | 読む文書 |
 | --- | --- |
 | プラグインを新しく書く（種類の選び方、置いてから確かめるまでの手順、守る決まり、うまく動かないときの直し方） | [docs/PLUGINS.md](docs/PLUGINS.md) |
+| プラグインを LLM に書かせる。npm パッケージを使うプラグインをバンドルする | [docs/plugins/llm-authoring.md](docs/plugins/llm-authoring.md)（書き出し方、import、バンドルの決まりと、確かめ方。LLM にそのまま読ませる） |
 | 種類ごとの interface と、動かして確かめた例を見る | `docs/plugins/` の、種類ごとのページ（[validator](docs/plugins/validator.md)、[syntax](docs/plugins/syntax.md)、[format](docs/plugins/format.md)、[tree](docs/plugins/tree.md)、[column](docs/plugins/column.md)、[source](docs/plugins/source.md)、[generator](docs/plugins/generator.md)、[action](docs/plugins/action.md)、[hook](docs/plugins/hook.md)、[renderer](docs/plugins/renderer.md)） |
 | プラグインから DB、秘密情報、`fetch` を使う。設定の項目を宣言する。読み込みと信頼の決まりを確かめる | [host.md](docs/plugins/host.md)、[settings.md](docs/plugins/settings.md)、[loading.md](docs/plugins/loading.md)、[trust.md](docs/plugins/trust.md) |
 | 同梱のプラグインの動きと設定を知る。同じ種類の実装の例を読む | [docs/bundled-plugins/](docs/bundled-plugins/README.md)（プラグインごとに、ユーザーガイド、設定項目、設計、実装） |
