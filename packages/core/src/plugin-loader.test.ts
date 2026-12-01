@@ -242,3 +242,28 @@ describe("validatePluginShape", () => {
     expect(validatePluginShape({ name: "bad", actions: [{ ...action, runBatch: true }] })).toEqual(['actions[0]（"a"） の runBatch は関数にしてください。']);
   });
 });
+
+describe("秘密情報の宣言（Plugin.secrets）の形", () => {
+  it("正しい宣言には、問題がない（宣言がなくてもよい）", () => {
+    expect(validatePluginShape({ name: "ok" })).toEqual([]);
+    expect(validatePluginShape({ name: "ok", secrets: [] })).toEqual([]);
+    expect(validatePluginShape({ name: "ok", secrets: [{ name: "a.key", label: "キー" }, { name: "b.token", label: "トークン", description: "どこで手に入るか" }] })).toEqual([]);
+  });
+
+  it("誤りは、どの宣言の何が誤りかを添えて返す", () => {
+    expect(validatePluginShape({ name: "bad", secrets: {} })).toEqual(["secrets は配列にしてください。"]);
+    expect(
+      validatePluginShape({
+        name: "bad",
+        secrets: ["a", { label: "名前なし" }, { name: "" , label: "空" }, { name: "x" }, { name: "x", label: "重複", description: 1 }],
+      }),
+    ).toEqual([
+      "secrets[0] はオブジェクトにしてください。",
+      "secrets[1] の name は空でない文字列にしてください。",
+      "secrets[2] の name は空でない文字列にしてください。",
+      'secrets[3]（"x"） の label は空でない文字列にしてください。',
+      'secrets[4]（"x"） の name が重複しています。',
+      'secrets[4]（"x"） の description は文字列にしてください。',
+    ]);
+  });
+});

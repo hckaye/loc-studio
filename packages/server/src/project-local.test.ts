@@ -3,6 +3,7 @@
  * 値の優先順位は、個人の設定フォルダ（settings.json）、loc-studio.local.json、プロジェクトの設定の順。
  * 一時のプロジェクトに本物のファイルを置き、サービス層を通して確かめる。
  */
+import { existsSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -94,7 +95,7 @@ describe("settings の欄（ローカル設定と同じキー）", () => {
 });
 
 describe("project の欄（プロジェクト設定の上書き）", () => {
-  it("最上位のキーを置き換え、null はそのキーを省略したことにする。上書きしたキーは、設定の画面からは変えられない", async () => {
+  it("最上位のキーを置き換え、null はそのキーを省略したことにする。チームの設定ファイルの値は、上書きとは別に見られて、変えられる", async () => {
     await putLocal({ project: { name: "Mine", languageSets: { mine: ["ja"] }, validators: null } });
     const ws = await tp.open();
     const info = await ws.info();
@@ -104,22 +105,22 @@ describe("project の欄（プロジェクト設定の上書き）", () => {
     expect(s.projectFromLocal).toEqual(["name", "languageSets", "validators"]);
     expect(s.project.name).toBe("Mine");
     expect(s.project.validators).toBeUndefined();
+    // 置き場所ごとの値: チームの設定ファイルの値（projectBase）と、上書き（projectLocal）。
+    expect(s.projectBase.name).toBe("SampleGame");
+    expect(Array.isArray(s.projectBase.validators)).toBe(true);
+    expect(s.projectLocal).toEqual({ name: "Mine", languageSets: { mine: ["ja"] }, validators: null });
 
-    const before = await tp.read("loc-studio.project.json");
-    const err = await ws.updateProjectSettings({ patch: { name: "x", grid: { pinCommon: false } } }).catch((e: unknown) => e as { code: string; message: string; data: unknown });
-    expect(err).toMatchObject({ code: "locked", data: { keys: ["name"] } });
-    expect((err as { message: string }).message).toContain(`${localFile()} の project`);
-    expect(await tp.read("loc-studio.project.json")).toBe(before);
-
-    // 上書きしていないキーは変えられる。そのとき、上書きの値をチームの設定ファイルに書かない。
-    const next = await ws.updateProjectSettings({ patch: { grid: { pinCommon: false } } });
+    // チームの設定ファイルは、上書きしているキーも変えられる。この PC では、上書きの値のまま動く。上書きの値を、チームの設定ファイルに書かない。
+    const next = await ws.updateProjectSettings({ patch: { name: "Team2", grid: { pinCommon: false } } });
     expect(next.name).toBe("Mine");
     expect(next.grid.pinCommon).toBe(false);
     const written = JSON.parse(await tp.read("loc-studio.project.json")) as Record<string, unknown>;
-    expect(written.name).toBe("SampleGame");
+    expect(written.name).toBe("Team2");
     expect(written.languageSets).toBeUndefined();
     expect(Array.isArray(written.validators)).toBe(true);
     expect(written.grid).toEqual({ pinCommon: false });
+    expect((await ws.settings()).projectBase.name).toBe("Team2");
+    expect(JSON.parse(await tp.read(LOCAL))).toEqual({ project: { name: "Mine", languageSets: { mine: ["ja"] }, validators: null } });
   });
 
   it("保存先（storage）を上書きすると、その PC だけ別の共有 DB を使う", async () => {
@@ -332,6 +333,228 @@ describe("Web モード", () => {
       expect(s?.projectLocalFile).toBe("");
       expect(s?.projectFromLocal).toEqual([]);
       expect(s?.local.filter((x) => x.source === "projectLocal")).toEqual([]);
+      expect(s?.projectLocal).toEqual({});
+      expect(s?.localScopes.projectLocal).toEqual({});
     }
+  });
+
+  it("置き場所ごとの値（projectBase）でも、基盤の項目は、サーバーの管理者にだけ返す", async () => {
+    const ws = await tp.open({ webMode: { allowedEnv: [], pluginDirRoots: [tp.root] } });
+    const settingsOf = async (call: CallContext) => {
+      const r = await dispatch(ws, "settings", {}, call);
+      return "result" in r ? (r.result as Awaited<ReturnType<Workspace["settings"]>>) : undefined;
+    };
+    // サンプルの設定には、基盤の項目（tree、formats）と、manage の役割が変えられる項目（languages）がある。
+    const manager = await settingsOf(as("m", "manager"));
+    expect(Object.keys(manager!.projectBase).filter((k) => ["tree", "formats", "storage", "generators"].includes(k))).toEqual([]);
+    expect(manager!.projectBase.languages).toHaveLength(4);
+    expect(manager!.projectBase.name).toBe("SampleGame");
+    const admin = await settingsOf(as("a", "manager", true));
+    expect(admin!.projectBase.tree).toBeDefined();
+    expect(admin!.projectBase.formats).toBeDefined();
+  });
+});
+
+describe("設定の画面から書く（updateProjectLocal）", () => {
+  const readLocal = async () => JSON.parse(await tp.read(LOCAL)) as unknown;
+
+  it("settings: 指定したキーだけを書き、null で消す。秘密情報は、書いた値でプラグインが動き、一覧には値を出さない。すべて消えたら、ファイルを残さない", async () => {
+    const ws = await tp.open();
+    expect(existsSync(localFile())).toBe(false);
+    let info = await ws.updateProjectLocal({ settings: { "ui.theme": "dark", "secrets.llm.apiKey": "sk-screen" } });
+    expect(info.localSettings["ui.theme"]).toBe("dark");
+    expect(await readLocal()).toEqual({ settings: { "ui.theme": "dark", "secrets.llm.apiKey": "sk-screen" } });
+    expect(ws.project.host.secrets.get("llm.apiKey")).toBe("sk-screen");
+    const s = await ws.settings();
+    expect(s.localScopes.projectLocal).toEqual({ "ui.theme": "dark", "secrets.llm.apiKey": "********" });
+    expect(JSON.stringify([s, info])).not.toContain("sk-screen");
+
+    info = await ws.updateProjectLocal({ settings: { "ui.theme": null } });
+    expect(info.localSettings["ui.theme"]).toBe("light");
+    expect(await readLocal()).toEqual({ settings: { "secrets.llm.apiKey": "sk-screen" } });
+    await ws.updateProjectLocal({ settings: { "secrets.llm.apiKey": null } });
+    expect(existsSync(localFile())).toBe(false);
+    expect(ws.project.host.secrets.get("llm.apiKey")).toBeUndefined();
+  });
+
+  it("project: 上書きを書き、null は「省略したことにする」上書きとして残す。projectRemove で上書きをやめる", async () => {
+    const ws = await tp.open();
+    let info = await ws.updateProjectLocal({ project: { name: "Mine", validators: null } });
+    expect(info.name).toBe("Mine");
+    expect(info.validators).toEqual([]);
+    expect(await readLocal()).toEqual({ project: { name: "Mine", validators: null } });
+    expect((await ws.settings()).projectFromLocal).toEqual(["name", "validators"]);
+
+    info = await ws.updateProjectLocal({ projectRemove: ["validators"] });
+    expect(info.name).toBe("Mine");
+    expect(info.validators.length).toBeGreaterThan(0);
+    expect(await readLocal()).toEqual({ project: { name: "Mine" } });
+    info = await ws.updateProjectLocal({ projectRemove: ["name"] });
+    expect(info.name).toBe("SampleGame");
+    expect(existsSync(localFile())).toBe(false);
+  });
+
+  it("project: 読み直せない上書きは書かずに元に戻し、invalid にする（ファイルがなかったなら、作らない）", async () => {
+    const ws = await tp.open();
+    await expect(ws.updateProjectLocal({ project: { languages: [] } })).rejects.toMatchObject({ code: "invalid" });
+    expect(existsSync(localFile())).toBe(false);
+    expect((await ws.info()).languages).toHaveLength(4);
+
+    await putLocal({ project: { name: "Mine" } });
+    await ws.reloadPlugins();
+    const before = await tp.read(LOCAL);
+    await expect(ws.updateProjectLocal({ project: { languages: [] } })).rejects.toMatchObject({ code: "invalid" });
+    expect(await tp.read(LOCAL)).toBe(before);
+    expect((await ws.info()).name).toBe("Mine");
+  });
+
+  it("指定しなかったキーと、知らない欄は、そのまま残す", async () => {
+    await putLocal({ memo: "手で書いた欄", settings: { "user.name": "mine" }, pluginSettings: { someone: { x: 1 } }, project: { name: "Mine" } });
+    const ws = await tp.open();
+    await ws.updateProjectLocal({ settings: { "ui.theme": "dark" }, project: { grid: { pinCommon: false } } });
+    expect(await readLocal()).toEqual({
+      memo: "手で書いた欄",
+      settings: { "user.name": "mine", "ui.theme": "dark" },
+      pluginSettings: { someone: { x: 1 } },
+      project: { name: "Mine", grid: { pinCommon: false } },
+    });
+  });
+
+  it("信頼の記録、空の秘密情報、形の誤った引数は、何も書かずに invalid", async () => {
+    const ws = await tp.open();
+    const trust = await ws.updateProjectLocal({ settings: { "plugins.trust": {} } }).catch((e: unknown) => e as { code: string; message: string });
+    expect(trust).toMatchObject({ code: "invalid" });
+    expect((trust as { message: string }).message).toContain("信頼は、個人の設定フォルダにだけ記録します");
+    await expect(ws.updateProjectLocal({ settings: { "secrets.a": "" } })).rejects.toMatchObject({ code: "invalid" });
+    await expect(ws.updateProjectLocal({ settings: { "secrets.a": 1 } })).rejects.toMatchObject({ code: "invalid" });
+    await expect(ws.updateProjectLocal({ settings: { "secrets.": "x" } })).rejects.toMatchObject({ code: "invalid" });
+    await expect(ws.updateProjectLocal({ settings: [] as never })).rejects.toMatchObject({ code: "invalid" });
+    await expect(ws.updateProjectLocal({ projectRemove: "name" as never })).rejects.toMatchObject({ code: "invalid" });
+    expect(existsSync(localFile())).toBe(false);
+  });
+
+  it("Web モードでは使えない（管理者でも）。ファイルは作らない", async () => {
+    const ws = await tp.open({ webMode: { allowedEnv: [], pluginDirRoots: [tp.root] } });
+    for (const call of [{ user: { name: "m" }, role: "manager" }, { user: { name: "a" }, role: "manager", admin: true }]) {
+      const r = await dispatch(ws, "updateProjectLocal", { settings: { "secrets.a": "x" } }, call);
+      expect(r).toMatchObject({ error: { code: "forbidden" } });
+    }
+    expect(existsSync(localFile())).toBe(false);
+  });
+});
+
+describe("設定の画面から書く（プラグインの設定の上書き）", () => {
+  const settingsFile = "loc-studio-plugin-settings/mystudio-width.json";
+  const own = (list: PluginSettingsInfo[]) => list.find((p) => p.plugin === "mystudio-width")!;
+  async function widthIssues(ws: Workspace): Promise<string[]> {
+    const page = await ws.rows({ resourceId: CHAPTER, languages: ["ko"], offset: 0, limit: 1000 });
+    const cell = page.rows.find((r) => r.key === "CH01_INTRO_002")!.cells["text@ko"]!;
+    return (cell.issues ?? []).filter((i) => i.code === "too-wide").map((i) => i.message);
+  }
+
+  beforeEach(async () => {
+    await tp.write("loc-studio-plugins/width.mjs", WIDTH_PLUGIN);
+    await tp.patchConfig({ validators: ["mystudio.width"] });
+  });
+
+  it("上書きを書くと、プラグインはその値で動く。チームの設定ファイルは変えない。null で上書きをやめる", async () => {
+    await tp.write(settingsFile, JSON.stringify({ maxLength: 9 }));
+    const ws = await tp.open();
+    await ws.updateProjectLocal({ pluginSettings: { "mystudio-width": { maxLength: 4, note: "手元" } } });
+    expect(await widthIssues(ws)).toEqual(["10 文字（上限 4）"]);
+    expect(JSON.parse(await tp.read(LOCAL))).toEqual({ pluginSettings: { "mystudio-width": { maxLength: 4, note: "手元" } } });
+    expect(JSON.parse(await tp.read(settingsFile))).toEqual({ maxLength: 9 });
+    const items = own(await ws.pluginSettings()).items;
+    expect(items.find((i) => i.key === "maxLength")).toMatchObject({ value: 4, stored: true, storedValue: 9, overridden: true, localValue: 4 });
+    expect(items.find((i) => i.key === "note")).toMatchObject({ value: "手元", stored: false, overridden: true, localValue: "手元" });
+    expect(items.find((i) => i.key === "severity")!.localValue).toBeUndefined();
+
+    await ws.updateProjectLocal({ pluginSettings: { "mystudio-width": { maxLength: null } } });
+    expect(await widthIssues(ws)).toEqual(["10 文字（上限 9）"]);
+    expect(JSON.parse(await tp.read(LOCAL))).toEqual({ pluginSettings: { "mystudio-width": { note: "手元" } } });
+    await ws.updateProjectLocal({ pluginSettings: { "mystudio-width": { note: null } } });
+    expect(existsSync(localFile())).toBe(false);
+  });
+
+  it("宣言にないキー、種類の合わない値、知らないプラグインは、何も書かずに断る", async () => {
+    const ws = await tp.open();
+    await expect(ws.updateProjectLocal({ pluginSettings: { "mystudio-width": { nope: 1 } } })).rejects.toMatchObject({ code: "invalid", data: { plugin: "mystudio-width", key: "nope" } });
+    await expect(ws.updateProjectLocal({ pluginSettings: { "mystudio-width": { maxLength: "長い" } } })).rejects.toMatchObject({ code: "invalid", data: { key: "maxLength" } });
+    await expect(ws.updateProjectLocal({ pluginSettings: { unknown: { x: 1 } } })).rejects.toMatchObject({ code: "not-found" });
+    // 1 つでも誤りがあれば、合っている値も書かない。
+    await expect(ws.updateProjectLocal({ settings: { "ui.theme": "dark" }, pluginSettings: { "mystudio-width": { nope: 1 } } })).rejects.toMatchObject({ code: "invalid" });
+    expect(existsSync(localFile())).toBe(false);
+  });
+});
+
+describe("設定の画面から書く（確認のモード）", () => {
+  it("画面から保存した秘密情報と上書きは、確認済みになる（開き直しても、確認は出ない）", async () => {
+    const ws = await tp.open({ pluginTrust: "prompt" });
+    await trustAll(ws);
+    const info = await ws.updateProjectLocal({ settings: { "secrets.llm.apiKey": "sk-screen" }, project: { storage: { path: ".loc-studio/mine.db" } } });
+    expect(info.restricted).not.toBe(true);
+    await ws.close();
+    const ws2 = await tp.open({ pluginTrust: "prompt" });
+    expect(ws2.restricted).toBe(false);
+    expect((await ws2.plugins()).untrusted).toEqual([]);
+    // 共有 DB の場所は、開き直したときに切り替わる（開いているあいだは、開いたときの DB を使い続ける）。
+    expect((await ws2.info()).storage.path).toBe(path.join(tp.root, ".loc-studio", "mine.db"));
+    expect(ws2.project.host.secrets.get("llm.apiKey")).toBe("sk-screen");
+  });
+
+  it("アプリの外で書き換えられた未確認の中身は、画面から保存しても確認済みにしない（制限された状態に切り替わる）", async () => {
+    const ws = await tp.open({ pluginTrust: "prompt" });
+    await trustAll(ws);
+    // 開いているあいだに、外から秘密情報を書き足す（まだ読み直していない）。
+    await putLocal({ settings: { "secrets.llm.apiKey": "sk-outside" } });
+    const info = await ws.updateProjectLocal({ settings: { "ui.theme": "dark" } });
+    expect(info.restricted).toBe(true);
+    expect((await ws.plugins()).untrusted.map((u) => u.path)).toEqual([localFile()]);
+    // 利用者の変更は残る。
+    expect(JSON.parse(await tp.read(LOCAL))).toEqual({ settings: { "secrets.llm.apiKey": "sk-outside", "ui.theme": "dark" } });
+  });
+});
+
+describe("秘密情報の一覧（settings().secrets）", () => {
+  it("プラグインが宣言した名前を先に、置いてあるほかの名前を名前の順に出す。値は出さず、置いてある場所と、使われる出どころを出す", async () => {
+    await putLocal({ settings: { "secrets.zeta": "file-z", "secrets.alpha": "file-a", "secrets.empty": "" } });
+    const ws = await tp.open({ env: { LOC_STUDIO_SECRET_LLM_APIKEY: "env-key", LOC_STUDIO_SECRET_ALPHA: "env-a" } });
+    await ws.setLocalSetting({ key: "secrets.zeta", value: "user-z" });
+    const s = await ws.settings();
+    expect(s.secrets).toEqual([
+      {
+        name: "llm.apiKey",
+        label: "LLM の API キー",
+        description: "機械翻訳と翻訳の評価の要求に、Authorization: Bearer として付けます。なければ、付けずに送ります。生成器の options の apiKeySecret で名前を変えているときは、その名前で足してください。",
+        plugin: "@loc-studio/plugin-llm",
+        user: false,
+        projectLocal: false,
+        env: true,
+        source: "env",
+      },
+      { name: "alpha", user: false, projectLocal: true, env: true, source: "projectLocal" },
+      { name: "zeta", user: true, projectLocal: true, env: false, source: "user" },
+    ]);
+    expect(JSON.stringify(s)).not.toMatch(/file-z|file-a|user-z|env-key|env-a/);
+  });
+
+  it("どこにも置いていない宣言済みの名前は、出どころなしで出る。Web モードの呼び出しでは、一覧は空", async () => {
+    const ws = await tp.open();
+    expect((await ws.settings()).secrets.map((x) => [x.name, x.user, x.projectLocal, x.env, x.source])).toEqual([["llm.apiKey", false, false, false, undefined]]);
+    const web = await tp.open({ webMode: { allowedEnv: [], pluginDirRoots: [tp.root] } });
+    const r = await dispatch(web, "settings", {}, { user: { name: "a" }, role: "manager", admin: true });
+    expect("result" in r && (r.result as Awaited<ReturnType<Workspace["settings"]>>).secrets).toEqual([]);
+  });
+
+  it("置き場所ごとの値（localScopes）は、個人の設定、ローカル設定、プロジェクトの既定値と固定を、別々に返す", async () => {
+    await putLocal({ settings: { "ui.theme": "dark" } });
+    const ws = await tp.open();
+    const s = await ws.settings();
+    expect(s.localScopes).toEqual({
+      user: { "user.name": "tester" },
+      projectLocal: { "ui.theme": "dark" },
+      defaults: { "ui.theme": "light" },
+      enforce: { "plugins.local.formats": "deny" },
+    });
   });
 });

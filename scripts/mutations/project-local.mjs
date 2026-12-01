@@ -57,7 +57,6 @@ export default [
   { name: "ローカル設定を、プロジェクトの既定値より後に見る", file: LAYERS, from: "const ORDER: SettingSource[] = [\"enforce\", \"cli\", \"local\", \"projectLocal\", \"defaults\", \"app\"];", to: "const ORDER: SettingSource[] = [\"enforce\", \"cli\", \"local\", \"defaults\", \"projectLocal\", \"app\"];", tests: `${LAYERS_TEST} ${SERVER_TEST}` },
   { name: "設定の層に、ローカル設定を入れない", file: SETTINGS_API, from: "  if (projectLocal && Object.keys(projectLocal).length > 0) layers.projectLocal = projectLocal;", to: "  if (false) layers.projectLocal = projectLocal;", tests: SERVER_TEST },
   { name: "一覧に、ローカル設定だけにあるキーを出さない", file: SETTINGS_API, from: "[layers.enforce, layers.cli, layers.local, layers.projectLocal, layers.defaults, layers.app]", to: "[layers.enforce, layers.cli, layers.local, layers.defaults, layers.app]", tests: SERVER_TEST },
-  { name: "上書きされている項目の変更を断らない", file: SETTINGS_API, from: "  if (overridden.length > 0) {", to: "  if (false) {", tests: SERVER_TEST },
   { name: "上書きしているキーを、設定の画面に返さない", file: SETTINGS_API, from: "    projectFromLocal: [...ctx.project.configFromLocal],", to: "    projectFromLocal: [],", tests: SERVER_TEST },
   // ---- 秘密情報
   { name: "ローカル設定の秘密情報を読まない（サービス層）", file: CONTEXT, from: "        if (typeof projectLocal === \"string\" && projectLocal !== \"\") return projectLocal;\n", to: "", tests: SERVER_TEST },
@@ -79,15 +78,12 @@ export default [
   { name: "プロジェクトを開くとき、上書きの値を渡さない", file: PROJECT, from: "{ file: loaded.local.file, pluginSettings: loaded.local.pluginSettings }", to: "{ file: loaded.local.file, pluginSettings: {} }", tests: `${CORE_TEST} ${SERVER_TEST}` },
   { name: "宣言にないキーの上書きを警告にしない", file: PLUGIN_SETTINGS, from: "      if (undeclared.length > 0) {", to: "      if (false) {", tests: PLUGIN_SETTINGS_TEST },
   { name: "設定を宣言していないプラグインの名前を警告にしない", file: PLUGIN_SETTINGS, from: "    if (unused.length > 0) {", to: "    if (false) {", tests: `${PLUGIN_SETTINGS_TEST} ${CORE_TEST}` },
-  { name: "上書きの印を返さない", file: PLUGIN_API, from: "      if (Object.hasOwn(state.local, def.key)) item.overridden = true;\n", to: "", tests: SERVER_TEST },
+  { name: "上書きの印を返さない", file: PLUGIN_API, from: "        item.overridden = true;\n", to: "", tests: SERVER_TEST },
   { name: "設定ファイルの値を返さない", file: PLUGIN_API, from: "      if (stored !== undefined) item.storedValue = stored;\n", to: "", tests: SERVER_TEST },
   // ---- 設定の画面
-  { name: "上書きされた項目を、画面で編集できる", file: DIALOG, from: "  const fromCode = (k: string) => data.projectFromCode.includes(k) || fromLocal(k) || !manage.ok;", to: "  const fromCode = (k: string) => data.projectFromCode.includes(k) || !manage.ok;", tests: DIALOG_TEST },
-  { name: "上書きの印でなく、コードの設定の印を出す", file: DIALOG, from: "  if (local) {\n    return (", to: "  if (false) {\n    return (", tests: DIALOG_TEST },
-  { name: "ローカル設定の場所がなくても、案内を出す", file: DIALOG, from: "      {!web && data.projectLocalFile ? (", to: "      {!web ? (", tests: DIALOG_TEST },
-  { name: "ローカル設定の場所の案内を出さない", file: DIALOG, from: "      {!web && data.projectLocalFile ? (", to: "      {false ? (", tests: DIALOG_TEST },
+  // 設定の画面の、場所ごとの表示と編集の壊し方は、scripts/mutations/settings-scopes.mjs にある。
   { name: "入力欄に、設定ファイルの値でなく上書きの値を出す", file: PANEL, from: "item.stored ? (item.overridden ? item.storedValue : item.value)", to: "item.stored ? (item.value)", tests: PANEL_TEST },
   { name: "真偽の項目の入力欄に、上書きの値を出す", file: PANEL, from: "item.type === \"boolean\" ? (item.overridden ? item.default : item.value)", to: "item.type === \"boolean\" ? (item.value)", tests: PANEL_TEST },
-  { name: "上書きの知らせを出さない", file: PANEL, from: "            {item.overridden && (", to: "            {false && (", tests: PANEL_TEST },
+  { name: "上書きの知らせを出さない", file: PANEL, from: "            {!local && item.overridden && (", to: "            {false && (", tests: PANEL_TEST },
   { name: "上書きされた項目に、「既定の値で動いています」と出す", file: PANEL, from: "!item.stored && !item.overridden && \"（いまは既定の値で動いています）\"", to: "!item.stored && \"（いまは既定の値で動いています）\"", tests: PANEL_TEST },
 ];

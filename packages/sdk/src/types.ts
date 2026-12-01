@@ -804,6 +804,22 @@ export interface Plugin {
    * 値は、入口の関数が受け取る `setup.settings.get(key)` で読む（PluginSetupContext）。
    */
   settings?: PluginSettingDef[];
+  /**
+   * このプラグインが `host.secrets.get(名前)` で読む秘密情報の宣言。宣言すると、設定の画面の「秘密情報」に、
+   * 名前と説明の付いた入力欄が出る（値は、個人の設定フォルダか、プロジェクトのフォルダの loc-studio.local.json に置く）。
+   * 宣言しなくても、`secrets.get` は使える（画面では、名前を入力して足す）。
+   */
+  secrets?: PluginSecretDef[];
+}
+
+/** プラグインが読む秘密情報の 1 つ（設定の画面に出すための宣言）。 */
+export interface PluginSecretDef {
+  /** 秘密情報の名前（`host.secrets.get` に渡す名前。プラグインの中で重複しない、空でない文字列）。 */
+  name: string;
+  /** 設定の画面に出す名前。 */
+  label: string;
+  /** 設定の画面に出す説明（何に使うか、どこで手に入るか）。 */
+  description?: string;
 }
 
 /** プラグインの設定の 1 項目。 */

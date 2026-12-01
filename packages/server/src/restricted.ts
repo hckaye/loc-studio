@@ -117,10 +117,16 @@ export async function openRestricted(
       return [];
     },
     async settings() {
+      const json = await rawJson();
       return {
         local: localList(),
         localFile: currentCall() ? "" : localFile,
-        project: await rawJson(),
+        // 確認するまで、設定は使わない。置き場所ごとの値は、個人の設定だけを返す。
+        localScopes: { user: Object.fromEntries(localList().filter((s) => s.source === "local").map((s) => [s.key, s.value])), projectLocal: {}, defaults: {}, enforce: {} },
+        projectBase: json,
+        projectLocal: {},
+        secrets: [],
+        project: json,
         projectFromCode: [],
         // 確認するまで、プロジェクトのローカル設定は使わない（上書きしている項目もない）。
         projectFromLocal: [],

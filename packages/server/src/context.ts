@@ -111,6 +111,8 @@ export class WsContext {
   private userCache?: ResolvedSetting<string>;
   private knownTextHashes = new Set<string>();
   readonly secrets: SecretReader;
+  /** 環境変数（LOC_STUDIO_SECRET_<名前>）に、その名前の秘密情報があるか。値は返さない。 */
+  readonly hasEnvSecret: (name: string) => boolean;
 
   constructor(init: WsContextInit) {
     this.project = init.project;
@@ -133,6 +135,10 @@ export class WsContext {
       () => this.bump(),
     );
     const layers = (): SettingsLayers => this.layers;
+    this.hasEnvSecret = (name) => {
+      const fromEnv = (init.secretEnv ?? init.env)[secretEnvName(name)];
+      return fromEnv !== undefined && fromEnv !== "";
+    };
     this.secrets = {
       get(name) {
         // 個人の設定フォルダのローカル設定の "secrets.<名前>" を先に見て、なければプロジェクトのローカル設定

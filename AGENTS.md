@@ -97,7 +97,9 @@ SDK（`packages/sdk/src/types.ts`）は、プラグインとアプリの契約�
 
 ## 設定の画面で、プロジェクト設定を編集できるようにするとき
 
-- **設定の項目は、まるごと読んで、まるごと書く。** 設定の画面の編集（`apps/web/components/ProjectConfigEditors.tsx`）は、`settings().project` の項目（`languages`、`columns` など）を手元で書き換え、`updateProjectSettings` でそのキーをまるごと置き換えます。画面に欄のない項目（プラグイン向けのオプション、選択肢の定義など）を消さないよう、書き換えるのは欄のある項目だけにし、ほかは受け取った形のまま残します。項目の並びも変えません（設定ファイルの差分を小さくするため）。保存する設定の形は、テストに書き下します（`settings-editors.test.tsx`、`config-edit.test.ts`）。
+- **設定する場所ごとに、読む値と書く先を揃える。** 設定の画面は、上の「設定する場所」で、この PC（`settings.json`）、プロジェクト（`loc-studio.project.json` と `loc-studio-plugin-settings/`）、このプロジェクトだけ（`loc-studio.local.json`）を切り替えます。欄を足すときは、場所ごとに、その場所の値（`settings()` の `localScopes`、`projectBase`、`projectLocal`、`pluginSettings()` の `storedValue` と `localValue`）を出し、その場所の保存先（`setLocalSetting`、`updateProjectSettings` と `setPluginSettings`、`updateProjectLocal`）に書きます。ある場所の値を、別の場所のファイルに書かないでください（上書きの値がチームの設定ファイルに入ると、ほかの人の設定が変わります）。保存の送り先は、テストに書き下します（`SettingsDialog.test.tsx`）。
+- **秘密情報の値を、画面とサービス層の戻り値に出さない。** 秘密情報は、置いてある場所と出どころだけを返し（`settings().secrets`）、入力欄は保存したら空に戻します。プラグインが読む秘密情報を画面に出すには、プラグインの `secrets` に宣言します（名前を、画面のコードに並べません）。
+- **設定の項目は、まるごと読んで、まるごと書く。** 設定の画面の編集（`apps/web/components/ProjectConfigEditors.tsx`）は、`settings().projectBase`（「このプロジェクトだけ」では、上書きを重ねた `settings().project`）の項目（`languages`、`columns` など）を手元で書き換え、`updateProjectSettings` でそのキーをまるごと置き換えます。画面に欄のない項目（プラグイン向けのオプション、選択肢の定義など）を消さないよう、書き換えるのは欄のある項目だけにし、ほかは受け取った形のまま残します。項目の並びも変えません（設定ファイルの差分を小さくするため）。保存する設定の形は、テストに書き下します（`settings-editors.test.tsx`、`config-edit.test.ts`）。
 - **選択肢は、登録されているものから作る。** 足せる列と検証は、`settings().available`（レジストリに登録された列と検証）から出します。同梱のものの ID を、画面のコードに並べません（プラグインが足した列と検証も、同じように選べるようにするため）。画面に欄のない設定は、「詳細」の JSON で書けるようにします。
 - **正しさを決めるのはサーバー。** 画面は、保存する前に分かる誤り（ID の重複など）を知らせるだけです。`updateProjectSettings` は、読み直せない設定を書かずに元に戻します。画面の確認を、サーバーの確認の代わりにしません。
 - **同梱の実装だけの欄は、そうと分かるようにする。** 「CSV / TSV の列の対応」は、同梱の CSV / TSV のオプションだけを編集します。ほかのフォーマットや、まとめて編集できない書き方では、欄を出さずに、設定ファイルで編集するよう案内します（黙って別の意味の値を書きません）。こうした欄を足したら、[docs/ARCHITECTURE.md の 8 章](docs/ARCHITECTURE.md#8-決め打ちにしているもの)に書きます。

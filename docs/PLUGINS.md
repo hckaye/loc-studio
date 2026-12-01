@@ -215,7 +215,7 @@ node apps/cli/dist/index.js validate --project <プロジェクト> --resources 
 5. 実装を使うには、設定の `use` で選びます（[作る手順の 3](#3-設定で選ぶ)）。
 6. 本文中の位置（`range`）は、UTF-16 の添字で書きます。`end` の位置の文字は範囲に含みません。JavaScript の文字列の添字（`String.prototype.slice` の引数）と同じです。
 7. バリデータと生成器の `version` は、結果が変わる修正をしたら上げます。`version` は結果のキャッシュの鍵に入っているので、上げないと古い結果が残ります。
-8. 接続キーなどの秘密情報は、設定ファイルやコードに書かず、`ctx.host.secrets.get("<名前>")` で読みます。ログやエラーメッセージにも出しません（[host.md](plugins/host.md)）。
+8. 接続キーなどの秘密情報は、設定ファイルやコードに書かず、`ctx.host.secrets.get("<名前>")` で読みます。プラグインの `secrets` に名前を宣言すると、設定の画面の「秘密情報」に入力欄が出ます（[plugins/host.md](plugins/host.md#秘密情報を宣言する設定の画面に欄を出す)）。ログやエラーメッセージにも出しません（[host.md](plugins/host.md)）。
 9. 1 つのプラグインを複数のファイルに分けるときは、フォルダ形式（`loc-studio-plugins/<名前>/index.ts`）にするか、補助のファイルの名前を `_` で始めます（`_shared.ts` など）。プラグインフォルダの直下にあるコードのファイルは、名前が `_` か `.` で始まるものを除いて、1 つずつがプラグインとして読み込まれるためです。補助のファイルをそのまま置くと、「既定のエクスポート（export default）がありません。」の読み込みエラーになります。
 10. import できるのは、プラグインのフォルダの中のファイル（相対 import）、Node の組み込み、`@loc-studio/sdk`、プラグイン自身の `node_modules` にあるパッケージです。画面のローカルモードは、これ以外の import を含むプラグインを読み込みません（[trust.md](plugins/trust.md)）。
 11. 独自描画のブラウザ用のモジュールは、JavaScript（`.js` / `.mjs`）で書き、フォルダ形式のプラグインの中に置きます（[renderer.md](plugins/renderer.md)）。

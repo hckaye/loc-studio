@@ -3,7 +3,7 @@
  */
 import type { GeneratorRunContext, Options } from "@loc-studio/sdk";
 
-const DEFAULT_API_KEY_SECRET = "llm.apiKey";
+export const DEFAULT_API_KEY_SECRET = "llm.apiKey";
 const DEFAULT_TEMPERATURE = 0;
 const DEFAULT_TIMEOUT_MS = 60000;
 /** エラーに含める応答本文の最大文字数。長い HTML のエラーページなどを避ける。 */

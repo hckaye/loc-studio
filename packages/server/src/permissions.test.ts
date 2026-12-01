@@ -22,7 +22,7 @@ const REVIEW: Method[] = ["postReview", "forwardReview"];
 const RUN: Method[] = ["runAction", "generate", "cancelJob"];
 const STRUCTURE: Method[] = ["editEntries", "createResource"];
 const MANAGE: Method[] = ["updateProjectSettings", "setPluginSettings", "reloadPlugins"];
-const LOCAL_ONLY: Method[] = ["trustPlugins", "untrustPlugins"];
+const LOCAL_ONLY: Method[] = ["trustPlugins", "untrustPlugins", "updateProjectLocal"];
 const FORBIDDEN: Record<string, Method[]> = {
   viewer: [...EDIT, ...REVIEW, ...RUN, ...STRUCTURE, ...MANAGE, ...LOCAL_ONLY],
   translator: [...REVIEW, ...STRUCTURE, ...MANAGE, ...LOCAL_ONLY],
@@ -78,6 +78,7 @@ const PARAMS: Record<keyof WorkspaceApi, unknown> = {
   setUiState: { state: { resourceId: UI } },
   updateProjectSettings: { patch: {} },
   setPluginSettings: { plugin: "perm-actions", values: {} },
+  updateProjectLocal: { settings: { "ui.theme": "dark" } },
   reloadPlugins: {},
   trustPlugins: { paths: [] },
   untrustPlugins: { paths: [] },

@@ -1810,10 +1810,166 @@ textarea.input {
 }
 
 /* 設定 */
-.settings-dialog,
 .plugins-dialog {
   width: min(820px, 100%);
   height: min(720px, 100%);
+}
+/*
+ * 設定の画面。上に「設定する場所」の切り替え、左に項目の種類、右に内容。
+ * 左の一覧と右の内容は、それぞれ別にスクロールする（ダイアログの本体はスクロールしない）。
+ */
+.settings-dialog {
+  width: min(1080px, 100%);
+  height: min(780px, 100%);
+}
+.settings-dialog > .dialog-body {
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+.settings-layout {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+.settings-scopes {
+  display: flex;
+  align-items: flex-end;
+  gap: 12px;
+  border-bottom: 1px solid var(--line-strong);
+}
+.settings-scopes-label {
+  font-size: 12px;
+  color: var(--muted);
+  padding-bottom: 7px;
+}
+.settings-scopes > .tabs {
+  border-bottom: 0;
+  margin-bottom: 0;
+}
+.settings-scope-note {
+  margin: 8px 0 10px;
+}
+.settings-scope-note > p {
+  margin: 0 0 2px;
+}
+.section-title .btn {
+  font-weight: 400;
+}
+.settings-main {
+  display: flex;
+  gap: 16px;
+  flex: 1;
+  min-height: 0;
+}
+.settings-nav {
+  width: 200px;
+  flex: none;
+  overflow: auto;
+  border-right: 1px solid var(--line);
+  padding-right: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.settings-nav-group {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.settings-nav-item,
+.settings-nav-sub {
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+  border-radius: 5px;
+  padding: 6px 10px;
+  font: inherit;
+}
+.settings-nav-item:hover,
+.settings-nav-sub:hover {
+  background: var(--row-hover);
+}
+.settings-nav-item.on {
+  background: var(--selected);
+  font-weight: 600;
+}
+.settings-nav-sub {
+  padding: 3px 10px 3px 22px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.settings-content {
+  flex: 1;
+  min-width: 0;
+  overflow: auto;
+  padding-right: 4px;
+}
+.settings-inherit {
+  font-weight: 400;
+}
+.setting-effective {
+  flex-basis: 100%;
+  padding-left: 208px;
+}
+.config-json {
+  border-bottom: 1px solid var(--line);
+  padding: 6px 0;
+}
+.config-json > summary {
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.config-json > summary .config-json-label {
+  font-weight: 600;
+}
+.config-json > p {
+  margin: 6px 0;
+}
+.config-json > .btn {
+  margin-bottom: 6px;
+}
+.secret-row {
+  border-top: 1px solid var(--line);
+  padding: 10px 0 4px;
+}
+.secret-row > p {
+  margin: 4px 0;
+}
+.secret-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.secret-row .setting-row {
+  border-bottom: 0;
+}
+@media (max-width: 720px) {
+  .settings-main {
+    flex-direction: column;
+  }
+  .settings-nav {
+    width: auto;
+    flex-direction: row;
+    flex-wrap: wrap;
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+    padding: 0 0 6px;
+    overflow: visible;
+  }
+  .settings-nav-sub {
+    display: none;
+  }
+  .setting-effective {
+    padding-left: 0;
+  }
 }
 .tabs {
   display: flex;

@@ -220,6 +220,14 @@ async function until(expression, what, ms = 20_000) {
     await sleep(100);
   }
 }
+const SHOTS = process.env.LOC_STUDIO_BROWSER_SHOTS;
+/** 画面写真を撮る（LOC_STUDIO_BROWSER_SHOTS にフォルダを指定したときだけ。確認の結果には影響しない）。 */
+async function shot(name) {
+  if (!SHOTS) return;
+  const r = await send("Page.captureScreenshot", { format: "png" }, sessionId);
+  mkdirSync(SHOTS, { recursive: true });
+  writeFileSync(path.join(SHOTS, `${name}.png`), Buffer.from(r.data, "base64"));
+}
 const click = (finder, what) => until(`(() => { const el = ${finder}; if (!el || el.disabled) return false; el.click(); return true; })()`, `${what} を押す`);
 const fileHas = (text) => readFileSync(UI_FILE, "utf8").includes(text);
 const untilFile = async (cond, what) => {
@@ -953,46 +961,114 @@ try {
     check(true, "保存すると、プラグインは次から新しい値で動く（アクションの結果が変わる）");
   }
 
-  console.log("== プロジェクトのローカル設定（loc-studio.local.json） ==");
+  console.log("== 設定の画面（設定する場所ごとの値と、秘密情報。loc-studio.local.json を画面から書く） ==");
   {
-    // その PC だけの上書き。名前（project）と、レビューの転載（settings）を上書きする（どちらも、確認の要らない項目）。
     const localFile = path.join(project, "loc-studio.local.json");
+    const readLocal = () => JSON.parse(readFileSync(localFile, "utf8"));
     const teamName = readConfig().name;
-    writeFileSync(localFile, JSON.stringify({ settings: { "review.forwardOnPost": "never" }, project: { name: "手元だけの名前" } }, null, 2));
-    const reloaded = await rpc("reloadPlugins", {});
-    check(reloaded?.name === "手元だけの名前" && reloaded?.restricted !== true, "ローカル設定で上書きした名前で、プロジェクトが開く（確認は出ない）", { name: reloaded?.name, restricted: reloaded?.restricted });
-
     const settings = `__t.dialog(/^設定$/)`;
+    const tab = (name) => `__t.all('[role="tab"]', ${settings}).find((t) => t.textContent.trim() === ${JSON.stringify(name)})`;
+    const tabsOf = (label) => evaluate(`__t.all('[role="tablist"]', ${settings}).filter((l) => (l.getAttribute("aria-label") ?? document.getElementById(l.getAttribute("aria-labelledby"))?.textContent.trim()) === ${JSON.stringify(label)}).flatMap((l) => __t.all('[role="tab"]', l).map((t) => t.textContent.trim()))`);
+    const byId = (id) => `document.getElementById(${JSON.stringify(id)})`;
+    const toastHas = (text) => `__t.toasts().some((t) => t.includes(${JSON.stringify(text)}))`;
+    check(!existsSync(localFile), "（前提）プロジェクトのローカル設定のファイルは、まだない");
+
     await click(`__t.button(/^設定$/)`, "設定");
     await until(`!!${settings}?.querySelector("#ps-name")`, "設定の画面のプロジェクト設定");
-    const nameField = await evaluate(`(() => {
-      const el = ${settings}.querySelector("#ps-name");
-      const mark = el.closest(".setting-row")?.querySelector(".badge.warn");
-      return { value: el.value, disabled: el.disabled, mark: mark?.textContent.trim() ?? null, title: mark?.getAttribute("title") ?? null };
-    })()`);
+    const places = await tabsOf("設定する場所");
+    const kinds = await tabsOf("設定の種類");
     check(
-      nameField.value === "手元だけの名前" && nameField.disabled === true && nameField.mark === "この PC だけの上書き" && (nameField.title ?? "").includes("loc-studio.local.json"),
-      "上書きされたプロジェクト名は、読み取り専用で、「この PC だけの上書き」の印が付く",
-      nameField,
+      JSON.stringify(places) === JSON.stringify(["この PC", "プロジェクト", "このプロジェクトだけ"]) && JSON.stringify(kinds) === JSON.stringify(["一般", "秘密情報", "プロジェクト設定", "プラグインの設定"]),
+      "設定の画面は、上に「設定する場所」の 3 つ、左に種類の 4 つが並び、最初は「プロジェクト」の「プロジェクト設定」が出る",
+      { places, kinds },
     );
-    await click(`__t.all('[role="tab"]', ${settings}).find((t) => t.textContent.trim() === "ローカル設定")`, "「ローカル設定」のタブ");
-    await until(`!!${settings}?.querySelector("#ls-forward")`, "ローカル設定の欄");
+    // 左の一覧と内容が横に並び、内容がダイアログからはみ出していない（左右に分かれた配置になっている）。
+    const layout = await evaluate(`(() => {
+      const d = ${settings}.getBoundingClientRect();
+      const nav = ${settings}.querySelector(".settings-nav").getBoundingClientRect();
+      const content = ${settings}.querySelector(".settings-content").getBoundingClientRect();
+      return { navLeftOfContent: nav.right <= content.left, sameRow: Math.abs(nav.top - content.top) < 4, inside: content.right <= d.right + 1 && content.bottom <= d.bottom + 1, navWidth: Math.round(nav.width), contentWidth: Math.round(content.width) };
+    })()`);
+    check(layout.navLeftOfContent && layout.sameRow && layout.inside && layout.contentWidth > layout.navWidth * 2, "種類の一覧が左、内容が右に並び、内容はダイアログの中に収まる", layout);
+    await shot("settings-project");
+
+    // ---- このプロジェクトだけ / 一般
+    await click(tab("このプロジェクトだけ"), "「このプロジェクトだけ」");
+    await click(tab("一般"), "「一般」");
+    await until(`!!${byId("ss-projectLocal-review.forwardOnPost")}`, "「このプロジェクトだけ」の一般の欄");
+    check((await evaluate(`${settings}.querySelector(".settings-scope-note").textContent`)).includes(localFile), "「このプロジェクトだけ」を選ぶと、保存先に loc-studio.local.json の場所が出る");
+    await evaluate(`(__t.select(${byId("ss-projectLocal-review.forwardOnPost")}, "never"), true)`);
+    await untilFile(() => existsSync(localFile) && readLocal().settings?.["review.forwardOnPost"] === "never", "ローカル設定のファイルに書かれる");
+    check(JSON.stringify(readLocal()) === JSON.stringify({ settings: { "review.forwardOnPost": "never" } }), "「このプロジェクトだけ」の一般で変えた値は、loc-studio.local.json の settings に書かれる", readLocal());
+    await until(`${byId("ss-projectLocal-review.forwardOnPost")}?.value === "never" && !${byId("ss-projectLocal-review.forwardOnPost")}.disabled`, "保存した値が欄に入る");
+    await shot("settings-local-general");
+
+    // ---- このプロジェクトだけ / 秘密情報
+    await click(tab("秘密情報"), "「秘密情報」");
+    const secretInput = byId("secret-projectLocal-llm.apiKey");
+    await until(`!!${secretInput}`, "プラグインが宣言した秘密情報の欄");
+    const secretRow = `${secretInput}.closest(".secret-row")`;
+    const before = await evaluate(`({ type: ${secretInput}.type, text: ${secretRow}.textContent })`);
+    check(before.type === "password" && before.text.includes("LLM の API キー") && before.text.includes("llm.apiKey") && before.text.includes("どこにも設定していません。"), "秘密情報の欄に、プラグインが宣言した名前と説明が出る。入力欄は、入力した文字を見せない", before);
+    await evaluate(`(__t.setValue(${secretInput}, "sk-browser-check-secret"), true)`);
+    await click(`__t.all("button", ${secretRow}).find((b) => __t.name(b) === "LLM の API キー を保存")`, "秘密情報の保存");
+    await until(toastHas("秘密情報「llm.apiKey」を保存しました"), "秘密情報を保存したことを知らせる");
+    check(readLocal().settings?.["secrets.llm.apiKey"] === "sk-browser-check-secret", "画面から入力した秘密情報が、loc-studio.local.json に書かれる", Object.keys(readLocal().settings ?? {}));
+    await until(`${byId("secret-projectLocal-llm.apiKey")}?.closest(".secret-row").textContent.includes("設定してある場所: このプロジェクトだけ。プラグインが使う値: このプロジェクトだけ。")`, "置いてある場所が出る");
+    const shown = await evaluate(`({ value: ${byId("secret-projectLocal-llm.apiKey")}.value, text: document.body.textContent })`);
+    check(shown.value === "" && !shown.text.includes("sk-browser-check-secret"), "保存した秘密情報の値は、画面のどこにも出ない（入力欄も空に戻る）");
+    const afterSecret = await rpc("info", {});
+    check(afterSecret?.restricted !== true && afterSecret?.untrustedPlugins === 0, "画面から保存した秘密情報は、確認をやり直さずに使える（信頼の確認は出ない）", { restricted: afterSecret?.restricted, untrusted: afterSecret?.untrustedPlugins });
+    await shot("settings-local-secrets");
+
+    // ---- このプロジェクトだけ / プロジェクト設定（上書き）
+    await click(tab("プロジェクト設定"), "「プロジェクト設定」");
+    await until(`!!${settings}?.querySelector("#ps-name") && ${settings}.querySelector("#ps-name").value === ${JSON.stringify(teamName)}`, "「このプロジェクトだけ」のプロジェクト設定");
+    await evaluate(`(__t.setValue(${settings}.querySelector("#ps-name"), "手元だけの名前"), true)`);
+    await click(`__t.all("button", ${settings}.querySelector("#ps-name").closest(".setting-row")).find((b) => __t.name(b) === "保存")`, "プロジェクト名の保存（上書き）");
+    await untilFile(() => readLocal().project?.name === "手元だけの名前", "上書きがローカル設定のファイルに書かれる");
+    check(readConfig().name === teamName, "「このプロジェクトだけ」で保存しても、チームの設定ファイルの名前は変わらない", readConfig().name);
+    await until(`${settings}.querySelector("#ps-sec-name")?.textContent.includes("この PC だけ上書き中")`, "上書き中の印");
+    check((await rpc("info", {}))?.name === "手元だけの名前", "上書きした名前で、プロジェクトが動く");
+    await shot("settings-local-project");
+
+    // ---- プロジェクト / プロジェクト設定: チームの値が見えて、変えられる
+    await click(tab("プロジェクト"), "「プロジェクト」");
+    await until(`${settings}.querySelector("#ps-name")?.value === ${JSON.stringify(teamName)}`, "「プロジェクト」には、チームの設定ファイルの値が出る");
+    const teamField = await evaluate(`({ value: ${settings}.querySelector("#ps-name").value, disabled: ${settings}.querySelector("#ps-name").disabled, heading: ${settings}.querySelector("#ps-sec-name").textContent })`);
+    check(teamField.value === teamName && teamField.disabled === false && teamField.heading.includes("この PC では上書き中"), "「プロジェクト」では、チームの設定ファイルの値を編集でき、この PC で上書きしていることが分かる", teamField);
+
+    // ---- この PC / 一般: ローカル設定から来た値の出どころ
+    await click(tab("この PC"), "「この PC」");
+    await until(`!!${settings}?.querySelector("#ls-forward")`, "「この PC」の一般の欄");
     const forward = await evaluate(`(() => {
       const el = ${settings}.querySelector("#ls-forward");
-      return { value: el.value, disabled: el.disabled, source: el.closest(".setting-row")?.querySelector(".muted.small")?.textContent.trim() ?? null, text: ${settings}.textContent };
+      return { value: el.value, disabled: el.disabled, source: el.closest(".setting-row")?.querySelector(".muted.small")?.textContent.trim() ?? null, kinds: __t.all('[role="tablist"][aria-label="設定の種類"] [role="tab"]', ${settings}).map((t) => t.textContent.trim()) };
     })()`);
     check(
-      forward.value === "never" && forward.disabled === false && forward.source === "このプロジェクトだけの設定（loc-studio.local.json）" && forward.text.includes(localFile),
-      "ローカル設定のタブに、ローカル設定から来た値と出どころ、ファイルの場所が出る",
-      { value: forward.value, disabled: forward.disabled, source: forward.source },
+      forward.value === "never" && forward.disabled === false && forward.source === "このプロジェクトだけの設定（loc-studio.local.json）" && JSON.stringify(forward.kinds) === JSON.stringify(["一般", "秘密情報"]),
+      "「この PC」には、一般と秘密情報だけが並び、ローカル設定から来た値に出どころが出る",
+      forward,
     );
+    await shot("settings-user-general");
+
+    // ---- 上書きをやめる
+    await click(tab("このプロジェクトだけ"), "「このプロジェクトだけ」に戻る");
+    await click(tab("プロジェクト設定"), "「プロジェクト設定」");
+    await click(`__t.all("button", ${settings}).find((b) => b.getAttribute("aria-label") === "name の上書きをやめる")`, "プロジェクト名の上書きをやめる");
+    await untilFile(() => readLocal().project === undefined, "上書きがローカル設定のファイルから消える");
+    check((await rpc("info", {}))?.name === teamName, "「上書きをやめる」を押すと、チームの設定の名前に戻る");
+    // 秘密情報を、この場所から消す。
+    await click(tab("秘密情報"), "「秘密情報」");
+    await click(`__t.all("button", ${settings}).find((b) => b.getAttribute("aria-label") === "LLM の API キー を、この場所から消す")`, "秘密情報を消す");
+    await untilFile(() => readLocal().settings?.["secrets.llm.apiKey"] === undefined, "秘密情報がローカル設定のファイルから消える");
+    await click(tab("一般"), "「一般」");
+    await until(`${byId("ss-projectLocal-review.forwardOnPost")}?.value === "never" && !${byId("ss-projectLocal-review.forwardOnPost")}.disabled`, "一般の欄");
+    await evaluate(`(__t.select(${byId("ss-projectLocal-review.forwardOnPost")}, ""), true)`);
+    await untilFile(() => !existsSync(localFile), "値がすべてなくなると、ローカル設定のファイルが消える");
+    check(!existsSync(localFile), "値をすべて消すと、loc-studio.local.json を残さない");
     await click(`__t.all("button", ${settings}).find((b) => __t.name(b) === "閉じる")`, "設定を閉じる");
     await until(`document.querySelectorAll('[role="dialog"]').length === 0`, "設定が閉じる");
-    check(readConfig().name === teamName, "チームの設定ファイルの名前は、変わっていない", readConfig().name);
-    // あとの確認に影響しないよう、上書きをやめる。
-    rmSync(localFile);
-    const restored = await rpc("reloadPlugins", {});
-    check(restored?.name === teamName, "ローカル設定を消して読み直すと、チームの設定の名前に戻る", restored?.name);
   }
 
   const errors = await evaluate(`__t.toasts().filter((t) => /できませんでした|失敗/.test(t))`);

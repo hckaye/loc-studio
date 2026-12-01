@@ -1,48 +1,376 @@
 import { describe, expect, it, vi } from "vitest";
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import type { ProjectInfo, SecretInfo } from "@loc-studio/server";
 import { SettingsDialog } from "@/components/SettingsDialog";
+import { StudioProvider, ToastArea, ToastProvider } from "@/components/context";
 import { makeInfo, mockApi } from "@/test/fixtures";
 import { renderWithStudio } from "@/test/render";
 
-function setup() {
-  const info = makeInfo();
-  const { api } = mockApi(info);
-  api.settings.mockResolvedValue({
+/*
+ * 設定の画面。上の「設定する場所」（この PC / プロジェクト / このプロジェクトだけ）と、左の種類（一般 / 秘密情報 /
+ * プロジェクト設定 / プラグインの設定）で、出す内容と、保存の送り先が決まる。
+ * サーバー（settings / setLocalSetting / updateProjectSettings / updateProjectLocal）は API のモックで、送った値と表示を確かめる。
+ */
+
+type Api = ReturnType<typeof mockApi>["api"];
+
+/** 設定の画面が読む値（サービス層の settings() と同じ形）。over で、テストごとに変える。 */
+function settingsOf(info: ProjectInfo, over: Record<string, unknown> = {}) {
+  return {
     local: [
       { key: "user.name", value: "tester", source: "local", locked: false },
-      { key: "ui.theme", value: "dark", source: "enforce", locked: true },
+      { key: "ui.theme", value: "light", source: "app", locked: false },
       { key: "review.forwardOnPost", value: "ask", source: "app", locked: false },
-      { key: "plugins.local.formats", value: "deny", source: "enforce", locked: true },
     ],
     localFile: "/home/u/.config/loc-studio/settings.json",
-    project: { name: "TestGame", languages: info.languages, storage: { driver: "sqlite" } },
-    projectFromCode: ["validators", "storage"],
+    localScopes: { user: { "user.name": "tester" }, projectLocal: {}, defaults: {}, enforce: {} },
+    project: { name: "TestGame", languages: info.languages },
+    projectBase: { name: "TestGame", languages: info.languages },
+    projectLocal: {},
+    projectFromCode: [],
+    projectFromLocal: [],
     projectFile: "/tmp/test/loc-studio.project.json",
-  } as never);
-  const onThemeChange = vi.fn();
-  renderWithStudio(<SettingsDialog onClose={vi.fn()} onThemeChange={onThemeChange} />, api, info);
-  return { api, onThemeChange };
+    projectLocalFile: "/tmp/test/loc-studio.local.json",
+    secrets: [],
+    available: { columns: [], validators: [] },
+    ...over,
+  };
 }
 
-describe("設定", () => {
-  it("ローカル設定: 固定された項目は変更できず、印が付く", async () => {
-    const { api } = setup();
-    fireEvent.click(await screen.findByRole("tab", { name: "ローカル設定" }));
+function open(over: Record<string, unknown> = {}, opts: { info?: ProjectInfo; infrastructure?: boolean; web?: boolean } = {}) {
+  const info = opts.info ?? makeInfo();
+  const { api } = mockApi(info);
+  api.settings.mockResolvedValue(settingsOf(info, over) as never);
+  const onThemeChange = vi.fn();
+  const dialog = <SettingsDialog onClose={vi.fn()} onThemeChange={onThemeChange} {...(opts.infrastructure === false ? { infrastructure: false } : {})} />;
+  if (opts.web) {
+    render(
+      <ToastProvider>
+        <StudioProvider value={{ api, project: "game", info, setInfo: () => {}, mode: "web" }}>{dialog}</StudioProvider>
+        <ToastArea />
+      </ToastProvider>,
+    );
+  } else renderWithStudio(dialog, api, info);
+  return { api, onThemeChange, info };
+}
+
+/** 上の「設定する場所」と、左の種類を選ぶ。 */
+async function go(scope: string, category: string) {
+  fireEvent.click(await screen.findByRole("tab", { name: scope }));
+  fireEvent.click(await screen.findByRole("tab", { name: category }));
+}
+const tabNames = (label: string) => within(screen.getByRole("tablist", { name: label })).getAllByRole("tab").map((t) => t.textContent);
+const selected = (label: string) => within(screen.getByRole("tablist", { name: label })).getAllByRole("tab").find((t) => t.getAttribute("aria-selected") === "true")?.textContent;
+
+describe("設定の画面の並び", () => {
+  it("最初は「プロジェクト」の「プロジェクト設定」を出す。場所は 3 つ、種類は、その場所に置けるものだけを出す", async () => {
+    open();
+    await screen.findByLabelText("プロジェクト名");
+    expect(tabNames("設定する場所")).toEqual(["この PC", "プロジェクト", "このプロジェクトだけ"]);
+    expect(selected("設定する場所")).toBe("プロジェクト");
+    expect(tabNames("設定の種類")).toEqual(["一般", "秘密情報", "プロジェクト設定", "プラグインの設定"]);
+    expect(selected("設定の種類")).toBe("プロジェクト設定");
+    // チームの設定ファイルの場所と、値の優先順位を出す。
+    expect(screen.getByText("/tmp/test/loc-studio.project.json")).toBeTruthy();
+    expect(screen.getByText(/「この PC」「このプロジェクトだけ」「プロジェクト」の順に使います/)).toBeTruthy();
+
+    // 「この PC」には、プロジェクト設定とプラグインの設定はない。選んでいた種類がなくなるので、先頭の種類（一般）を出す。
+    fireEvent.click(screen.getByRole("tab", { name: "この PC" }));
+    expect(tabNames("設定の種類")).toEqual(["一般", "秘密情報"]);
+    expect(selected("設定の種類")).toBe("一般");
+    expect(await screen.findByLabelText("ユーザー名")).toBeTruthy();
+    expect(screen.getByText("/home/u/.config/loc-studio/settings.json")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("tab", { name: "このプロジェクトだけ" }));
+    expect(tabNames("設定の種類")).toEqual(["一般", "秘密情報", "プロジェクト設定", "プラグインの設定"]);
+    expect(screen.getByText("/tmp/test/loc-studio.local.json")).toBeTruthy();
+  });
+
+  it("プロジェクト設定を選んでいるあいだ、左に、見出しへの移動が並ぶ（基盤の設定を見られない人には、その見出しを出さない）", async () => {
+    open();
+    await screen.findByLabelText("プロジェクト名");
+    const nav = within(screen.getByRole("tablist", { name: "設定の種類" }));
+    expect(nav.getAllByRole("button").map((b) => b.textContent)).toEqual(["プロジェクト名", "言語", "列", "共有 DB の場所", "検証", "CSV / TSV の列の対応", "プラグインフォルダ", "そのほかの項目（JSON）"]);
+    fireEvent.click(screen.getByRole("tab", { name: "一般" }));
+    expect(nav.queryAllByRole("button")).toEqual([]);
+  });
+
+  it("Web モードでは、場所は「個人設定」と「プロジェクト」の 2 つ。秘密情報は、画面からは設定できないと伝える", async () => {
+    open({ localFile: "", projectFile: "", projectLocalFile: "" }, { web: true });
+    await screen.findByLabelText("プロジェクト名");
+    expect(tabNames("設定する場所")).toEqual(["個人設定", "プロジェクト"]);
+    await go("個人設定", "秘密情報");
+    expect(await screen.findByText(/Web モードでは、秘密情報（API キーなど）は、サーバーの環境変数/)).toBeTruthy();
+    expect(screen.queryByLabelText("足す秘密情報の名前")).toBeNull();
+    fireEvent.click(screen.getByRole("tab", { name: "一般" }));
+    await screen.findByLabelText("テーマ");
+    expect(screen.queryByLabelText("ユーザー名")).toBeNull();
+  });
+});
+
+describe("この PC の一般", () => {
+  it("固定された項目は変更できず、印が付く。ユーザー名は PC 名に戻せる", async () => {
+    const { api } = open({
+      local: [
+        { key: "user.name", value: "tester", source: "local", locked: false },
+        { key: "ui.theme", value: "dark", source: "enforce", locked: true },
+        { key: "review.forwardOnPost", value: "ask", source: "app", locked: false },
+        { key: "plugins.local.formats", value: "deny", source: "enforce", locked: true },
+        { key: "secrets.llm.apiKey", value: "********", source: "local", locked: false },
+      ],
+    });
+    await go("この PC", "一般");
     const theme = (await screen.findByLabelText("テーマ")) as HTMLSelectElement;
     expect(theme.disabled).toBe(true);
     expect((screen.getByLabelText("plugins.local.formats") as HTMLInputElement).disabled).toBe(true);
     expect(screen.getAllByText("プロジェクト設定で固定")).toHaveLength(2);
     expect((screen.getByLabelText("ユーザー名") as HTMLInputElement).disabled).toBe(false);
-    expect(screen.getByText("/home/u/.config/loc-studio/settings.json")).toBeTruthy();
-    // ユーザー名を PC 名に戻す
+    // 秘密情報は、「秘密情報」で扱う（一般には出さない）。
+    expect(screen.queryByLabelText("secrets.llm.apiKey")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "PC 名に戻す" }));
     await waitFor(() => expect(api.setLocalSetting).toHaveBeenCalledWith({ key: "user.name", value: null }));
   });
 
-  it("プロジェクト設定: コードの設定にある項目は読み取り専用、ほかは updateProjectSettings で書く", async () => {
-    const { api } = setup();
+  it("loc-studio.local.json から来た値は、出どころを示す。変えると、この PC の設定に書く", async () => {
+    const { api } = open({
+      local: [
+        { key: "user.name", value: "tester", source: "local", locked: false },
+        { key: "ui.theme", value: "dark", source: "projectLocal", locked: false },
+      ],
+    });
+    await go("この PC", "一般");
+    const theme = (await screen.findByLabelText("テーマ")) as HTMLSelectElement;
+    expect([theme.value, theme.disabled]).toEqual(["dark", false]);
+    expect(screen.getByText("このプロジェクトだけの設定（loc-studio.local.json）")).toBeTruthy();
+    expect(screen.getByText("この PC の設定")).toBeTruthy();
+    fireEvent.change(theme, { target: { value: "light" } });
+    await waitFor(() => expect(api.setLocalSetting).toHaveBeenCalledWith({ key: "ui.theme", value: "light" }));
+  });
+
+  it("キーを指定して項目を足せる（値は、JSON として読めれば JSON、読めなければ文字）。秘密情報と信頼の記録は、ここからは足せない", async () => {
+    const { api } = open();
+    await go("この PC", "一般");
+    const key = (await screen.findByLabelText("足す項目のキー")) as HTMLInputElement;
+    const value = screen.getByLabelText("足す項目の値（文字か、JSON）") as HTMLInputElement;
+    const add = screen.getByRole("button", { name: "この項目を足す" }) as HTMLButtonElement;
+    expect(add.disabled).toBe(true);
+    fireEvent.change(key, { target: { value: "secrets.x" } });
+    fireEvent.change(value, { target: { value: "v" } });
+    expect(add.disabled).toBe(true);
+    expect(screen.getByRole("alert").textContent).toBe("秘密情報は、左の「秘密情報」で設定します。");
+    fireEvent.change(key, { target: { value: "plugins.trust" } });
+    expect(add.disabled).toBe(true);
+    fireEvent.change(key, { target: { value: "my.limit" } });
+    fireEvent.change(value, { target: { value: "12" } });
+    fireEvent.click(add);
+    await waitFor(() => expect(api.setLocalSetting).toHaveBeenCalledWith({ key: "my.limit", value: 12 }));
+  });
+});
+
+describe("このプロジェクトだけの一般", () => {
+  const LOCAL = {
+    local: [
+      { key: "user.name", value: "tester", source: "local", locked: false },
+      { key: "ui.theme", value: "dark", source: "projectLocal", locked: false },
+      { key: "review.forwardOnPost", value: "ask", source: "app", locked: false },
+      { key: "my.note", value: { a: 1 }, source: "projectLocal", locked: false },
+    ],
+    localScopes: { user: { "user.name": "tester" }, projectLocal: { "ui.theme": "dark", "my.note": { a: 1 }, "secrets.llm.apiKey": "********" }, defaults: {}, enforce: {} },
+  };
+
+  it("loc-studio.local.json に書いてある値だけを欄に出し、いま使われる値と出どころを添える", async () => {
+    open(LOCAL);
+    await go("このプロジェクトだけ", "一般");
+    const theme = (await screen.findByLabelText("テーマ")) as HTMLSelectElement;
+    expect(theme.value).toBe("dark");
+    expect([...theme.options].map((o) => o.textContent)).toEqual(["（設定しない）", "ライト", "ダーク", "OS に合わせる"]);
+    // ユーザー名は、このファイルには書いていない（この PC の値が使われている）。
+    expect((screen.getByLabelText("ユーザー名") as HTMLInputElement).value).toBe("");
+    expect(screen.getByText("いま使われる値: tester（この PC の設定）")).toBeTruthy();
+    expect(screen.getByText("いま使われる値: dark（このプロジェクトだけの設定（loc-studio.local.json））")).toBeTruthy();
+    // 専用の欄のない項目は、キーの名前で出す。秘密情報は出さない。
+    expect((screen.getByLabelText("my.note") as HTMLTextAreaElement).value).toBe(JSON.stringify({ a: 1 }, null, 2));
+    expect(screen.queryByLabelText("secrets.llm.apiKey")).toBeNull();
+  });
+
+  it("変えた値は loc-studio.local.json に書き、「（設定しない）」と「この場所の値を消す」は、その値を消す", async () => {
+    const { api, onThemeChange } = open(LOCAL);
+    await go("このプロジェクトだけ", "一般");
+    const theme = (await screen.findByLabelText("テーマ")) as HTMLSelectElement;
+    fireEvent.change(theme, { target: { value: "system" } });
+    await waitFor(() => expect(api.updateProjectLocal).toHaveBeenLastCalledWith({ settings: { "ui.theme": "system" } }));
+    await waitFor(() => expect(onThemeChange).toHaveBeenCalled());
+    await waitFor(() => expect((screen.getByLabelText("テーマ") as HTMLSelectElement).disabled).toBe(false));
+    fireEvent.change(screen.getByLabelText("テーマ"), { target: { value: "" } });
+    await waitFor(() => expect(api.updateProjectLocal).toHaveBeenLastCalledWith({ settings: { "ui.theme": null } }));
+
+    await waitFor(() => expect((screen.getByLabelText("ユーザー名") as HTMLInputElement).disabled).toBe(false));
+    fireEvent.change(screen.getByLabelText("ユーザー名"), { target: { value: "alice" } });
+    fireEvent.click(screen.getByRole("button", { name: "ユーザー名 を保存" }));
+    await waitFor(() => expect(api.updateProjectLocal).toHaveBeenLastCalledWith({ settings: { "user.name": "alice" } }));
+    await waitFor(() => expect((screen.getByRole("button", { name: "my.note を、この場所から消す" }) as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(screen.getByRole("button", { name: "my.note を、この場所から消す" }));
+    await waitFor(() => expect(api.updateProjectLocal).toHaveBeenLastCalledWith({ settings: { "my.note": null } }));
+    // チームの設定ファイルと、この PC の設定には書かない。
+    expect(api.updateProjectSettings).not.toHaveBeenCalled();
+    expect(api.setLocalSetting).not.toHaveBeenCalled();
+  });
+});
+
+describe("プロジェクトの一般（既定値と固定）", () => {
+  const PROJECT = {
+    projectBase: { name: "TestGame", languages: makeInfo().languages, localSettings: { defaults: { "ui.theme": "light" }, enforce: { "plugins.local.formats": "deny" }, note: "欄のない項目" } },
+  };
+
+  it("設定ファイルの localSettings の既定値と固定を出す。固定している項目には、チェックが付く", async () => {
+    open(PROJECT);
+    await go("プロジェクト", "一般");
+    expect(((await screen.findByLabelText("テーマ")) as HTMLSelectElement).value).toBe("light");
+    expect((screen.getByLabelText("テーマ を固定する") as HTMLInputElement).checked).toBe(false);
+    expect((screen.getByLabelText("plugins.local.formats") as HTMLInputElement).value).toBe("deny");
+    expect((screen.getByLabelText("plugins.local.formats を固定する") as HTMLInputElement).checked).toBe(true);
+    // 値のない項目は、固定できない。
+    expect((screen.getByLabelText("レビューの投稿をレビュー先へ転載 を固定する") as HTMLInputElement).disabled).toBe(true);
+  });
+
+  it("既定値を変えると、localSettings をまるごと書く（固定と、欄のない項目は残す）。「固定する」で、既定値から固定に移す", async () => {
+    const { api } = open(PROJECT);
+    await go("プロジェクト", "一般");
+    fireEvent.change(await screen.findByLabelText("レビューの投稿をレビュー先へ転載"), { target: { value: "never" } });
+    await waitFor(() =>
+      expect(api.updateProjectSettings).toHaveBeenLastCalledWith({
+        patch: { localSettings: { defaults: { "ui.theme": "light", "review.forwardOnPost": "never" }, enforce: { "plugins.local.formats": "deny" }, note: "欄のない項目" } },
+      }),
+    );
+    await waitFor(() => expect((screen.getByLabelText("テーマ を固定する") as HTMLInputElement).disabled).toBe(false));
+    fireEvent.click(screen.getByLabelText("テーマ を固定する"));
+    await waitFor(() =>
+      expect(api.updateProjectSettings).toHaveBeenLastCalledWith({
+        patch: { localSettings: { enforce: { "plugins.local.formats": "deny", "ui.theme": "light" }, note: "欄のない項目" } },
+      }),
+    );
+    // 固定を外すと、既定値に戻す。
+    await waitFor(() => expect((screen.getByLabelText("plugins.local.formats を固定する") as HTMLInputElement).disabled).toBe(false));
+    fireEvent.click(screen.getByLabelText("plugins.local.formats を固定する"));
+    await waitFor(() =>
+      expect(api.updateProjectSettings).toHaveBeenLastCalledWith({
+        patch: { localSettings: { defaults: { "ui.theme": "light", "plugins.local.formats": "deny" }, note: "欄のない項目" } },
+      }),
+    );
+    expect(api.updateProjectLocal).not.toHaveBeenCalled();
+  });
+
+  it("キーを指定して、固定する項目を足せる。値をすべて消すと、localSettings を設定ファイルから消す", async () => {
+    const { api } = open({ projectBase: { languages: makeInfo().languages, localSettings: { defaults: { "ui.theme": "light" } } } });
+    await go("プロジェクト", "一般");
+    fireEvent.change(await screen.findByLabelText("足す項目のキー"), { target: { value: "plugins.local" } });
+    fireEvent.change(screen.getByLabelText("足す項目の値（文字か、JSON）"), { target: { value: "deny" } });
+    fireEvent.click(screen.getByLabelText("足す項目を固定する"));
+    fireEvent.click(screen.getByRole("button", { name: "この項目を足す" }));
+    await waitFor(() => expect(api.updateProjectSettings).toHaveBeenLastCalledWith({ patch: { localSettings: { defaults: { "ui.theme": "light" }, enforce: { "plugins.local": "deny" } } } }));
+    await waitFor(() => expect((screen.getByLabelText("テーマ") as HTMLSelectElement).disabled).toBe(false));
+    fireEvent.change(screen.getByLabelText("テーマ"), { target: { value: "" } });
+    await waitFor(() => expect(api.updateProjectSettings).toHaveBeenLastCalledWith({ patch: { localSettings: null } }));
+  });
+
+  it("管理者でない人と、コードの設定にあるときは、変えられない（理由を出す）", async () => {
+    open(PROJECT, { info: makeInfo({ permissions: { role: "translator", can: { edit: true, review: false, run: false, structure: false, manage: false } } }) });
+    await go("プロジェクト", "一般");
+    const theme = (await screen.findByLabelText("テーマ")) as HTMLSelectElement;
+    expect([theme.disabled, theme.title]).toEqual([true, "プロジェクトの管理者だけが変更できます"]);
+    expect((screen.getByRole("button", { name: "この項目を足す" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+});
+
+describe("秘密情報", () => {
+  const SECRETS: SecretInfo[] = [
+    { name: "llm.apiKey", label: "LLM の API キー", description: "機械翻訳の要求に付けます。", plugin: "@loc-studio/plugin-llm", user: false, projectLocal: true, env: true, source: "projectLocal" },
+    { name: "tracker.token", user: true, projectLocal: false, env: false, source: "user" },
+    { name: "unset.key", label: "まだないキー", plugin: "tracker", user: false, projectLocal: false, env: false },
+  ];
+  const row = (name: string) => within(screen.getByRole("region", { name: `秘密情報 ${name}` }));
+
+  it("この PC: 名前、説明、置いてある場所、使われる出どころを出す。値は出さず、入力した値を、この PC の設定に書く", async () => {
+    const { api } = open({ secrets: SECRETS });
+    await go("この PC", "秘密情報");
+    await screen.findByRole("region", { name: "秘密情報 llm.apiKey" });
+    const llm = row("llm.apiKey");
+    expect(llm.getByText("LLM の API キー")).toBeTruthy();
+    expect(llm.getByText("機械翻訳の要求に付けます。")).toBeTruthy();
+    expect(llm.getByText("@loc-studio/plugin-llm")).toBeTruthy();
+    expect(llm.getByText("設定してある場所: このプロジェクトだけ、環境変数。プラグインが使う値: このプロジェクトだけ。")).toBeTruthy();
+    expect(row("unset.key").getByText("どこにも設定していません。")).toBeTruthy();
+    // この PC には、まだ値がない。入力欄は、入力した文字を見せない。
+    const input = llm.getByLabelText("LLM の API キー の値") as HTMLInputElement;
+    expect([input.type, input.value, input.placeholder]).toEqual(["password", "", "未設定"]);
+    expect(llm.queryByRole("button", { name: "LLM の API キー を、この場所から消す" })).toBeNull();
+    const save = llm.getByRole("button", { name: "LLM の API キー を保存" }) as HTMLButtonElement;
+    expect(save.disabled).toBe(true);
+    fireEvent.change(input, { target: { value: "sk-new" } });
+    fireEvent.click(save);
+    await waitFor(() => expect(api.setLocalSetting).toHaveBeenCalledWith({ key: "secrets.llm.apiKey", value: "sk-new" }));
+    // 保存したら、入力欄を空に戻す（値を画面に残さない）。
+    await waitFor(() => expect((row("llm.apiKey").getByLabelText("LLM の API キー の値") as HTMLInputElement).value).toBe(""));
+    expect(api.updateProjectLocal).not.toHaveBeenCalled();
+  });
+
+  it("この PC: 値のある秘密情報は、「設定済み」と出し、この場所から消せる", async () => {
+    const { api } = open({ secrets: SECRETS });
+    await go("この PC", "秘密情報");
+    await screen.findByRole("region", { name: "秘密情報 tracker.token" });
+    const token = row("tracker.token");
+    const input = token.getByLabelText("tracker.token の新しい値") as HTMLInputElement;
+    expect([input.value, input.placeholder]).toEqual(["", "設定済み（値は表示しません。変えるときだけ入力）"]);
+    fireEvent.click(token.getByRole("button", { name: "tracker.token を、この場所から消す" }));
+    await waitFor(() => expect(api.setLocalSetting).toHaveBeenCalledWith({ key: "secrets.tracker.token", value: null }));
+  });
+
+  it("このプロジェクトだけ: 入力した値を loc-studio.local.json に書き、消すと、そこから消す", async () => {
+    const { api } = open({ secrets: SECRETS });
+    await go("このプロジェクトだけ", "秘密情報");
+    await screen.findByRole("region", { name: "秘密情報 llm.apiKey" });
+    // このファイルに値がある llm.apiKey は「設定済み」、ない tracker.token は「未設定」。
+    expect((row("llm.apiKey").getByLabelText("LLM の API キー の新しい値") as HTMLInputElement).placeholder).toContain("設定済み");
+    const token = row("tracker.token").getByLabelText("tracker.token の値") as HTMLInputElement;
+    fireEvent.change(token, { target: { value: "tok-1" } });
+    fireEvent.click(row("tracker.token").getByRole("button", { name: "tracker.token を保存" }));
+    await waitFor(() => expect(api.updateProjectLocal).toHaveBeenLastCalledWith({ settings: { "secrets.tracker.token": "tok-1" } }));
+    await waitFor(() => expect((row("llm.apiKey").getByRole("button", { name: "LLM の API キー を、この場所から消す" }) as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(row("llm.apiKey").getByRole("button", { name: "LLM の API キー を、この場所から消す" }));
+    await waitFor(() => expect(api.updateProjectLocal).toHaveBeenLastCalledWith({ settings: { "secrets.llm.apiKey": null } }));
+    expect(api.setLocalSetting).not.toHaveBeenCalled();
+  });
+
+  it("一覧にない名前の秘密情報を、名前を指定して足せる", async () => {
+    const { api } = open({ secrets: [] });
+    await go("このプロジェクトだけ", "秘密情報");
+    const add = (await screen.findByRole("button", { name: "この秘密情報を足す" })) as HTMLButtonElement;
+    expect(add.disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText("足す秘密情報の名前"), { target: { value: " custom.key " } });
+    expect(add.disabled).toBe(true);
+    const value = screen.getByLabelText("足す秘密情報の値") as HTMLInputElement;
+    expect(value.type).toBe("password");
+    fireEvent.change(value, { target: { value: "v-1" } });
+    fireEvent.click(add);
+    await waitFor(() => expect(api.updateProjectLocal).toHaveBeenCalledWith({ settings: { "secrets.custom.key": "v-1" } }));
+    await waitFor(() => expect((screen.getByLabelText("足す秘密情報の値") as HTMLInputElement).value).toBe(""));
+  });
+
+  it("プロジェクト: チームの設定ファイルには置けないと伝え、入力欄を出さない（使う秘密情報と、置いてある場所は見られる）", async () => {
+    open({ secrets: SECRETS });
+    await go("プロジェクト", "秘密情報");
+    expect(await screen.findByText(/秘密情報（API キーなど）は、チームで共有する設定ファイルには置けません/)).toBeTruthy();
+    expect(row("llm.apiKey").getByText(/設定してある場所: このプロジェクトだけ、環境変数/)).toBeTruthy();
+    expect(screen.queryByLabelText("LLM の API キー の値")).toBeNull();
+    expect(screen.queryByLabelText("足す秘密情報の名前")).toBeNull();
+  });
+});
+
+describe("プロジェクトのプロジェクト設定", () => {
+  it("コードの設定にある項目は読み取り専用、ほかは updateProjectSettings で書く", async () => {
+    const info = makeInfo();
+    const { api } = open({ project: { name: "TestGame", languages: info.languages, storage: { driver: "sqlite" } }, projectBase: { name: "TestGame", languages: info.languages, storage: { driver: "sqlite" } }, projectFromCode: ["validators", "storage"] });
     const name = (await screen.findByLabelText("プロジェクト名")) as HTMLInputElement;
-    expect(screen.getByText("/tmp/test/loc-studio.project.json")).toBeTruthy();
     expect((screen.getByLabelText(/^パス/) as HTMLInputElement).disabled).toBe(true); // storage はコードの設定
     expect(screen.getAllByText("コードの設定").length).toBeGreaterThanOrEqual(2);
     fireEvent.change(name, { target: { value: "NewName" } });
@@ -50,89 +378,125 @@ describe("設定", () => {
     await waitFor(() => expect(api.updateProjectSettings).toHaveBeenCalledWith({ patch: { name: "NewName" } }));
   });
 
-  it("基盤の設定を見られない利用者（Web モードの管理者でない人）には、保存先とプラグインフォルダの欄を出さない", async () => {
-    const info = makeInfo({ storage: { path: "", shared: false } });
-    const { api } = mockApi(info);
-    api.settings.mockResolvedValue({
-      local: [],
-      localFile: "",
-      project: { name: "TestGame", languages: info.languages },
-      projectFromCode: [],
-      projectFile: "",
-    } as never);
-    renderWithStudio(<SettingsDialog onClose={vi.fn()} onThemeChange={vi.fn()} infrastructure={false} />, api, info);
+  it("基盤の設定を見られない利用者（Web モードの管理者でない人）には、保存先とプラグインフォルダの欄、管理者だけの JSON の項目を出さない", async () => {
+    open({ localFile: "", projectFile: "", projectLocalFile: "" }, { info: makeInfo({ storage: { path: "", shared: false } }), infrastructure: false, web: true });
     await screen.findByLabelText("プロジェクト名");
     expect(screen.queryByLabelText(/^パス/)).toBeNull();
     expect(screen.queryByLabelText("共有の方式")).toBeNull();
     expect(screen.queryByLabelText(/プロジェクトからの相対パス/)).toBeNull();
     expect(screen.getByText(/サーバーの管理者だけが見たり変えたりできます/)).toBeTruthy();
+    // 左の、見出しへの移動にも、管理者だけの欄は出さない。
+    expect(within(screen.getByRole("tablist", { name: "設定の種類" })).getAllByRole("button").map((b) => b.textContent)).toEqual(["プロジェクト名", "言語", "列", "共有 DB の場所", "検証", "そのほかの項目（JSON）"]);
+    // JSON で編集できるのは、manage の役割が変えられる項目だけ。
+    expect(screen.queryByLabelText("生成器（generators）の JSON")).toBeNull();
+    expect(screen.queryByLabelText("役割（roles）の JSON")).toBeNull();
+    expect(screen.getByLabelText("表とツリーの進捗（grid）の JSON")).toBeTruthy();
+    expect(screen.getByLabelText("本文の編集画面（editor）の JSON")).toBeTruthy();
   });
 
   it("保存したら確認が必要になった（設定ファイルがアプリの外でも変わっていた）ときは、その旨を知らせる", async () => {
-    const { api } = setup();
+    const { api } = open();
     const name = (await screen.findByLabelText("プロジェクト名")) as HTMLInputElement;
     api.updateProjectSettings.mockResolvedValueOnce(makeInfo({ restricted: true }));
     fireEvent.change(name, { target: { value: "NewName" } });
     fireEvent.click(screen.getAllByRole("button", { name: "保存" })[0]!);
     expect(await screen.findByText(/内容の確認が必要です/)).toBeTruthy();
   });
-});
 
-describe("プロジェクトのローカル設定（loc-studio.local.json）", () => {
-  /** loc-studio.local.json が、テーマ（settings）と、名前と言語（project）を上書きしている状態。 */
-  function setupLocal() {
+  it("この PC で上書きしている項目は、チームの設定ファイルの値を出して編集でき、「この PC では上書き中」の印が付く", async () => {
     const info = makeInfo();
-    const { api } = mockApi(info);
-    api.settings.mockResolvedValue({
-      local: [
-        { key: "user.name", value: "tester", source: "local", locked: false },
-        { key: "ui.theme", value: "dark", source: "projectLocal", locked: false },
-        { key: "review.forwardOnPost", value: "ask", source: "app", locked: false },
-      ],
-      localFile: "/home/u/.config/loc-studio/settings.json",
+    const { api } = open({
       project: { name: "Mine", languages: info.languages },
-      projectFromCode: [],
-      projectFromLocal: ["name", "languages"],
-      projectFile: "/tmp/test/loc-studio.project.json",
-      projectLocalFile: "/tmp/test/loc-studio.local.json",
-      available: { columns: [], validators: [] },
-    } as never);
-    renderWithStudio(<SettingsDialog onClose={vi.fn()} onThemeChange={vi.fn()} />, api, info);
-    return { api };
-  }
-
-  it("ローカル設定: loc-studio.local.json から来た値は出どころを示し、ファイルの場所を案内する。画面から変えると、この PC の設定に書く", async () => {
-    const { api } = setupLocal();
-    fireEvent.click(await screen.findByRole("tab", { name: "ローカル設定" }));
-    const theme = (await screen.findByLabelText("テーマ")) as HTMLSelectElement;
-    expect([theme.value, theme.disabled]).toEqual(["dark", false]);
-    expect(screen.getByText("このプロジェクトだけの設定（loc-studio.local.json）")).toBeTruthy();
-    expect(screen.getByText("この PC の設定")).toBeTruthy();
-    expect(screen.getByText("/tmp/test/loc-studio.local.json")).toBeTruthy();
-    fireEvent.change(theme, { target: { value: "light" } });
-    await waitFor(() => expect(api.setLocalSetting).toHaveBeenCalledWith({ key: "ui.theme", value: "light" }));
+      projectBase: { name: "TestGame", languages: info.languages },
+      projectLocal: { name: "Mine" },
+      projectFromLocal: ["name"],
+    });
+    const name = (await screen.findByLabelText("プロジェクト名")) as HTMLInputElement;
+    expect([name.value, name.disabled]).toEqual(["TestGame", false]);
+    const marks = screen.getAllByText("この PC では上書き中");
+    expect(marks).toHaveLength(1);
+    expect(marks[0]!.getAttribute("title")).toContain("この PC では上書きをやめるまで使われません");
+    fireEvent.change(name, { target: { value: "Team2" } });
+    fireEvent.click(screen.getAllByRole("button", { name: "保存" })[0]!);
+    await waitFor(() => expect(api.updateProjectSettings).toHaveBeenCalledWith({ patch: { name: "Team2" } }));
+    expect(api.updateProjectLocal).not.toHaveBeenCalled();
   });
 
-  it("プロジェクト設定: loc-studio.local.json が上書きしている項目は読み取り専用で、「この PC だけの上書き」の印と理由が付く", async () => {
-    const { api } = setupLocal();
+  it("専用の欄のない項目は、JSON のまま編集できる（保存、JSON の誤り、項目を消す）", async () => {
+    const info = makeInfo();
+    const { api } = open({ projectBase: { name: "TestGame", languages: info.languages, grid: { pinCommon: true } } });
+    await screen.findByLabelText("プロジェクト名");
+    const generators = screen.getByLabelText("生成器（generators）の JSON") as HTMLTextAreaElement;
+    expect(generators.value).toBe("");
+    const section = within(generators.closest("details")!);
+    expect(section.getByText("（設定なし）")).toBeTruthy();
+    const save = section.getByRole("button", { name: "この内容で保存" }) as HTMLButtonElement;
+    expect(save.disabled).toBe(true);
+    fireEvent.change(generators, { target: { value: "{ mt: " } });
+    fireEvent.click(save);
+    expect(section.getByRole("alert").textContent).toBe("JSON の形が正しくありません。");
+    expect(api.updateProjectSettings).not.toHaveBeenCalled();
+    fireEvent.change(generators, { target: { value: '{ "mt": { "use": "llm.translate", "options": { "model": "m" } } }' } });
+    fireEvent.click(save);
+    await waitFor(() => expect(api.updateProjectSettings).toHaveBeenLastCalledWith({ patch: { generators: { mt: { use: "llm.translate", options: { model: "m" } } } } }));
+    // 値のない項目には、消すボタンを出さない。値のある項目は、消せる。
+    expect(section.queryByRole("button", { name: "generators を消す" })).toBeNull();
+    const grid = screen.getByLabelText("表とツリーの進捗（grid）の JSON") as HTMLTextAreaElement;
+    expect(grid.value).toBe(JSON.stringify({ pinCommon: true }, null, 2));
+    await waitFor(() => expect((screen.getByRole("button", { name: "grid を消す" }) as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(screen.getByRole("button", { name: "grid を消す" }));
+    await waitFor(() => expect(api.updateProjectSettings).toHaveBeenLastCalledWith({ patch: { grid: null } }));
+  });
+});
+
+describe("このプロジェクトだけのプロジェクト設定", () => {
+  const info = makeInfo();
+  const OVER = {
+    project: { name: "Mine", languages: info.languages, grid: { pinCommon: false } },
+    projectBase: { name: "TestGame", languages: info.languages, hooks: ["team.hook"], grid: { pinCommon: true } },
+    projectLocal: { name: "Mine", hooks: null, grid: { pinCommon: false } },
+    projectFromLocal: ["name", "hooks", "grid"],
+  };
+
+  it("いま使われている値（上書きを重ねた値）を出し、上書きしている項目に印と「上書きをやめる」を出す", async () => {
+    open(OVER);
+    await go("このプロジェクトだけ", "プロジェクト設定");
     const name = (await screen.findByLabelText("プロジェクト名")) as HTMLInputElement;
-    expect([name.value, name.disabled]).toEqual(["Mine", true]);
-    const marks = screen.getAllByText("この PC だけの上書き");
-    expect(marks).toHaveLength(2);
-    expect(marks[0]!.getAttribute("title")).toContain("loc-studio.local.json の project が上書きしている");
-    expect(screen.queryByText("コードの設定")).toBeNull();
-    // 上書きしていない項目（検証）は、編集できる。
-    expect(screen.getByRole("heading", { name: "検証" }).textContent).toBe("検証");
+    expect([name.value, name.disabled]).toEqual(["Mine", false]);
+    expect(screen.getAllByText("この PC だけ上書き中")).toHaveLength(3);
+    // 上書きしていない項目には、プロジェクトの値だと添える。
+    expect(screen.getAllByText("プロジェクトの値です。保存すると、この PC だけ上書きします").length).toBeGreaterThan(3);
+    // null で上書きした項目は、省略したことにしていると出す。
+    const hooks = within((screen.getByLabelText("フック（hooks）の JSON") as HTMLTextAreaElement).closest("details")!);
+    expect(hooks.getByText("（この PC では、省略したことにしています）")).toBeTruthy();
+    expect((screen.getByLabelText("表とツリーの進捗（grid）の JSON") as HTMLTextAreaElement).value).toBe(JSON.stringify({ pinCommon: false }, null, 2));
+  });
+
+  it("保存は、その項目を loc-studio.local.json で上書きする。「上書きをやめる」は、その項目を消す。チームの設定ファイルには書かない", async () => {
+    const { api } = open(OVER);
+    await go("このプロジェクトだけ", "プロジェクト設定");
+    const name = (await screen.findByLabelText("プロジェクト名")) as HTMLInputElement;
+    fireEvent.change(name, { target: { value: "Mine2" } });
+    fireEvent.click(screen.getAllByRole("button", { name: "保存" })[0]!);
+    await waitFor(() => expect(api.updateProjectLocal).toHaveBeenLastCalledWith({ project: { name: "Mine2" } }));
+    await waitFor(() => expect((screen.getByRole("button", { name: "name の上書きをやめる" }) as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(screen.getByRole("button", { name: "name の上書きをやめる" }));
+    await waitFor(() => expect(api.updateProjectLocal).toHaveBeenLastCalledWith({ projectRemove: ["name"] }));
+    // 「省略したことにする」は、null で上書きする。
+    await waitFor(() => expect((screen.getByRole("button", { name: "grid を、この PC では省略したことにする" }) as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(screen.getByRole("button", { name: "grid を、この PC では省略したことにする" }));
+    await waitFor(() => expect(api.updateProjectLocal).toHaveBeenLastCalledWith({ project: { grid: null } }));
     expect(api.updateProjectSettings).not.toHaveBeenCalled();
   });
 
-  it("ローカル設定の場所が返らないとき（Web モード）は、案内を出さない", async () => {
-    const info = makeInfo();
-    const { api } = mockApi(info);
-    api.settings.mockResolvedValue({ local: [], localFile: "/home/u/settings.json", project: { languages: info.languages }, projectFromCode: [], projectFromLocal: [], projectFile: "", projectLocalFile: "", available: { columns: [], validators: [] } } as never);
-    renderWithStudio(<SettingsDialog onClose={vi.fn()} onThemeChange={vi.fn()} />, api, info);
-    fireEvent.click(await screen.findByRole("tab", { name: "ローカル設定" }));
-    await screen.findByLabelText("テーマ");
-    expect(screen.queryByText(/このプロジェクトだけに効かせたい値は/)).toBeNull();
+  it("コードの設定にある項目も、この PC だけなら上書きできる", async () => {
+    const { api } = open({ ...OVER, projectFromCode: ["name"] });
+    await go("このプロジェクトだけ", "プロジェクト設定");
+    const name = (await screen.findByLabelText("プロジェクト名")) as HTMLInputElement;
+    expect(name.disabled).toBe(false);
+    expect(screen.queryByText("コードの設定")).toBeNull();
+    fireEvent.change(name, { target: { value: "Mine3" } });
+    fireEvent.click(screen.getAllByRole("button", { name: "保存" })[0]!);
+    await waitFor(() => expect(api.updateProjectLocal).toHaveBeenLastCalledWith({ project: { name: "Mine3" } }));
   });
 });

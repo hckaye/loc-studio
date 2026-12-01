@@ -1,4 +1,5 @@
 import type { Plugin, PluginSetupContext } from "@loc-studio/sdk";
+import { DEFAULT_API_KEY_SECRET } from "./chat.js";
 import { createEvaluateGenerator, DEFAULT_EVALUATE_PROMPT, EVALUATE_ID } from "./evaluate.js";
 import { createTranslateGenerator, DEFAULT_TRANSLATE_PROMPT, DEFAULT_TRANSLATE_TO, TRANSLATE_ID } from "./translate.js";
 
@@ -49,6 +50,14 @@ export function llmPlugin(setup: PluginSetupContext): Plugin {
         type: "string",
         multiline: true,
         default: DEFAULT_EVALUATE_PROMPT,
+      },
+    ],
+    secrets: [
+      {
+        name: DEFAULT_API_KEY_SECRET,
+        label: "LLM の API キー",
+        description:
+          "機械翻訳と翻訳の評価の要求に、Authorization: Bearer として付けます。なければ、付けずに送ります。生成器の options の apiKeySecret で名前を変えているときは、その名前で足してください。",
       },
     ],
     generators: [createTranslateGenerator(setup.settings), createEvaluateGenerator(setup.settings)],

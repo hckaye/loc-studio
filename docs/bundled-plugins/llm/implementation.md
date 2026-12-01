@@ -18,7 +18,7 @@ HTTP のクライアントのパッケージは使っていません。要求は
 
 | ファイル | 中身 | テスト |
 | --- | --- | --- |
-| `src/index.ts` | `llmPlugin`。プラグインの設定の宣言、生成器 2 つ、列 2 つ | `translate.test.ts` の「plugin」 |
+| `src/index.ts` | `llmPlugin`。プラグインの設定の宣言、秘密情報の宣言（API キー）、生成器 2 つ、列 2 つ | `translate.test.ts` の「plugin」 |
 | `src/chat.ts` | `chat/completions` の呼び出しと、返事の読み取り。2 つの生成器が共通に使う | `translate.test.ts`、`evaluate.test.ts` |
 | `src/translate.ts` | 生成器 `llm.translate`（`createTranslateGenerator`）と、既定のプロンプト | `translate.test.ts` |
 | `src/evaluate.ts` | 生成器 `llm.evaluate`（`createEvaluateGenerator`）と、既定のプロンプト、判定の値 | `evaluate.test.ts` |
@@ -122,6 +122,7 @@ npx vitest run packages/server/src/llm.test.ts     # サービス層を通した
 
 - **プロンプトの既定や、返事の形の指示を変える。** 生成器の `version` を上げるかを決めます。`llm.evaluate` は、プロンプトが `cacheParams` に入っているので、既定を変えると、既定のまま使っているプロジェクトの結果が「変更あり」になります。`llm.translate` は、既定のプロンプトを鍵に入れていないので、既定を変えても「変更あり」にはなりません。生成し直させたいときは、`version` を上げます。返事の形の指示（`BATCH_FORMAT` など）は鍵に入らないので、結果が変わる変更なら `version` を上げます。
 - **options を足す。** 結果が変わる値なら `cacheParams` に入れ、API キーのように結果を変えない値は入れません。[settings.md](settings.md) と、[CONFIG.md の接続先の表](../../CONFIG.md#接続先generators-の-options)を直します。外部の接続先を決める値は、プラグインの設定には置かず、生成器の `options` に置きます。
+- **秘密情報の名前や説明を変える。** `index.ts` の `secrets` の宣言（設定の画面の「秘密情報」に出る名前と説明）と、`chat.ts` の既定の名前 `DEFAULT_API_KEY_SECRET` は同じ定数を使っています。表示名と説明を変えたら、期待する一覧を書き下したテスト（`packages/server/src/project-local.test.ts` の「秘密情報の一覧」）と、[guide.md](guide.md)、[settings.md](settings.md) を直します。
 - **プラグインの設定の項目を足す。** `index.ts` の `settings` に宣言を足し、生成器の中で `settings.get` で読みます。[settings.md](settings.md) の表と、期待する宣言を書き下したテスト（`translate.test.ts` の「生成器 2 つ、列 2 つ、設定 4 つを公開する」）を直します。
 - **判定の値を変える。** `VERDICTS` と、列 `llm.evaluation` の選択肢の両方を変えます。判定の値は、すでに生成した結果として共有 DB に残り、条件式（`mtCheck@ko = NG` など）にも書かれます。変えるときは、[ARCHITECTURE.md の 8 章](../../ARCHITECTURE.md#8-決め打ちにしているもの)の表も直します。
 - **既定（バッチサイズ、同時に送る数、やり直しの回数）を変える。** 期待する値を書き下したテスト（「既定は 1 件ずつ送る（バッチサイズ 1、並列 2、やり直し 2 回）」）と、ARCHITECTURE.md の 8 章の表、コマンドラインの使い方の説明（`apps/cli/src/args.ts`）を直します。

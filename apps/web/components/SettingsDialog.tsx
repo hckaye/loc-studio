@@ -1,6 +1,7 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
-import type { SettingInfo, WorkspaceApi } from "@loc-studio/server";
+import type { ProjectConfig } from "@loc-studio/sdk";
+import type { ProjectInfo, SecretInfo, SettingInfo, WorkspaceApi } from "@loc-studio/server";
 import { Dialog } from "@/components/Dialog";
 import { useStudio, useToasts } from "@/components/context";
 import { canManage } from "@/lib/client/permissions";
@@ -8,13 +9,21 @@ import { ColumnsEditor, LanguagesEditor, MappingEditor, ValidatorsEditor } from 
 import { PluginSettingsPanel } from "@/components/PluginSettings";
 
 /*
- * 設定。プロジェクト設定（チームで共有。loc-studio.project.json に書く）とローカル設定（この PC だけ）をタブで分ける。
- * コードの設定（loc-studio.config.ts）にある項目は読み取り専用、プロジェクト設定で固定された項目はローカル設定で変えられない。
- * 言語、列、検証、CSV / TSV の列の対応は、ここで編集できる（ProjectConfigEditors）。
- * プラグインが宣言した設定は、「プラグインの設定」のタブで編集する（PluginSettings）。
+ * 設定の画面。上で「設定する場所」を選び、左で項目の種類を選ぶ。
+ *
+ * 設定する場所は 3 つ（Web モードでは、個人設定とプロジェクトの 2 つ）。
+ * - この PC: 個人の設定フォルダの settings.json。その PC で開く、すべてのプロジェクトに使う。
+ * - プロジェクト: チームで共有する loc-studio.project.json と、loc-studio-plugin-settings/。
+ * - このプロジェクトだけ: プロジェクトのフォルダの loc-studio.local.json。その PC の、そのプロジェクトだけの上書き。
+ * 同じ項目が複数の場所にあるときは、この PC、このプロジェクトだけ、プロジェクトの順に使う。
+ *
+ * 項目の種類は、一般（ユーザー名、テーマなど）、秘密情報、プロジェクト設定、プラグインの設定。場所ごとに、その場所に置ける種類だけを出す。
+ * コードの設定（loc-studio.config.ts）にある項目は読み取り専用、プロジェクト設定で固定された項目は「この PC」で変えられない。
  */
 
 type SettingsData = Awaited<ReturnType<WorkspaceApi["settings"]>>;
+export type SettingsScope = "user" | "project" | "projectLocal";
+type Category = "general" | "secrets" | "project" | "plugins";
 
 const SOURCE_LABEL: Record<SettingInfo["source"], string> = {
   enforce: "プロジェクト設定で固定",
@@ -31,6 +40,37 @@ const KNOWN_LABEL: Record<string, string> = {
   "review.forwardOnPost": "レビュー先への転載",
 };
 
+const THEME_OPTIONS: [string, string][] = [
+  ["light", "ライト"],
+  ["dark", "ダーク"],
+  ["system", "OS に合わせる"],
+];
+const FORWARD_OPTIONS: [string, string][] = [
+  ["always", "いつも転載する"],
+  ["ask", "投稿のたびに選ぶ"],
+  ["never", "転載しない"],
+];
+
+/** 種類ごとの、出す場所。 */
+const CATEGORIES: { id: Category; label: string; scopes: SettingsScope[] }[] = [
+  { id: "general", label: "一般", scopes: ["user", "project", "projectLocal"] },
+  { id: "secrets", label: "秘密情報", scopes: ["user", "project", "projectLocal"] },
+  { id: "project", label: "プロジェクト設定", scopes: ["project", "projectLocal"] },
+  { id: "plugins", label: "プラグインの設定", scopes: ["project", "projectLocal"] },
+];
+
+/** プロジェクト設定の中の、見出しへの移動（左の一覧に出す）。 */
+const PROJECT_SECTIONS: { id: string; label: string; infra?: boolean }[] = [
+  { id: "ps-sec-name", label: "プロジェクト名" },
+  { id: "ps-sec-languages", label: "言語" },
+  { id: "ps-sec-columns", label: "列" },
+  { id: "ps-sec-storage", label: "共有 DB の場所" },
+  { id: "ps-sec-validators", label: "検証" },
+  { id: "ps-sec-formats", label: "CSV / TSV の列の対応", infra: true },
+  { id: "ps-sec-plugindirs", label: "プラグインフォルダ", infra: true },
+  { id: "ps-sec-others", label: "そのほかの項目（JSON）" },
+];
+
 export interface SettingsDialogProps {
   onClose(): void;
   onThemeChange(theme: string): void;
@@ -45,7 +85,8 @@ export function SettingsDialog({ onClose, onThemeChange, infrastructure = true }
   const { api, setInfo, mode } = useStudio();
   const { reportError } = useToasts();
   const web = mode === "web";
-  const [tab, setTab] = useState<"project" | "plugins" | "local">("project");
+  const [scope, setScope] = useState<SettingsScope>("project");
+  const [category, setCategory] = useState<Category>("project");
   const [data, setData] = useState<SettingsData | null>(null);
 
   const load = useCallback(() => {
@@ -56,57 +97,124 @@ export function SettingsDialog({ onClose, onThemeChange, infrastructure = true }
   }, [api, reportError]);
   useEffect(load, [load]);
 
+  // Web モードでは、プロジェクトのフォルダの loc-studio.local.json を使わない。
+  const scopes: { id: SettingsScope; label: string; title: string }[] = [
+    web
+      ? { id: "user", label: "個人設定", title: "あなただけの設定です。サーバーに保存します" }
+      : { id: "user", label: "この PC", title: "この PC で開く、すべてのプロジェクトに使う設定です" },
+    { id: "project", label: "プロジェクト", title: "チームで共有する設定です" },
+    ...(web ? [] : [{ id: "projectLocal" as const, label: "このプロジェクトだけ", title: "この PC の、このプロジェクトだけの設定です。チームには共有しません" }]),
+  ];
+  const categories = CATEGORIES.filter((c) => c.scopes.includes(scope));
+  // 選んでいた種類が、その場所にないときは、先頭の種類を出す。
+  const current: Category = categories.some((c) => c.id === category) ? category : categories[0]!.id;
+  const onSaved = (next: ProjectInfo) => {
+    setInfo(next);
+    if (!next.restricted) load();
+  };
+
   return (
     <Dialog title="設定" className="settings-dialog" onClose={onClose}>
-      <div className="tabs" role="tablist" aria-label="設定の種類">
-        <button type="button" role="tab" id="tab-project" aria-selected={tab === "project"} aria-controls="panel-project" className={`tab${tab === "project" ? " on" : ""}`} onClick={() => setTab("project")}>
-          プロジェクト設定
-        </button>
-        <button type="button" role="tab" id="tab-plugins" aria-selected={tab === "plugins"} aria-controls="panel-plugins" className={`tab${tab === "plugins" ? " on" : ""}`} onClick={() => setTab("plugins")}>
-          プラグインの設定
-        </button>
-        <button type="button" role="tab" id="tab-local" aria-selected={tab === "local"} aria-controls="panel-local" className={`tab${tab === "local" ? " on" : ""}`} onClick={() => setTab("local")}>
-          {web ? "個人設定" : "ローカル設定"}
-        </button>
+      <div className="settings-layout">
+        <div className="settings-scopes">
+          <span id="settings-scope-label" className="settings-scopes-label">
+            設定する場所
+          </span>
+          <div className="tabs" role="tablist" aria-labelledby="settings-scope-label">
+            {scopes.map((s) => (
+              <button key={s.id} type="button" role="tab" id={`tab-scope-${s.id}`} aria-selected={scope === s.id} className={`tab${scope === s.id ? " on" : ""}`} title={s.title} onClick={() => setScope(s.id)}>
+                {s.label}
+              </button>
+            ))}
+          </div>
+        </div>
+        <ScopeNote scope={scope} data={data} />
+        <div className="settings-main">
+          <nav className="settings-nav" role="tablist" aria-label="設定の種類" aria-orientation="vertical">
+            {categories.map((c) => (
+              <div key={c.id} className="settings-nav-group">
+                <button type="button" role="tab" id={`tab-cat-${c.id}`} aria-selected={current === c.id} aria-controls="settings-panel" className={`settings-nav-item${current === c.id ? " on" : ""}`} onClick={() => setCategory(c.id)}>
+                  {c.label}
+                </button>
+                {c.id === "project" &&
+                  current === "project" &&
+                  PROJECT_SECTIONS.filter((s) => infrastructure || !s.infra).map((s) => (
+                    <button key={s.id} type="button" className="settings-nav-sub" title={`「${s.label}」の欄へ移ります`} onClick={() => document.getElementById(s.id)?.scrollIntoView?.({ block: "start" })}>
+                      {s.label}
+                    </button>
+                  ))}
+              </div>
+            ))}
+          </nav>
+          <div className="settings-content" role="tabpanel" id="settings-panel" aria-labelledby={`tab-cat-${current}`}>
+            {current === "plugins" ? (
+              <PluginSettingsPanel key={scope} scope={scope === "projectLocal" ? "projectLocal" : "project"} />
+            ) : !data ? (
+              <p className="muted small">読み込み中…</p>
+            ) : current === "project" ? (
+              <ProjectSettings key={scope} scope={scope === "projectLocal" ? "projectLocal" : "project"} data={data} infrastructure={infrastructure} onSaved={onSaved} />
+            ) : current === "secrets" ? (
+              <SecretSettings key={scope} scope={scope} data={data} onSaved={onSaved} reload={load} />
+            ) : scope === "user" ? (
+              <LocalSettings
+                data={data}
+                reload={load}
+                onChanged={(local, key) => {
+                  setData({ ...data, local });
+                  if (key === "ui.theme") onThemeChange(String(local.find((s) => s.key === key)?.value ?? "light"));
+                  if (key === "user.name") api.info().then(setInfo).catch((err: unknown) => reportError(err));
+                }}
+              />
+            ) : (
+              <ScopedGeneral
+                key={scope}
+                scope={scope}
+                data={data}
+                onSaved={(next, key) => {
+                  onSaved(next);
+                  if (key === "ui.theme") onThemeChange(String(next.localSettings["ui.theme"] ?? "light"));
+                }}
+              />
+            )}
+          </div>
+        </div>
       </div>
-      {tab === "plugins" ? (
-        <div role="tabpanel" id="panel-plugins" aria-labelledby="tab-plugins">
-          <PluginSettingsPanel />
-        </div>
-      ) : !data ? (
-        <p className="muted small">読み込み中…</p>
-      ) : tab === "project" ? (
-        <div role="tabpanel" id="panel-project" aria-labelledby="tab-project">
-          <ProjectSettings data={data} infrastructure={infrastructure} onSaved={(info) => (setInfo(info), info.restricted ? undefined : load())} />
-        </div>
-      ) : (
-        <div role="tabpanel" id="panel-local" aria-labelledby="tab-local">
-          <LocalSettings
-            data={data}
-            onChanged={(local, key) => {
-              setData({ ...data, local });
-              if (key === "ui.theme") onThemeChange(String(local.find((s) => s.key === key)?.value ?? "light"));
-              if (key === "user.name") api.info().then(setInfo).catch((err: unknown) => reportError(err));
-            }}
-          />
-        </div>
-      )}
     </Dialog>
   );
 }
 
-/** 画面から変えられない項目の印。local は、この PC の loc-studio.local.json が上書きしている項目。 */
-function CodeMark({ local = false }: { local?: boolean }) {
+/** 選んだ場所の説明と、保存先。 */
+function ScopeNote({ scope, data }: { scope: SettingsScope; data: SettingsData | null }) {
+  const { info, mode } = useStudio();
+  const web = mode === "web";
+  const file = !data ? "" : scope === "user" ? data.localFile : scope === "project" ? data.projectFile : (data.projectLocalFile ?? "");
+  return (
+    <div className="muted small settings-scope-note">
+      <p>
+      {scope === "user"
+        ? web
+          ? `あなた（${info.user.name}）だけの設定です。サーバーに保存します。`
+          : "この PC で開く、すべてのプロジェクトに使う設定です。"
+        : scope === "project"
+          ? "チームで共有する設定です。"
+          : "この PC の、このプロジェクトだけの設定です。チームには共有しません。"}
+      {file !== "" && (
+        <>
+          {" "}
+          保存先: <span className="mono">{file}</span>
+        </>
+      )}
+      </p>
+      {!web && <p>同じ項目が複数の場所にあるときは、「この PC」「このプロジェクトだけ」「プロジェクト」の順に使います。</p>}
+    </div>
+  );
+}
+
+/** 画面から変えられない項目の印（コードの設定にある、権限がない）。 */
+function CodeMark() {
   const { info } = useStudio();
   const manage = canManage(info);
   if (!manage.ok) return <span className="badge" title={manage.reason}>変更不可</span>;
-  if (local) {
-    return (
-      <span className="badge warn" title="この PC の loc-studio.local.json の project が上書きしているので、画面からは変えられません。そのファイルを直すか、上書きをやめるならその項目を消してください">
-        この PC だけの上書き
-      </span>
-    );
-  }
   return (
     <span className="badge" title="loc-studio.config.ts で決まっているので、画面からは変えられません">
       コードの設定
@@ -114,90 +222,195 @@ function CodeMark({ local = false }: { local?: boolean }) {
   );
 }
 
+// ---------------------------------------------------------------------------
+// プロジェクト設定（「プロジェクト」と「このプロジェクトだけ」）
+// ---------------------------------------------------------------------------
+
+/** 専用の欄で、項目をまるごと編集できるキー。これ以外のキーは、「そのほかの項目」で JSON のまま編集する。 */
+type EditorKey = "name" | "languages" | "columns" | "validators" | "pluginDirs";
+
+/**
+ * JSON のまま編集するキー。ProjectConfig にキーを足したら、ここに足さないと型の確認で失敗する。
+ * admin は、Web モードでサーバーの管理者だけが見たり変えたりできるキー（基盤の項目と、役割の定義）。
+ */
+const JSON_KEYS: Record<Exclude<keyof ProjectConfig, EditorKey>, { label: string; admin: boolean; hint: string }> = {
+  tree: { label: "ツリー", admin: true, hint: "リソースの一覧と読み書きをする実装と、その options です。省略すると、フォルダの .csv と .tsv を読みます。" },
+  formats: { label: "ファイル形式の割り当て", admin: true, hint: "場所ごとに使うフォーマットと、その options の配列です。上の「CSV / TSV の列の対応」で書けない割り当ては、ここで書きます。" },
+  syntaxes: { label: "本文の記法", admin: true, hint: "本文に適用する記法の ID の配列です（前から順に適用します）。省略すると、登録されたすべての記法を使います。" },
+  sources: { label: "列ソース", admin: true, hint: "列の値の置き場に、名前と options を付けます。" },
+  generators: { label: "生成器", admin: true, hint: "生成器に、名前と options（接続先など）を付けます。" },
+  actions: { label: "アクション", admin: true, hint: "使うアクションの配列です。" },
+  hooks: { label: "フック", admin: true, hint: "書き込みの前後に呼ぶフックの配列です（書いた順に呼びます）。" },
+  review: { label: "レビューの転載先", admin: true, hint: "レビューの投稿を転載する先（targets）です。" },
+  storage: { label: "共有 DB", admin: true, hint: "共有 DB の設定です。上の「共有 DB の場所」にない項目（driver、url、schema）は、ここで書きます。" },
+  roles: { label: "役割", admin: true, hint: "役割の定義です（Web モード）。同梱の役割に足すか、同じ ID で置き換えます。" },
+  editor: { label: "本文の編集画面", admin: false, hint: "編集画面で参照する言語と列、長さの数え方です。" },
+  validation: { label: "検証の扱い", admin: false, hint: "完了を止める重さ（blockComplete）と、要再確認の印（recheck）です。" },
+  localSettings: { label: "ローカル設定の既定値と固定", admin: false, hint: "利用者ごとの設定の、初期値（defaults）と固定（enforce）です。よく使う項目は、「一般」で編集できます。" },
+  languageSets: { label: "言語の表示セット", admin: false, hint: "表に出す言語の組に、名前を付けます。" },
+  grid: { label: "表とツリーの進捗", admin: false, hint: "列の固定と、ツリーに出す進捗の列と数え方です。" },
+};
+
+/** 1 つの項目を、JSON のまま編集する欄。空の欄は保存できない（消すときは、消すためのボタンを使う）。 */
+function JsonKeyEditor({ label, value, disabled, onSave }: { label: string; value: unknown; disabled: boolean; onSave(value: unknown): void }) {
+  const initial = value === undefined ? "" : JSON.stringify(value, null, 2);
+  const [text, setText] = useState(initial);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => setText(initial), [initial]);
+  return (
+    <div className="config-detail">
+      <textarea className="input mono" rows={Math.min(14, Math.max(3, text.split("\n").length))} aria-label={label} value={text} disabled={disabled} onChange={(e) => (setError(null), setText(e.target.value))} />
+      <button
+        type="button"
+        className="btn small"
+        disabled={disabled || text === initial || text.trim() === ""}
+        onClick={() => {
+          let parsed: unknown;
+          try {
+            parsed = JSON.parse(text);
+          } catch {
+            return setError("JSON の形が正しくありません。");
+          }
+          setError(null);
+          onSave(parsed);
+        }}
+      >
+        この内容で保存
+      </button>
+      {error && (
+        <span className="hint-error" role="alert">
+          {error}
+        </span>
+      )}
+    </div>
+  );
+}
+
 function ProjectSettings({
+  scope,
   data,
   onSaved,
   infrastructure,
 }: {
+  scope: "project" | "projectLocal";
   data: SettingsData;
-  onSaved(info: Awaited<ReturnType<WorkspaceApi["info"]>>): void;
+  onSaved(info: ProjectInfo): void;
   infrastructure: boolean;
 }) {
   const { api, info, mode } = useStudio();
   const { push, reportError } = useToasts();
-  const p = data.project;
+  const local = scope === "projectLocal";
+  // 「プロジェクト」では、チームの設定ファイルの値を出す。「このプロジェクトだけ」では、上書きを重ねた値（いま使われている値）を出す。
+  const p: ProjectConfig = local ? data.project : (data.projectBase ?? data.project);
   const manage = canManage(info);
   // 設定で選べる登録済みの列と検証。制限された状態などで返ってこないときは、選択肢なし。
   const available = data.available ?? { columns: [], validators: [] };
-  // この PC の loc-studio.local.json が上書きしている項目（設定ファイルに書いても、この PC では使われない）
-  const fromLocal = (k: string) => (data.projectFromLocal ?? []).includes(k);
-  // コードの設定にある項目、上書きされている項目と、管理者でない人には変えられない
-  const fromCode = (k: string) => data.projectFromCode.includes(k) || fromLocal(k) || !manage.ok;
+  /** この PC の loc-studio.local.json が上書きしている項目。 */
+  const overridden = (k: string) => (data.projectFromLocal ?? []).includes(k);
+  /** 「プロジェクト」で変えられない項目（コードの設定にある、権限がない）。「このプロジェクトだけ」の上書きは、どの項目にも書ける。 */
+  const locked = (k: string) => !local && (data.projectFromCode.includes(k) || !manage.ok);
   const [name, setName] = useState(p.name ?? "");
   const [storagePath, setStoragePath] = useState(p.storage?.path ?? "");
   const [sharing, setSharing] = useState(p.storage?.sharing?.mode ?? "");
   const [pluginDirs, setPluginDirs] = useState((p.pluginDirs ?? []).join("\n"));
   const [busy, setBusy] = useState(false);
 
-  const save = async (patch: Record<string, unknown>) => {
+  const run = async (call: () => Promise<ProjectInfo>, done: string) => {
     setBusy(true);
     try {
-      const next = await api.updateProjectSettings({ patch });
+      const next = await call();
       // 設定ファイルがアプリの外で変わっていたときは、保存はされるが、内容を確かめるまで使わない（確認の画面に切り替わる）
       if (next.restricted) push("warning", "保存しました。設定ファイルがアプリの外でも変わっていたため、内容の確認が必要です");
-      else push("success", "プロジェクト設定を保存しました");
+      else push("success", done);
       onSaved(next);
     } catch (err) {
-      reportError(err, "プロジェクト設定を保存できませんでした");
+      reportError(err, local ? "この PC だけの上書きを保存できませんでした" : "プロジェクト設定を保存できませんでした");
     } finally {
       setBusy(false);
     }
   };
+  /** 項目を保存する。「このプロジェクトだけ」では、その項目を loc-studio.local.json で上書きする（null は「省略したことにする」上書き）。 */
+  const save = (patch: Record<string, unknown>) =>
+    void run(() => (local ? api.updateProjectLocal({ project: patch }) : api.updateProjectSettings({ patch })), local ? "この PC だけの上書きを保存しました" : "プロジェクト設定を保存しました");
+  const stopOverride = (k: string) => void run(() => api.updateProjectLocal({ projectRemove: [k] }), "上書きをやめました。プロジェクトの値を使います");
+
+  /** 見出しの横に出す印。「プロジェクト」: 変えられない理由と、この PC で上書きされていること。「このプロジェクトだけ」: 上書きしているかと、やめるボタン。 */
+  const mark = (k: string) => {
+    if (local) {
+      return overridden(k) ? (
+        <>
+          <span className="badge warn" title="この PC では、loc-studio.local.json に書いた値を使っています">
+            この PC だけ上書き中
+          </span>
+          <button type="button" className="btn small" disabled={busy} aria-label={`${k} の上書きをやめる`} title="loc-studio.local.json からこの項目を消して、プロジェクトの値を使います" onClick={() => stopOverride(k)}>
+            上書きをやめる
+          </button>
+        </>
+      ) : (
+        <span className="muted small settings-inherit">プロジェクトの値です。保存すると、この PC だけ上書きします</span>
+      );
+    }
+    return (
+      <>
+        {locked(k) && <CodeMark />}
+        {overridden(k) && (
+          <span className="badge warn" title="この PC では、loc-studio.local.json の値を使っています。ここで保存した値は、チームに共有されますが、この PC では上書きをやめるまで使われません">
+            この PC では上書き中
+          </span>
+        )}
+      </>
+    );
+  };
+
+  const jsonKeys = (Object.keys(JSON_KEYS) as (keyof typeof JSON_KEYS)[]).filter((k) => infrastructure || !JSON_KEYS[k].admin);
 
   return (
     <div className="settings-section">
-      <p className="muted small">
-        チームで共有する設定です。保存先: <span className="mono">{data.projectFile}</span>
-      </p>
-      {!manage.ok && <p className="hint-error">{manage.reason}</p>}
+      {!local && !manage.ok && <p className="hint-error">{manage.reason}</p>}
+      <h3 className="section-title" id="ps-sec-name">
+        プロジェクト名
+        {mark("name")}
+      </h3>
       <div className="setting-row">
         <label htmlFor="ps-name">プロジェクト名</label>
-        <input id="ps-name" className="input" value={name} disabled={fromCode("name") || busy} onChange={(e) => setName(e.target.value)} />
-        {fromCode("name") ? <CodeMark local={fromLocal("name")} /> : (
-          <button type="button" className="btn small" disabled={busy || name === (p.name ?? "")} onClick={() => void save({ name: name.trim() === "" ? null : name })}>
+        <input id="ps-name" className="input" value={name} placeholder="省略時はフォルダの名前" disabled={locked("name") || busy} onChange={(e) => setName(e.target.value)} />
+        {!locked("name") && (
+          <button type="button" className="btn small" disabled={busy || name === (p.name ?? "")} onClick={() => save({ name: name.trim() === "" ? null : name })}>
             保存
           </button>
         )}
       </div>
-      <h3 className="section-title">言語{fromCode("languages") && <CodeMark local={fromLocal("languages")} />}</h3>
-      <LanguagesEditor key={`languages-${JSON.stringify(p.languages)}`} languages={p.languages ?? []} locked={fromCode("languages")} busy={busy} onSave={(languages) => void save({ languages })} />
-      <h3 className="section-title">列{fromCode("columns") && <CodeMark local={fromLocal("columns")} />}</h3>
-      <ColumnsEditor
-        key={`columns-${JSON.stringify(p.columns)}`}
-        columns={p.columns}
-        resolved={info.columns}
-        available={available.columns}
-        locked={fromCode("columns")}
-        busy={busy}
-        onSave={(columns) => void save({ columns })}
-      />
+      <h3 className="section-title" id="ps-sec-languages">
+        言語
+        {mark("languages")}
+      </h3>
+      <LanguagesEditor key={`languages-${JSON.stringify(p.languages)}`} languages={p.languages ?? []} locked={locked("languages")} busy={busy} onSave={(languages) => save({ languages })} />
+      <h3 className="section-title" id="ps-sec-columns">
+        列
+        {mark("columns")}
+      </h3>
+      <ColumnsEditor key={`columns-${JSON.stringify(p.columns)}`} columns={p.columns} resolved={info.columns} available={available.columns} locked={locked("columns")} busy={busy} onSave={(columns) => save({ columns })} />
       {infrastructure ? (
         <>
-          <h3 className="section-title">共有 DB の場所{fromCode("storage") && <CodeMark local={fromLocal("storage")} />}</h3>
+          <h3 className="section-title" id="ps-sec-storage">
+            共有 DB の場所
+            {mark("storage")}
+          </h3>
           <p className="small">
             いまの場所: <span className="mono">{info.storage.path}</span> {info.storage.shared ? <span className="badge warn">共有モード</span> : <span className="badge">ローカル</span>}
           </p>
+          <p className="muted small">場所を変えると、次にプロジェクトを開いたときから、その DB を使います。</p>
           <div className="setting-row">
             <label htmlFor="ps-storage">パス（${"{env:NAME}"} が使えます）</label>
-            <input id="ps-storage" className="input mono" value={storagePath} placeholder="省略時は .loc-studio/meta.db" disabled={fromCode("storage") || busy} onChange={(e) => setStoragePath(e.target.value)} />
+            <input id="ps-storage" className="input mono" value={storagePath} placeholder="省略時は .loc-studio/meta.db" disabled={locked("storage") || busy} onChange={(e) => setStoragePath(e.target.value)} />
           </div>
           <div className="setting-row">
             <label htmlFor="ps-sharing">共有の方式</label>
-            <select id="ps-sharing" className="input" value={sharing} disabled={fromCode("storage") || busy} onChange={(e) => setSharing(e.target.value as typeof sharing)}>
+            <select id="ps-sharing" className="input" value={sharing} disabled={locked("storage") || busy} onChange={(e) => setSharing(e.target.value as typeof sharing)}>
               <option value="">共有しない（WAL）</option>
               <option value="lockfile">ネットワーク上で共有（ロックファイル）</option>
             </select>
-            {!fromCode("storage") && (
+            {!locked("storage") && (
               <button
                 type="button"
                 className="btn small"
@@ -208,7 +421,7 @@ function ProjectSettings({
                   else delete storage["path"];
                   if (sharing === "lockfile") storage["sharing"] = { ...(p.storage?.sharing ?? {}), mode: "lockfile" };
                   else delete storage["sharing"];
-                  void save({ storage });
+                  save({ storage });
                 }}
               >
                 保存
@@ -218,43 +431,47 @@ function ProjectSettings({
         </>
       ) : (
         <>
-          <h3 className="section-title">共有 DB の場所とプラグインフォルダ</h3>
+          <h3 className="section-title" id="ps-sec-storage">
+            共有 DB の場所とプラグインフォルダ
+          </h3>
           <p className="muted small">保存先、プラグインフォルダ、外部の接続先の設定は、サーバーの管理者だけが見たり変えたりできます。</p>
         </>
       )}
-      <h3 className="section-title">検証{fromCode("validators") && <CodeMark local={fromLocal("validators")} />}</h3>
-      <ValidatorsEditor
-        key={`validators-${JSON.stringify(p.validators)}`}
-        validators={p.validators}
-        available={available.validators}
-        locked={fromCode("validators")}
-        busy={busy}
-        onSave={(validators) => void save({ validators })}
-      />
+      <h3 className="section-title" id="ps-sec-validators">
+        検証
+        {mark("validators")}
+      </h3>
+      <ValidatorsEditor key={`validators-${JSON.stringify(p.validators)}`} validators={p.validators} available={available.validators} locked={locked("validators")} busy={busy} onSave={(validators) => save({ validators })} />
       {infrastructure && (
         <>
-          <h3 className="section-title">CSV / TSV の列の対応{fromCode("formats") && <CodeMark local={fromLocal("formats")} />}</h3>
+          <h3 className="section-title" id="ps-sec-formats">
+            CSV / TSV の列の対応
+            {mark("formats")}
+          </h3>
           <MappingEditor
             key={`formats-${JSON.stringify([p.formats, p.languages])}`}
             formats={p.formats}
             languages={p.languages ?? []}
             {...(mode === "local" && info.root ? { inspectRoot: info.root } : {})}
-            locked={fromCode("formats")}
+            locked={locked("formats")}
             busy={busy}
-            onSave={(formats) => void save({ formats })}
+            onSave={(formats) => save({ formats })}
           />
-          <h3 className="section-title">プラグインフォルダ{fromCode("pluginDirs") && <CodeMark local={fromLocal("pluginDirs")} />}</h3>
+          <h3 className="section-title" id="ps-sec-plugindirs">
+            プラグインフォルダ
+            {mark("pluginDirs")}
+          </h3>
           <div className="setting-row column">
             <label htmlFor="ps-plugindirs">プロジェクトからの相対パス（1 行に 1 つ。空なら既定の loc-studio-plugins）</label>
-            <textarea id="ps-plugindirs" className="input mono" rows={3} value={pluginDirs} disabled={fromCode("pluginDirs") || busy} onChange={(e) => setPluginDirs(e.target.value)} />
-            {!fromCode("pluginDirs") && (
+            <textarea id="ps-plugindirs" className="input mono" rows={3} value={pluginDirs} disabled={locked("pluginDirs") || busy} onChange={(e) => setPluginDirs(e.target.value)} />
+            {!locked("pluginDirs") && (
               <button
                 type="button"
                 className="btn small"
                 disabled={busy}
                 onClick={() => {
                   const dirs = pluginDirs.split("\n").map((s) => s.trim()).filter(Boolean);
-                  void save({ pluginDirs: dirs.length ? dirs : null });
+                  save({ pluginDirs: dirs.length ? dirs : null });
                 }}
               >
                 保存
@@ -263,11 +480,107 @@ function ProjectSettings({
           </div>
         </>
       )}
+      <h3 className="section-title" id="ps-sec-others">
+        そのほかの項目（JSON）
+      </h3>
+      <p className="muted small">
+        専用の欄のない項目です。設定ファイルと同じ JSON で書きます。
+        {local ? "保存すると、その項目を、この PC だけ上書きします。" : "保存すると、その項目をまるごと置き換えます。"}書き方は、設定リファレンス（docs/CONFIG.md）にあります。
+      </p>
+      {jsonKeys.map((k) => {
+        const def = JSON_KEYS[k];
+        const value = (p as unknown as Record<string, unknown>)[k];
+        // 「このプロジェクトだけ」で null にした項目は、「省略したことにする」上書き。
+        const omitted = local && overridden(k) && (data.projectLocal ?? {})[k] === null;
+        return (
+          <details key={k} className="config-json">
+            <summary>
+              <span className="config-json-label">{def.label}</span> <span className="mono muted small">{k}</span>{" "}
+              <span className="muted small">{omitted ? "（この PC では、省略したことにしています）" : value === undefined ? "（設定なし）" : "（設定あり）"}</span>
+              {mark(k)}
+            </summary>
+            <p className="muted small">{def.hint}</p>
+            <JsonKeyEditor label={`${def.label}（${k}）の JSON`} value={value} disabled={locked(k) || busy} onSave={(v) => save({ [k]: v })} />
+            {!locked(k) && value !== undefined && (
+              <button
+                type="button"
+                className="btn small"
+                disabled={busy}
+                aria-label={local ? `${k} を、この PC では省略したことにする` : `${k} を消す`}
+                title={local ? "この PC では、この項目を省略したときの動きにします（loc-studio.local.json に null を書きます）" : "設定ファイルからこの項目を消して、省略したときの動きに戻します"}
+                onClick={() => save({ [k]: null })}
+              >
+                {local ? "この PC では、省略したことにする" : "この項目を消す（省略したときの動きに戻す）"}
+              </button>
+            )}
+          </details>
+        );
+      })}
     </div>
   );
 }
 
-function LocalSettings({ data, onChanged }: { data: SettingsData; onChanged(local: SettingInfo[], key: string): void }) {
+// ---------------------------------------------------------------------------
+// 一般（ユーザー名、テーマなど）
+// ---------------------------------------------------------------------------
+
+/** 値を、説明に出す文字にする。 */
+const show = (v: unknown): string => (typeof v === "string" ? v : (JSON.stringify(v) ?? ""));
+
+/** 入力欄の文字を、保存する値にする。JSON として読めれば、その値（数、真偽、オブジェクト）。読めなければ、文字のまま。 */
+function parseLoose(text: string): unknown {
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    return text;
+  }
+}
+
+/** 項目を、キーを指定して足す欄（専用の欄のない項目のため）。秘密情報と信頼の記録は、ここからは足せない。 */
+function AddSettingForm({ disabled, title, extra, onAdd }: { disabled: boolean; title?: string | undefined; extra?: React.ReactNode; onAdd(key: string, value: unknown): void }) {
+  const [key, setKey] = useState("");
+  const [value, setValue] = useState("");
+  const trimmed = key.trim();
+  const problem = trimmed.startsWith("secrets.")
+    ? "秘密情報は、左の「秘密情報」で設定します。"
+    : trimmed === "plugins.trust" || trimmed.startsWith("plugins.trust.")
+      ? "プラグインと設定の信頼は、確認のダイアログで記録します。"
+      : null;
+  return (
+    <>
+      <h3 className="section-title">項目を、キーを指定して足す</h3>
+      <div className="setting-row">
+        <label htmlFor="setting-add-key">足す項目のキー</label>
+        <input id="setting-add-key" className="input mono" value={key} placeholder="例: plugins.local.formats" disabled={disabled} title={title} onChange={(e) => setKey(e.target.value)} />
+      </div>
+      <div className="setting-row">
+        <label htmlFor="setting-add-value">足す項目の値（文字か、JSON）</label>
+        <input id="setting-add-value" className="input mono" value={value} disabled={disabled} title={title} onChange={(e) => setValue(e.target.value)} />
+        {extra}
+        <button
+          type="button"
+          className="btn small"
+          disabled={disabled || trimmed === "" || value === "" || problem !== null}
+          title={title}
+          onClick={() => {
+            onAdd(trimmed, parseLoose(value));
+            setKey("");
+            setValue("");
+          }}
+        >
+          この項目を足す
+        </button>
+      </div>
+      {problem && (
+        <p className="hint-error" role="alert">
+          {problem}
+        </p>
+      )}
+    </>
+  );
+}
+
+function LocalSettings({ data, onChanged, reload }: { data: SettingsData; onChanged(local: SettingInfo[], key: string): void; reload(): void }) {
   const { api, info, mode } = useStudio();
   const web = mode === "web";
   const { push, reportError } = useToasts();
@@ -284,30 +597,24 @@ function LocalSettings({ data, onChanged }: { data: SettingsData; onChanged(loca
   const user: SettingInfo = byKey.get("user.name") ?? { key: "user.name", value: info.user.name, source: info.user.source, locked: info.user.locked };
   const theme: SettingInfo = byKey.get("ui.theme") ?? { key: "ui.theme", value: "light", source: "app", locked: false };
   const forward = byKey.get("review.forwardOnPost");
-  const others = data.local.filter((s) => s.key !== "user.name" && s.key !== "ui.theme" && s.key !== "review.forwardOnPost");
+  // 秘密情報は、「秘密情報」で扱う。
+  const others = data.local.filter((s) => s.key !== "user.name" && s.key !== "ui.theme" && s.key !== "review.forwardOnPost" && !s.key.startsWith("secrets."));
 
   return (
     <div className="settings-section">
-      {web ? (
-        <p className="muted small">あなた（{info.user.name}）だけの設定です。サーバーに保存します。</p>
-      ) : (
-        <p className="muted small">
-          この PC だけの設定です。保存先: <span className="mono">{data.localFile}</span>
-        </p>
-      )}
-      {!web && data.projectLocalFile ? (
-        <p className="muted small">
-          このプロジェクトだけに効かせたい値は、<span className="mono">{data.projectLocalFile}</span> の <span className="mono">settings</span> に書けます。この PC の設定に値がない項目に使います。
-        </p>
-      ) : null}
+      <p className="muted small">
+        値の右に、いま使われている値の出どころが出ます。ここで変えた値は、{web ? "あなたの個人設定に保存します。" : "この PC の設定に保存し、プロジェクトの値より優先して使います。"}
+      </p>
       {/* Web モードではユーザー名はログイン名で、設定では変えられない */}
       {!web && <UserNameRow setting={user} onSet={set} />}
       <div className="setting-row">
         <label htmlFor="ls-theme">テーマ</label>
         <select id="ls-theme" className="input" value={String(theme.value ?? "light")} disabled={theme.locked} onChange={(e) => void set("ui.theme", e.target.value)}>
-          <option value="light">ライト</option>
-          <option value="dark">ダーク</option>
-          <option value="system">OS に合わせる</option>
+          {THEME_OPTIONS.map(([value, label]) => (
+            <option key={value} value={value}>
+              {label}
+            </option>
+          ))}
         </select>
         <SourceMark s={theme} />
       </div>
@@ -315,9 +622,11 @@ function LocalSettings({ data, onChanged }: { data: SettingsData; onChanged(loca
         <div className="setting-row">
           <label htmlFor="ls-forward">レビューの投稿をレビュー先へ転載</label>
           <select id="ls-forward" className="input" value={String(forward.value ?? "ask")} disabled={forward.locked} onChange={(e) => void set("review.forwardOnPost", e.target.value)}>
-            <option value="always">いつも転載する</option>
-            <option value="ask">投稿のたびに選ぶ</option>
-            <option value="never">転載しない</option>
+            {FORWARD_OPTIONS.map(([value, label]) => (
+              <option key={value} value={value}>
+                {label}
+              </option>
+            ))}
           </select>
           <SourceMark s={forward} />
         </div>
@@ -326,6 +635,7 @@ function LocalSettings({ data, onChanged }: { data: SettingsData; onChanged(loca
       {others.map((s) => (
         <GenericRow key={s.key} setting={s} onSet={set} />
       ))}
+      <AddSettingForm disabled={false} onAdd={(key, value) => void set(key, value).then(reload)} />
     </div>
   );
 }
@@ -403,8 +713,350 @@ function GenericRow({ setting, onSet }: { setting: SettingInfo; onSet(key: strin
           保存
         </button>
       )}
+      {!setting.locked && setting.source === "local" && (
+        <button type="button" className="btn small" aria-label={`${setting.key} を、この PC の設定から消す`} title="この PC の設定から、この項目を消します" onClick={() => void onSet(setting.key, null)}>
+          この PC の値を消す
+        </button>
+      )}
       <SourceMark s={setting} />
       {error && <span className="hint-error">{error}</span>}
     </div>
+  );
+}
+
+/** 「プロジェクト」（既定値と固定）と「このプロジェクトだけ」の、1 つの項目の欄。value は、その場所に書いてある値（なければ undefined）。 */
+function ScopedRow({
+  id,
+  label,
+  options,
+  placeholder,
+  value,
+  fixed,
+  canFix,
+  effective,
+  disabled,
+  title,
+  onSave,
+}: {
+  id: string;
+  label: string;
+  options?: [string, string][];
+  placeholder?: string;
+  value: unknown;
+  /** 「プロジェクト」で、この値に固定しているか。 */
+  fixed: boolean;
+  /** 「固定する」のチェックを出すか（「プロジェクト」だけ）。 */
+  canFix: boolean;
+  /** いま使われている値と、その出どころ。 */
+  effective: string;
+  disabled: boolean;
+  title?: string | undefined;
+  /** 値を保存する（null は、この場所の値を消す）。fixed は、固定するか。 */
+  onSave(value: unknown, fixed: boolean): void;
+}) {
+  const json = !options && value !== undefined && typeof value !== "string";
+  const initial = value === undefined ? "" : json ? JSON.stringify(value, null, 2) : String(value);
+  const [text, setText] = useState(initial);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => setText(initial), [initial]);
+  const commit = () => {
+    if (!json) return onSave(text, fixed);
+    try {
+      onSave(JSON.parse(text), fixed);
+      setError(null);
+    } catch {
+      setError("JSON の形が正しくありません");
+    }
+  };
+  return (
+    <div className="setting-row">
+      <label htmlFor={id}>{label}</label>
+      {options ? (
+        <select id={id} className="input" value={initial} disabled={disabled} title={title} onChange={(e) => onSave(e.target.value === "" ? null : e.target.value, fixed)}>
+          <option value="">（設定しない）</option>
+          {options.map(([v, l]) => (
+            <option key={v} value={v}>
+              {l}
+            </option>
+          ))}
+        </select>
+      ) : json ? (
+        <textarea id={id} className="input mono" rows={3} value={text} disabled={disabled} title={title} onChange={(e) => setText(e.target.value)} />
+      ) : (
+        <input id={id} className="input" value={text} placeholder={placeholder ?? "（設定しない）"} disabled={disabled} title={title} onChange={(e) => setText(e.target.value)} />
+      )}
+      {!options && (
+        <button type="button" className="btn small" aria-label={`${label} を保存`} disabled={disabled || text === initial || text.trim() === ""} title={title} onClick={commit}>
+          保存
+        </button>
+      )}
+      {!options && value !== undefined && (
+        <button type="button" className="btn small" aria-label={`${label} を、この場所から消す`} disabled={disabled} title={title ?? "この場所から、この項目の値を消します"} onClick={() => onSave(null, false)}>
+          この場所の値を消す
+        </button>
+      )}
+      {canFix && (
+        <label className="check" title={title ?? "利用者が変えられないように、この値に固定します（プロジェクト設定の localSettings.enforce に書きます）"}>
+          <input type="checkbox" aria-label={`${label} を固定する`} checked={fixed} disabled={disabled || value === undefined} onChange={(e) => onSave(value, e.target.checked)} />
+          <span>固定する</span>
+        </label>
+      )}
+      <span className="muted small setting-effective">{effective}</span>
+      {error && <span className="hint-error">{error}</span>}
+    </div>
+  );
+}
+
+function ScopedGeneral({ scope, data, onSaved }: { scope: "project" | "projectLocal"; data: SettingsData; onSaved(info: ProjectInfo, key: string): void }) {
+  const { api, info, mode } = useStudio();
+  const { push, reportError } = useToasts();
+  const web = mode === "web";
+  const manage = canManage(info);
+  const project = scope === "project";
+  const [busy, setBusy] = useState(false);
+  const [addFixed, setAddFixed] = useState(false);
+  // 「プロジェクト」は、設定ファイルの localSettings（利用者ごとの設定の、既定値と固定）を編集する。
+  const ls: { defaults?: Record<string, unknown>; enforce?: Record<string, unknown> } = (data.projectBase ?? data.project).localSettings ?? {};
+  const defaults = ls.defaults ?? {};
+  const enforce = ls.enforce ?? {};
+  const values: Record<string, unknown> = project ? { ...defaults, ...enforce } : (data.localScopes?.projectLocal ?? {});
+  const fixed = (key: string) => project && Object.hasOwn(enforce, key);
+  const fromCode = project && data.projectFromCode.includes("localSettings");
+  const disabled = busy || (project && (fromCode || !manage.ok));
+  const title = !project ? undefined : !manage.ok ? manage.reason : fromCode ? "loc-studio.config.ts で決まっているので、画面からは変えられません" : undefined;
+  const effective = (key: string): string => {
+    const s = data.local.find((x) => x.key === key);
+    return s ? `いま使われる値: ${show(s.value)}（${SOURCE_LABEL[s.source]}）` : "いま使われる値: なし";
+  };
+
+  const save = async (key: string, value: unknown, fix: boolean) => {
+    setBusy(true);
+    try {
+      let next: ProjectInfo;
+      if (project) {
+        const d = { ...defaults };
+        const e = { ...enforce };
+        delete d[key];
+        delete e[key];
+        if (value !== null && value !== undefined) (fix ? e : d)[key] = value;
+        // 画面に欄のない項目（localSettings のほかのキー）は、そのまま残す。
+        const nextLs: Record<string, unknown> = { ...ls };
+        if (Object.keys(d).length > 0) nextLs["defaults"] = d;
+        else delete nextLs["defaults"];
+        if (Object.keys(e).length > 0) nextLs["enforce"] = e;
+        else delete nextLs["enforce"];
+        next = await api.updateProjectSettings({ patch: { localSettings: Object.keys(nextLs).length > 0 ? nextLs : null } });
+      } else {
+        next = await api.updateProjectLocal({ settings: { [key]: value ?? null } });
+      }
+      if (next.restricted) push("warning", "保存しました。設定ファイルがアプリの外でも変わっていたため、内容の確認が必要です");
+      else push("success", `${KNOWN_LABEL[key] ?? key} を${value === null || value === undefined ? "消しました" : "保存しました"}`);
+      onSaved(next, key);
+    } catch (err) {
+      reportError(err, "設定を保存できませんでした");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const known = ["user.name", "ui.theme", "review.forwardOnPost"];
+  const others = Object.keys(values).filter((k) => !known.includes(k) && !k.startsWith("secrets.") && k !== "plugins.trust" && !k.startsWith("plugins.trust."));
+  const row = (key: string, label: string, extra: { options?: [string, string][]; placeholder?: string } = {}) => (
+    <ScopedRow
+      key={key}
+      id={`ss-${scope}-${key}`}
+      label={label}
+      {...extra}
+      value={values[key]}
+      fixed={fixed(key)}
+      canFix={project}
+      effective={effective(key)}
+      disabled={disabled}
+      title={title}
+      onSave={(value, fix) => void save(key, value, fix)}
+    />
+  );
+
+  return (
+    <div className="settings-section">
+      <p className="muted small">
+        {project
+          ? "利用者ごとの設定の、プロジェクトでの既定値です。「固定する」を付けると、利用者は変えられません。"
+          : "この PC の、このプロジェクトだけで使う値です。「この PC」に同じ項目があれば、そちらを優先します。"}
+      </p>
+      {project && !manage.ok && <p className="hint-error">{manage.reason}</p>}
+      {project && fromCode && (
+        <p className="small">
+          <CodeMark /> この項目（localSettings）は、コードの設定で決まっています。
+        </p>
+      )}
+      {project && (data.projectFromLocal ?? []).includes("localSettings") && (
+        <p className="small">
+          <span className="badge warn">この PC では上書き中</span> この PC では、loc-studio.local.json の localSettings を使っています。ここで保存した値は、チームに共有されます。
+        </p>
+      )}
+      {/* Web モードではユーザー名はログイン名で、設定では変えられない */}
+      {!web && row("user.name", "ユーザー名", { placeholder: project ? "例: {osUser}（{hostname} も使えます）" : "（設定しない）" })}
+      {row("ui.theme", "テーマ", { options: THEME_OPTIONS })}
+      {row("review.forwardOnPost", "レビューの投稿をレビュー先へ転載", { options: FORWARD_OPTIONS })}
+      {others.length > 0 && <h3 className="section-title">そのほかの設定</h3>}
+      {others.map((k) => row(k, k))}
+      <AddSettingForm
+        disabled={disabled}
+        title={title}
+        extra={
+          project ? (
+            <label className="check" title="利用者が変えられないように、この値に固定します">
+              <input type="checkbox" aria-label="足す項目を固定する" checked={addFixed} disabled={disabled} onChange={(e) => setAddFixed(e.target.checked)} />
+              <span>固定する</span>
+            </label>
+          ) : undefined
+        }
+        onAdd={(key, value) => void save(key, value, project && addFixed)}
+      />
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// 秘密情報
+// ---------------------------------------------------------------------------
+
+const PLACE_LABEL = { user: "この PC", projectLocal: "このプロジェクトだけ", env: "環境変数" } as const;
+
+/** 秘密情報が置いてある場所と、プラグインが使う値の出どころ。 */
+function secretStatus(s: SecretInfo): string {
+  const places = (["user", "projectLocal", "env"] as const).filter((p) => s[p]).map((p) => PLACE_LABEL[p]);
+  if (places.length === 0) return "どこにも設定していません。";
+  return `設定してある場所: ${places.join("、")}。プラグインが使う値: ${s.source ? PLACE_LABEL[s.source] : "なし"}。`;
+}
+
+function SecretSettings({ scope, data, onSaved, reload }: { scope: SettingsScope; data: SettingsData; onSaved(info: ProjectInfo): void; reload(): void }) {
+  const { api, mode } = useStudio();
+  const { push, reportError } = useToasts();
+  const [busy, setBusy] = useState(false);
+  const [name, setName] = useState("");
+  const [value, setValue] = useState("");
+  const secrets = data.secrets ?? [];
+
+  if (mode === "web") {
+    return (
+      <div className="settings-section">
+        <p className="small">Web モードでは、秘密情報（API キーなど）は、サーバーの環境変数（LOC_STUDIO_SECRET_&lt;名前&gt;）で設定します。画面からは設定できません。</p>
+      </div>
+    );
+  }
+
+  const place = scope === "user" ? "user" : "projectLocal";
+  const set = async (secret: string, next: string | null): Promise<boolean> => {
+    setBusy(true);
+    try {
+      if (scope === "user") {
+        await api.setLocalSetting({ key: `secrets.${secret}`, value: next });
+        reload();
+      } else {
+        onSaved(await api.updateProjectLocal({ settings: { [`secrets.${secret}`]: next } }));
+      }
+      push("success", next === null ? `秘密情報「${secret}」を、「${PLACE_LABEL[place]}」から消しました` : `秘密情報「${secret}」を保存しました`);
+      return true;
+    } catch (err) {
+      reportError(err, `秘密情報「${secret}」を保存できませんでした`);
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (scope === "project") {
+    return (
+      <div className="settings-section">
+        <p className="small">
+          秘密情報（API キーなど）は、チームで共有する設定ファイルには置けません。上の「設定する場所」で「この PC」か「このプロジェクトだけ」を選んで設定するか、環境変数（LOC_STUDIO_SECRET_&lt;名前&gt;）で渡します。
+        </p>
+        {secrets.length > 0 && <h3 className="section-title">このプロジェクトで使う秘密情報</h3>}
+        {secrets.map((s) => (
+          <section key={s.name} className="secret-row" aria-label={`秘密情報 ${s.name}`}>
+            <SecretHead secret={s} />
+          </section>
+        ))}
+      </div>
+    );
+  }
+
+  return (
+    <div className="settings-section">
+      <p className="muted small">
+        プラグインが外部のサービスにつなぐときに使う、API キーなどの値です。保存した値は、画面には表示しません。
+        {scope === "user" ? "ここで設定した値は、この PC で開く、すべてのプロジェクトで使います。" : "ここで設定した値は、この PC の、このプロジェクトだけで使います。「この PC」に同じ名前の値があれば、そちらを優先します。"}
+      </p>
+      {secrets.map((s) => (
+        <SecretRow key={s.name} secret={s} here={s[place]} scope={scope} busy={busy} onSet={set} />
+      ))}
+      <h3 className="section-title">秘密情報を、名前を指定して足す</h3>
+      <p className="muted small">上にない名前の秘密情報は、プラグインの説明にある名前を入力して足します。</p>
+      <div className="setting-row">
+        <label htmlFor="secret-add-name">足す秘密情報の名前</label>
+        <input id="secret-add-name" className="input mono" value={name} disabled={busy} onChange={(e) => setName(e.target.value)} />
+      </div>
+      <div className="setting-row">
+        <label htmlFor="secret-add-value">足す秘密情報の値</label>
+        <input id="secret-add-value" className="input mono" type="password" autoComplete="off" value={value} disabled={busy} onChange={(e) => setValue(e.target.value)} />
+        <button
+          type="button"
+          className="btn small"
+          disabled={busy || name.trim() === "" || value === ""}
+          onClick={() =>
+            void set(name.trim(), value).then((ok) => {
+              if (ok) {
+                setName("");
+                setValue("");
+              }
+            })
+          }
+        >
+          この秘密情報を足す
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function SecretHead({ secret }: { secret: SecretInfo }) {
+  return (
+    <>
+      <div className="secret-head">
+        <strong>{secret.label ?? secret.name}</strong> <span className="mono muted small">{secret.name}</span>
+        {secret.plugin && (
+          <span className="badge" title="この秘密情報を使うと宣言しているプラグインです">
+            {secret.plugin}
+          </span>
+        )}
+      </div>
+      {secret.description && <p className="muted small">{secret.description}</p>}
+      <p className="small secret-status">{secretStatus(secret)}</p>
+    </>
+  );
+}
+
+function SecretRow({ secret, here, scope, busy, onSet }: { secret: SecretInfo; here: boolean; scope: SettingsScope; busy: boolean; onSet(name: string, value: string | null): Promise<boolean> }) {
+  const [value, setValue] = useState("");
+  const id = `secret-${scope}-${secret.name}`;
+  const label = secret.label ?? secret.name;
+  return (
+    <section className="secret-row" aria-label={`秘密情報 ${secret.name}`}>
+      <SecretHead secret={secret} />
+      <div className="setting-row">
+        <label htmlFor={id}>{here ? `${label} の新しい値` : `${label} の値`}</label>
+        <input id={id} className="input mono" type="password" autoComplete="off" value={value} placeholder={here ? "設定済み（値は表示しません。変えるときだけ入力）" : "未設定"} disabled={busy} onChange={(e) => setValue(e.target.value)} />
+        <button type="button" className="btn small" aria-label={`${label} を保存`} disabled={busy || value === ""} onClick={() => void onSet(secret.name, value).then((ok) => ok && setValue(""))}>
+          保存
+        </button>
+        {here && (
+          <button type="button" className="btn small" aria-label={`${label} を、この場所から消す`} disabled={busy} title={`「${PLACE_LABEL[scope === "user" ? "user" : "projectLocal"]}」から、この秘密情報の値を消します`} onClick={() => void onSet(secret.name, null)}>
+            この場所の値を消す
+          </button>
+        )}
+      </div>
+    </section>
   );
 }

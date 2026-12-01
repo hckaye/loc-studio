@@ -316,6 +316,32 @@ export function rendererModuleFile(origin: { path?: string }, module: string): s
   return file;
 }
 
+/** 秘密情報の宣言（Plugin.secrets）の形を確かめ、問題の一覧を返す。 */
+export function validateSecretDefs(defs: unknown): string[] {
+  if (defs === undefined) return [];
+  if (!Array.isArray(defs)) return ["secrets は配列にしてください。"];
+  const problems: string[] = [];
+  const seen = new Set<string>();
+  defs.forEach((raw: unknown, i) => {
+    const where = `secrets[${i}]`;
+    if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
+      problems.push(`${where} はオブジェクトにしてください。`);
+      return;
+    }
+    const def = raw as Record<string, unknown>;
+    if (typeof def.name !== "string" || def.name === "") {
+      problems.push(`${where} の name は空でない文字列にしてください。`);
+      return;
+    }
+    const label = `${where}（"${def.name}"）`;
+    if (seen.has(def.name)) problems.push(`${label} の name が重複しています。`);
+    seen.add(def.name);
+    if (typeof def.label !== "string" || def.label === "") problems.push(`${label} の label は空でない文字列にしてください。`);
+    if (def.description !== undefined && typeof def.description !== "string") problems.push(`${label} の description は文字列にしてください。`);
+  });
+  return problems;
+}
+
 /** プラグインの形を確かめ、問題の一覧を返す。 */
 export function validatePluginShape(plugin: unknown): string[] {
   const problems: string[] = [];
@@ -327,6 +353,7 @@ export function validatePluginShape(plugin: unknown): string[] {
   if (p.version !== undefined && typeof p.version !== "string") problems.push("version は文字列にしてください。");
   if (p.apiVersion !== undefined && typeof p.apiVersion !== "number") problems.push("apiVersion は数値にしてください。");
   problems.push(...validateSettingDefs(p.settings));
+  problems.push(...validateSecretDefs(p.secrets));
   for (const kind of EXTENSION_KINDS) {
     const field = EXTENSION_FIELDS[kind];
     const list = p[field];

@@ -359,6 +359,25 @@ export interface SettingInfo {
   locked: boolean;
 }
 
+/** 秘密情報の 1 つ（settings().secrets）。値は返さない。どこに置いてあるかだけを返す。 */
+export interface SecretInfo {
+  /** 秘密情報の名前（プラグインが host.secrets.get に渡す名前）。 */
+  name: string;
+  /** プラグインが宣言した表示名と説明（Plugin.secrets）。宣言のない名前にはない。 */
+  label?: string;
+  description?: string;
+  /** 宣言したプラグインの名前。 */
+  plugin?: string;
+  /** 個人の設定フォルダの settings.json に値があるか。 */
+  user: boolean;
+  /** プロジェクトのフォルダの loc-studio.local.json（settings の欄）に値があるか。 */
+  projectLocal: boolean;
+  /** 環境変数 LOC_STUDIO_SECRET_<名前> に値があるか。 */
+  env: boolean;
+  /** プラグインが受け取る値の出どころ（上の 3 つの順で、最初にあったもの）。どこにもなければ、ない。 */
+  source?: "user" | "projectLocal" | "env";
+}
+
 /** 設定を宣言しているプラグインの、設定の項目といまの値（pluginSettings）。 */
 export interface PluginSettingsInfo {
   /** プラグインの名前（setPluginSettings の plugin に渡す）。 */
@@ -390,6 +409,8 @@ export interface PluginSettingsInfo {
      * value はその値で、設定ファイルに保存した値は、上書きをやめるまで使われない。
      */
     overridden?: true;
+    /** プロジェクトのローカル設定の値（overridden のとき）。 */
+    localValue?: string | number | boolean;
   }[];
   /** 使わなかった値（種類が合わない）と、設定ファイルを読めなかった理由。 */
   problems: string[];
@@ -602,8 +623,19 @@ export interface WorkspaceApi {
     project: ProjectConfig;
     projectFromCode: string[];
     /**
+     * 置き場所ごとの、ローカル設定のキーの値（秘密情報は伏せる）。user は個人の設定フォルダ（Web モードでは利用者ごとの設定）、
+     * projectLocal は loc-studio.local.json の settings、defaults と enforce はプロジェクト設定の localSettings。
+     */
+    localScopes: { user: Record<string, unknown>; projectLocal: Record<string, unknown>; defaults: Record<string, unknown>; enforce: Record<string, unknown> };
+    /** loc-studio.project.json とコードの設定の値（プロジェクトのローカル設定を重ねる前。チームで共有している値）。 */
+    projectBase: ProjectConfig;
+    /** プロジェクトのローカル設定（loc-studio.local.json）の project の欄。null は「そのキーを省略したことにする」上書き。 */
+    projectLocal: Record<string, unknown>;
+    /** 秘密情報の一覧（値は返さない）。Web モードの呼び出しでは空。 */
+    secrets: SecretInfo[];
+    /**
      * プロジェクトのローカル設定（loc-studio.local.json の project）が上書きしている、設定の最上位のキー。
-     * project の値はその上書きを重ねたもので、updateProjectSettings で変えようとすると locked。
+     * project の値は、その上書きを重ねたもの。
      */
     projectFromLocal: string[];
     projectFile: string;
@@ -672,6 +704,18 @@ export interface WorkspaceApi {
    * 宣言にないキーや、種類の合わない値があれば、何も書かずに invalid。保存したら読み直し、保存後の一覧を返す。
    */
   setPluginSettings(params: { plugin: string; values: Record<string, unknown> }): Promise<PluginSettingsInfo[]>;
+  /**
+   * プロジェクトのローカル設定（プロジェクトのフォルダの loc-studio.local.json。その PC だけの上書き）を書き換える。
+   * settings はローカル設定と同じキー（秘密情報を含む。null で消す）、pluginSettings はプラグインの名前ごとの設定の値（null で消す）、
+   * project はプロジェクト設定の最上位のキー（null は「省略したことにする」上書き）、projectRemove は上書きをやめるキー。
+   * 指定したキーだけを変え、保存したら読み直す。読み直せない内容は書かずに invalid。Web モードでは使えない。
+   */
+  updateProjectLocal(params: {
+    settings?: Record<string, unknown>;
+    pluginSettings?: Record<string, Record<string, unknown>>;
+    project?: Record<string, unknown>;
+    projectRemove?: string[];
+  }): Promise<ProjectInfo>;
   reloadPlugins(params?: NoParams): Promise<ProjectInfo>;
   /**
    * 確認したプラグインとコードの設定を信頼する（ハッシュをローカル設定に残し、読み直す）。
@@ -740,6 +784,7 @@ export const WORKSPACE_METHODS = [
   "setLocalSetting",
   "updateProjectSettings",
   "setPluginSettings",
+  "updateProjectLocal",
   "reloadPlugins",
   "trustPlugins",
   "untrustPlugins",

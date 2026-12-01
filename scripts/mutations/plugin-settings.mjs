@@ -50,7 +50,7 @@ export default [
   { name: "空にした欄を、空の文字として送る", file: PANEL, from: "  return { value: text === \"\" ? null : text };", to: "  return { value: text };", tests: WEB_TEST },
   { name: "空にした数値の欄を、0 として送る", file: PANEL, from: "    if (text.trim() === \"\") return { value: null };\n", to: "", tests: WEB_TEST },
   { name: "数値でない文字を、そのまま送る", file: PANEL, from: "    return Number.isFinite(n) ? { value: n } : { error: `「${item.label}」は、数値で入力してください。` };", to: "    return { value: n };", tests: WEB_TEST },
-  { name: "権限がなくても、入力できる", file: PANEL, from: "plugin={p} locked={!manage.ok} lockedReason={manage.reason}", to: "plugin={p} locked={false} lockedReason={manage.reason}", tests: WEB_TEST },
+  { name: "権限がなくても、入力できる", file: PANEL, from: "          locked={!local && !manage.ok}", to: "          locked={false}", tests: WEB_TEST },
   { name: "設定ファイルの問題を出さない", file: PANEL, from: "      {plugin.problems.map((p, i) => (", to: "      {[].map((p, i) => (", tests: WEB_TEST },
   { name: "保存のあと、返ってきた値で欄を作り直さない", file: PANEL, from: "      onSaved(next);\n", to: "", tests: WEB_TEST },
 ];

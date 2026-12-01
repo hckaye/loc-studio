@@ -96,6 +96,8 @@ export interface Project {
   readonly configFromLocal: string[];
   /** 読み込んだプロジェクトのローカル設定（その PC だけの上書き。ファイルがなければ、どの欄も空）。 */
   readonly projectLocal: ProjectLocal;
+  /** プロジェクトのローカル設定を重ねる前の設定（チームで共有している値。設定の画面が、置き場所ごとの値を出すのに使う）。 */
+  readonly configBase: Record<string, unknown>;
   readonly registry: PluginRegistry;
   readonly pluginDirs: PluginDirSpec[];
   readonly pluginErrors: PluginLoadError[];
@@ -233,6 +235,7 @@ interface ProjectState {
   configFromCode: string[];
   configFromLocal: string[];
   projectLocal: ProjectLocal;
+  configBase: Record<string, unknown>;
   registry: PluginRegistry;
   pluginDirs: PluginDirSpec[];
   pluginErrors: PluginLoadError[];
@@ -296,6 +299,7 @@ async function buildState(root: string, opts: OpenProjectOptions): Promise<Proje
     configFromCode: loaded.fromCode,
     configFromLocal: loaded.fromLocal,
     projectLocal: loaded.local,
+    configBase: loaded.base,
     registry,
     pluginDirs,
     pluginErrors: errors,
@@ -384,6 +388,9 @@ class ProjectImpl implements Project {
   }
   get projectLocal(): ProjectLocal {
     return this.state.projectLocal;
+  }
+  get configBase(): Record<string, unknown> {
+    return this.state.configBase;
   }
   get registry(): PluginRegistry {
     return this.state.registry;

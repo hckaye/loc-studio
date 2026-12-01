@@ -70,6 +70,47 @@ const token = ctx.host.secrets.get("example.apiToken");
 if (!token) throw new Error("API のトークンがありません。秘密情報「example.apiToken」を設定してください");
 ```
 
+利用者が値を置ける場所は、設定の画面の「秘密情報」（「この PC」か「このプロジェクトだけ」）と、環境変数です。Web モードでは、サーバーの環境変数だけです。
+
+### 秘密情報を宣言する（設定の画面に欄を出す）
+
+プラグインの `secrets` に、読む秘密情報の名前を宣言すると、設定の画面の「秘密情報」に、表示名と説明の付いた入力欄が出ます。利用者は、名前を調べて入力しなくても、その欄に値を入れられます。
+
+```js
+// loc-studio-plugins/tracker.mjs
+export default {
+  name: "tracker",
+  secrets: [
+    { name: "example.apiToken", label: "課題管理の API トークン", description: "課題管理のサービスの、個人設定の画面で発行します。" },
+  ],
+  actions: [
+    {
+      id: "tracker.ping",
+      label: "課題管理につながるか確かめる",
+      target: "file",
+      async run(ctx) {
+        const token = ctx.host.secrets.get("example.apiToken");
+        if (!token) throw new Error("API のトークンがありません。設定の画面の「秘密情報」で「課題管理の API トークン」を設定してください");
+        return { message: "トークンは " + token.length + " 文字です" };
+      },
+    },
+  ],
+};
+```
+
+| 項目 | 型 | 意味 |
+| --- | --- | --- |
+| `name` | `string` | 秘密情報の名前（`secrets.get` に渡す名前）。プラグインの中で重複しない、空でない文字列 |
+| `label` | `string` | 設定の画面に出す名前 |
+| `description` | `string`（任意） | 設定の画面に出す説明（何に使うか、どこで手に入るか） |
+
+- 宣言の形が誤っているプラグインは、読み込まれず、理由が読み込みエラーに出ます。
+- 宣言は、画面に欄を出すためのものです。宣言していない名前も、`secrets.get` で読めます（利用者は、「秘密情報を、名前を指定して足す」で、名前を入力して足します）。
+- 複数のプラグインが同じ名前を宣言したときは、先に読み込まれたプラグインの表示名と説明を出します。
+- 同梱の LLM のプラグインは、API キー（`llm.apiKey`）を宣言しています。
+
+上の例は、サンプルプロジェクトのコピーに置いてサービス層で読み込み、読み込みエラーがないこと、`settings()` の `secrets` に表示名と説明が出ること、`updateProjectLocal` で値を置くと `secrets.get` がその値を返すことを確かめました。
+
 環境変数で渡すときの名前は、秘密情報の名前を大文字にして、英数字以外を `_` に置き換え、前に `LOC_STUDIO_SECRET_` を付けたものです。`example.apiToken` なら `LOC_STUDIO_SECRET_EXAMPLE_APITOKEN` です。Web モードでは、秘密情報はサーバーの環境変数から読みます。
 
 `env` には、次の名前は入りません（ローカルモードでも Web モードでも同じです）。秘密情報を `env` 経由で読めないようにするためです。

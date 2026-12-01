@@ -26,6 +26,8 @@ export interface LoadedProjectConfig {
   fromLocal: string[];
   /** 読み込んだプロジェクトのローカル設定（ファイルがなければ、どの欄も空）。 */
   local: ProjectLocal;
+  /** プロジェクトのローカル設定を重ねる前の設定（JSON とコードの設定だけ。チームで共有している値）。 */
+  base: Record<string, unknown>;
   /** 信頼されていないため読み込まなかったコードの設定（trustConfig を渡したときだけ）。 */
   untrustedCode?: PluginCandidate;
   /** コードの設定を読み込まなかった理由（信頼の確認の条件を満たさないなど）。 */
@@ -228,7 +230,7 @@ export async function loadProjectConfig(projectRoot: string, opts?: LoadProjectC
     const where = [files.json, files.code, fromLocal.length > 0 ? local.file : undefined].filter(Boolean).join("、");
     throw new Error(`プロジェクトの設定（${where}）に問題があります:\n- ${problems.join("\n- ")}`);
   }
-  const result: LoadedProjectConfig = { config: merged as unknown as ProjectConfig, files, fromCode, fromLocal, local };
+  const result: LoadedProjectConfig = { config: merged as unknown as ProjectConfig, files, fromCode, fromLocal, local, base: withCode };
   if (untrustedCode) result.untrustedCode = untrustedCode;
   if (codeError) result.codeError = codeError;
   return result;

@@ -239,3 +239,67 @@ describe("loc-studio.local.json による上書き", () => {
     expect(form.queryByText("この PC だけの上書き")).toBeNull();
   });
 });
+
+describe("「このプロジェクトだけ」のプラグインの設定（loc-studio.local.json に書く上書き）", () => {
+  // 設定ファイルは maxLength = 9。この PC の loc-studio.local.json が、maxLength を 4 に上書きしている。
+  const LOCAL: PluginSettingsInfo = {
+    ...WIDTH,
+    items: [{ ...WIDTH.items[0]!, value: 4, stored: true, storedValue: 9, overridden: true, localValue: 4 }, { ...WIDTH.items[1]! }, { ...WIDTH.items[2]! }, { ...WIDTH.items[3]! }],
+  };
+  async function openLocal(plugins: PluginSettingsInfo[]) {
+    const info = makeInfo();
+    const { api } = mockApi(info);
+    api.pluginSettings.mockResolvedValue(plugins);
+    renderWithStudio(<SettingsDialog onClose={vi.fn()} onThemeChange={vi.fn()} />, api, info);
+    fireEvent.click(await screen.findByRole("tab", { name: "このプロジェクトだけ" }));
+    fireEvent.click(await screen.findByRole("tab", { name: "プラグインの設定" }));
+    return { api, form: within(await screen.findByRole("region", { name: "プラグイン mystudio-width の設定" })) };
+  }
+
+  it("欄には、上書きの値だけを出す。上書きしていない項目は空で、いま使われる値を添える", async () => {
+    const { form } = await openLocal([LOCAL]);
+    const max = form.getByLabelText("文字数の上限") as HTMLInputElement;
+    // 上書きの値が入り、薄い文字で、上書きしないときに使われる値（設定ファイルの値）を出す。
+    expect([max.value, max.placeholder]).toEqual(["4", "9"]);
+    const severity = form.getByLabelText("重さ") as HTMLSelectElement;
+    expect(severity.value).toBe("");
+    expect([...severity.options].map((o) => o.textContent)).toEqual(["（上書きしない）", "警告", "エラー"]);
+    expect((form.getByLabelText("メモ") as HTMLInputElement).value).toBe("");
+    expect(form.getAllByRole("note").map((n) => n.textContent)).toEqual([
+      "この PC だけ上書き中 この PC では、ここに書いた値で動いています。 上書きをやめる",
+      "上書きしていません。いまは、既定の値（警告）で動いています。",
+      "上書きしていません。いまは、既定の値で動いています。",
+      "上書きしていません。いまは、値なしで動いています。",
+    ]);
+    // チームの設定ファイルの場所は、この場所では出さない。
+    expect(form.queryByText("/tmp/test/loc-studio-plugin-settings/mystudio-width.json")).toBeNull();
+    expect(screen.getByText(/この PC の、このプロジェクトだけ上書きします/)).toBeTruthy();
+    expect((form.getByRole("button", { name: "この PC だけの上書きを保存" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("変えた項目だけを loc-studio.local.json に書き、一覧を読み直す。チームの設定ファイルには書かない", async () => {
+    const { api, form } = await openLocal([LOCAL]);
+    fireEvent.change(form.getByLabelText("重さ"), { target: { value: "error" } });
+    fireEvent.change(form.getByLabelText("文字数の上限"), { target: { value: "" } });
+    fireEvent.click(form.getByRole("button", { name: "この PC だけの上書きを保存" }));
+    // 空にした項目は、上書きをやめる（null）。
+    await waitFor(() => expect(api.updateProjectLocal).toHaveBeenCalledWith({ pluginSettings: { "mystudio-width": { maxLength: null, severity: "error" } } }));
+    await waitFor(() => expect(api.pluginSettings).toHaveBeenCalledTimes(2));
+    expect(api.setPluginSettings).not.toHaveBeenCalled();
+  });
+
+  it("「上書きをやめる」は、その項目だけを loc-studio.local.json から消す", async () => {
+    const { api, form } = await openLocal([LOCAL]);
+    fireEvent.click(form.getByRole("button", { name: "文字数の上限 の上書きをやめる" }));
+    await waitFor(() => expect(api.updateProjectLocal).toHaveBeenCalledWith({ pluginSettings: { "mystudio-width": { maxLength: null } } }));
+    expect(api.setPluginSettings).not.toHaveBeenCalled();
+  });
+
+  it("数値でない文字は送らず、理由を出す", async () => {
+    const { api, form } = await openLocal([LOCAL]);
+    fireEvent.change(form.getByLabelText("文字数の上限"), { target: { value: "多い" } });
+    fireEvent.click(form.getByRole("button", { name: "この PC だけの上書きを保存" }));
+    expect(form.getByRole("alert").textContent).toBe("「文字数の上限」は、数値で入力してください。");
+    expect(api.updateProjectLocal).not.toHaveBeenCalled();
+  });
+});

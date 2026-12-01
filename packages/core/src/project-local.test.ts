@@ -100,6 +100,8 @@ describe("プロジェクト設定への重ね方", () => {
     expect(r.fromLocal).toEqual(["name", "validators"]);
     expect(r.fromCode.sort()).toEqual(["name", "syntaxes"]);
     expect(r.local.file).toBe(file());
+    // 上書きを重ねる前の値（チームで共有している値: JSON にコードの設定を重ねたもの）も返す。
+    expect(r.base).toEqual({ name: "code", languages: langs, syntaxes: ["b"], validators: ["v"] });
   });
 
   it("ファイルがなければ、設定はそのままで、fromLocal は空", async () => {
@@ -229,6 +231,7 @@ describe("プロジェクトを開く（サービス層を通さないとき）"
     await local({ project: { name: "mine" }, pluginSettings: { probe: { max: 3 }, missing: { x: 1 } }, extra: 1 });
     const project = await openProject(tmp, { builtins: [probe], env: {} });
     expect(project.config.name).toBe("mine");
+    expect(project.configBase).toEqual({ name: "json", languages: langs });
     expect(project.configFromLocal).toEqual(["name"]);
     expect(project.projectLocal.file).toBe(file());
     expect(project.pluginSettings.map((s) => [s.plugin, s.local, s.values])).toEqual([["probe", { max: 3 }, { max: 3 }]]);

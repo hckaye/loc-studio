@@ -62,6 +62,7 @@ export const METHOD_CAPABILITIES = {
   setUiState: "self",
   updateProjectSettings: "manage",
   setPluginSettings: "manage",
+  updateProjectLocal: "local-only",
   reloadPlugins: "manage",
   trustPlugins: "local-only",
   untrustPlugins: "local-only",

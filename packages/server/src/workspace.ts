@@ -46,6 +46,7 @@ import { trustChecker, trustPlugins, untrustPlugins } from "./trust.js";
 import { validate } from "./validate.js";
 import { layersFromConfig, reloadProject, setLocalSetting, settings, updateProjectSettings } from "./settings-api.js";
 import { pluginSettings, setPluginSettings } from "./plugin-settings-api.js";
+import { updateProjectLocal } from "./project-local-api.js";
 
 /** 共有 DB の既定の場所（プロジェクトからの相対）。 */
 export const DEFAULT_STORAGE_PATH = path.join(".loc-studio", "meta.db");
@@ -69,7 +70,7 @@ async function openImpl(opts: WorkspaceOptions): Promise<Workspace> {
 }
 
 /** 戻り値が ProjectInfo のメソッド（制限された状態に切り替わったら、その info を返す）。 */
-const RETURNS_INFO = new Set<string>(["info", "reloadPlugins", "trustPlugins", "untrustPlugins", "updateProjectSettings"]);
+const RETURNS_INFO = new Set<string>(["info", "reloadPlugins", "trustPlugins", "untrustPlugins", "updateProjectSettings", "updateProjectLocal"]);
 
 function makeOuter(holder: { impl: Workspace }, opts: WorkspaceOptions): Workspace {
   const switchTo = async (next: Workspace): Promise<void> => {
@@ -330,6 +331,7 @@ function makeWorkspace(ctx: WsContext, sensitive: { prefix: string; label: strin
     setLocalSetting: live(async (p) => setLocalSetting(ctx, p)),
     updateProjectSettings: live(async (p) => updateProjectSettings(ctx, p, infoFn)),
     setPluginSettings: live(async (p) => setPluginSettings(ctx, p)),
+    updateProjectLocal: live(async (p) => updateProjectLocal(ctx, p, infoFn)),
     reloadPlugins: live(async () => {
       await reloadProject(ctx);
       return infoFn();

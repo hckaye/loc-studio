@@ -79,15 +79,18 @@ export function redactResult(method: string, result: unknown, r: RedactionPaths)
     v = (v as { file?: string }[]).map((p) => ({ ...p, file: "" }));
   }
   if (method === "settings" && v && typeof v === "object") {
-    const s = v as { localFile?: string; projectFile?: string; projectLocalFile?: string; project?: Record<string, unknown> };
+    const s = v as { localFile?: string; projectFile?: string; projectLocalFile?: string; project?: Record<string, unknown>; projectBase?: Record<string, unknown>; projectLocal?: Record<string, unknown> };
     s.localFile = "";
     s.projectFile = "";
     s.projectLocalFile = "";
     // 基盤の項目（接続先、生成器の endpoint など）は管理者だけが見る。画面は info().actions / reviewTargets の id と表示名を使う。
-    if (s.project && typeof s.project === "object") {
-      const project = { ...s.project };
-      for (const k of INFRA_CONFIG_KEYS) delete project[k];
-      s.project = project;
+    // 置き場所ごとの値（projectBase、projectLocal）も、同じ項目を落とす。
+    for (const field of ["project", "projectBase", "projectLocal"] as const) {
+      const value = s[field];
+      if (!value || typeof value !== "object") continue;
+      const copy = { ...value };
+      for (const k of INFRA_CONFIG_KEYS) delete copy[k];
+      s[field] = copy;
     }
   }
   return v;

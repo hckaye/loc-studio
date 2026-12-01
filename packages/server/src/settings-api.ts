@@ -10,7 +10,7 @@ import { currentSettingsCandidate, storeOf, TRUST_KEY } from "./trust.js";
 import type { SettingsLayers } from "@loc-studio/core";
 import type { ProjectConfig } from "@loc-studio/sdk";
 import { ApiError } from "./api-types.js";
-import type { ProjectInfo, SettingInfo } from "./api-types.js";
+import type { ProjectInfo, SecretInfo, SettingInfo } from "./api-types.js";
 import type { WsContext } from "./context.js";
 import { currentCall, currentCallState } from "./call-context.js";
 import type { CallState } from "./call-context.js";
@@ -62,9 +62,67 @@ export function listSettings(ctx: WsContext): SettingInfo[] {
   return out;
 }
 
+/** 置き場所ごとの値（秘密情報は伏せ、信頼の記録は入れない）。 */
+function scopeValues(layer: Record<string, unknown> | undefined): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(layer ?? {})) {
+    if (HIDDEN_KEYS.has(key) || key.startsWith("plugins.trust.") || value === undefined) continue;
+    out[key] = key.startsWith("secrets.") ? SECRET_MASK : value;
+  }
+  return out;
+}
+
+/**
+ * 秘密情報の一覧（値は返さない）。プラグインが宣言した名前（Plugin.secrets）を先に、そのあとに、置いてある名前を並べる。
+ * Web モードの呼び出しでは空（秘密情報は、サーバーの環境変数で渡す）。
+ */
+export function listSecrets(ctx: WsContext): SecretInfo[] {
+  if (currentCallState()) return [];
+  const layers = ctx.layers;
+  const placed = (layer: Record<string, unknown> | undefined, name: string): boolean => {
+    const value = layer?.[`secrets.${name}`];
+    return typeof value === "string" && value !== "";
+  };
+  const declared = new Map<string, { label: string; description?: string; plugin: string }>();
+  for (const { plugin } of ctx.project.registry.plugins()) {
+    for (const def of plugin.secrets ?? []) {
+      if (declared.has(def.name)) continue;
+      declared.set(def.name, { label: def.label, ...(def.description !== undefined ? { description: def.description } : {}), plugin: plugin.name });
+    }
+  }
+  const others = new Set<string>();
+  for (const layer of [layers.local, layers.projectLocal]) {
+    for (const key of Object.keys(layer ?? {})) {
+      const name = key.startsWith("secrets.") ? key.slice("secrets.".length) : "";
+      if (name !== "" && !declared.has(name) && placed(layer, name)) others.add(name);
+    }
+  }
+  return [...declared.keys(), ...[...others].sort()].map((name) => {
+    const user = placed(layers.local, name);
+    const projectLocal = placed(layers.projectLocal, name);
+    const env = ctx.hasEnvSecret(name);
+    const info: SecretInfo = { name, ...(declared.get(name) ?? {}), user, projectLocal, env };
+    // プラグインが受け取る値の出どころ（個人の設定フォルダ、プロジェクトのローカル設定、環境変数の順）。
+    if (user) info.source = "user";
+    else if (projectLocal) info.source = "projectLocal";
+    else if (env) info.source = "env";
+    return info;
+  });
+}
+
 export function settings(ctx: WsContext) {
+  const layers = ctx.currentLayers();
   return {
     local: listSettings(ctx),
+    localScopes: {
+      user: scopeValues(layers.local),
+      projectLocal: scopeValues(layers.projectLocal),
+      defaults: scopeValues(layers.defaults),
+      enforce: scopeValues(layers.enforce),
+    },
+    projectBase: ctx.project.configBase as unknown as ProjectConfig,
+    projectLocal: { ...ctx.project.projectLocal.project },
+    secrets: listSecrets(ctx),
     // Web モードの呼び出しでは利用者ごとの設定（ファイルではない）。
     localFile: currentCallState() ? "" : ctx.localFile,
     project: ctx.project.config,
@@ -207,16 +265,6 @@ export async function updateProjectSettings(
   const locked = Object.keys(patch).filter((k) => fromCode.has(k));
   if (locked.length > 0) {
     throw new ApiError("locked", `次の項目はコードの設定（loc-studio.config.ts など）にあるため、ここでは変更できません: ${locked.join(", ")}`, { keys: locked });
-  }
-  // プロジェクトのローカル設定が上書きしている項目は、設定ファイルに書いても、この PC では使われない。黙って書かずに断る。
-  const fromLocal = new Set(ctx.project.configFromLocal);
-  const overridden = Object.keys(patch).filter((k) => fromLocal.has(k));
-  if (overridden.length > 0) {
-    throw new ApiError(
-      "locked",
-      `次の項目は、この PC のプロジェクトのローカル設定（${ctx.project.projectLocal.file} の project）が上書きしているため、ここでは変更できません: ${overridden.join(", ")}。そのファイルを直すか、上書きをやめるならその項目を消してください。`,
-      { keys: overridden },
-    );
   }
   await ctx.locks.run("\u0000project-settings", async () => {
     const file = path.join(ctx.project.root, PROJECT_CONFIG_JSON);
