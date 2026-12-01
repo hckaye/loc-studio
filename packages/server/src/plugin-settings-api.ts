@@ -28,6 +28,9 @@ function toInfo(state: PluginSettingsState): PluginSettingsInfo {
       if (def.default !== undefined) item.default = def.default;
       const value = state.values[def.key];
       if (value !== undefined) item.value = value;
+      const stored = state.stored[def.key];
+      if (stored !== undefined) item.storedValue = stored;
+      if (Object.hasOwn(state.local, def.key)) item.overridden = true;
       return item;
     }),
     problems: [...state.problems],

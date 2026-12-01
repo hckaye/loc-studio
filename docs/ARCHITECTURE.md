@@ -77,7 +77,9 @@ loc-studio はゲーム向けのローカライゼーションテキスト管理
 
 ローカル設定はその PC だけの設定で、アプリデータ内の `settings.json` に書きます。ユーザー名（既定は PC 名）、テーマ、レビューの転載などです。Web モードでは、ローカル設定の代わりに利用者ごとの設定をサーバーの DB に置きます。
 
-値の優先順位は、プロジェクト設定の `localSettings.enforce`（固定）、起動引数と環境変数、ローカル設定、`localSettings.defaults`、アプリの既定値の順です。秘密情報とプラグインの信頼は固定できません。
+プロジェクトのフォルダの `loc-studio.local.json` は、その PC のそのプロジェクトだけの上書きです（`packages/core/src/project-local.ts`）。ローカル設定と同じキー（`settings`）、プラグインの設定の値（`pluginSettings`）、プロジェクト設定の最上位のキー（`project`）を書けます。プロジェクトのフォルダにあるファイルなので、信頼の記録は読まず、保存先や秘密情報を決めるものは、確認のモードで利用者が確認してから使います。Web モードでは読みません。
+
+値の優先順位は、プロジェクト設定の `localSettings.enforce`（固定）、起動引数と環境変数、ローカル設定、`loc-studio.local.json` の `settings`、`localSettings.defaults`、アプリの既定値の順です。秘密情報とプラグインの信頼は固定できません。
 
 実装は名前（id）で登録し、設定は `use` で選びます。実装に渡す値は、呼び出し時の `options` です。これとは別に、プラグインは自分の設定の項目を宣言でき（`Plugin.settings`）、値はプロジェクトの `loc-studio-plugin-settings/<プラグインの名前>.json` に置きます。設定の画面は、宣言から入力欄を作ります（[plugins/settings.md](plugins/settings.md)）。列は、`columns` に列の定義そのものか `{ use: "<プラグインが登録した列の id>", ...上書き }` を並べます。省略すると「キー」「本文」の 2 列だけになります。
 

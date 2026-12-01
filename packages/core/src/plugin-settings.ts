@@ -5,6 +5,8 @@
  * - ファイルはプラグインのフォルダの外に置く。フォルダ形式のプラグインは、フォルダの中のファイルすべてが信頼の確認の
  *   ハッシュに入るので、中に置くと、値を変えるたびにプラグインの確認をやり直すことになる。
  * - 値の形は、宣言した種類で確かめる。合わない値は使わず、既定の値に倒して警告にする（誤った値でプラグインを動かさない）。
+ * - プロジェクトのローカル設定（loc-studio.local.json）の pluginSettings の欄に値があれば、設定ファイルの値より優先して使う
+ *   （その PC だけの上書き。設定ファイルは書き換えない）。
  * - 値は、プロジェクトを開く（読み直す）ときにまとめて読む。プラグインは `setup.settings.get(key)` で、読んである値を受け取る。
  */
 import { readdir, readFile } from "node:fs/promises";
@@ -123,34 +125,54 @@ export interface PluginSettingsState {
   file: string;
   /** 設定ファイルに書いてある、宣言した項目の値（形の合うものだけ）。 */
   stored: Record<string, PluginSettingValue>;
-  /** プラグインが受け取る値（stored、なければ default。どちらもなければキーがない）。 */
+  /** プロジェクトのローカル設定（loc-studio.local.json）が上書きしている、宣言した項目の値（形の合うものだけ）。 */
+  local: Record<string, PluginSettingValue>;
+  /** プラグインが受け取る値（local、なければ stored、なければ default。どれもなければキーがない）。 */
   values: Record<string, PluginSettingValue>;
   /** 使わなかった値と、読めなかった理由（利用者に見せる警告）。 */
   problems: string[];
 }
 
-/** 設定ファイルの中身（JSON のオブジェクト）から、項目ごとの値を決める。 */
+/**
+ * 設定ファイルの中身（JSON のオブジェクト）と、プロジェクトのローカル設定の上書きから、項目ごとの値を決める。
+ * 上書き（localRaw）に形の合う値があれば、それを使う。合わない上書きは使わず（localProblems）、設定ファイルの値か既定の値に倒す。
+ */
 export function resolveSettingValues(
   defs: PluginSettingDef[],
   raw: Record<string, unknown>,
-): { stored: Record<string, PluginSettingValue>; values: Record<string, PluginSettingValue>; problems: { key: string; problem: string }[] } {
+  localRaw: Record<string, unknown> = {},
+): {
+  stored: Record<string, PluginSettingValue>;
+  local: Record<string, PluginSettingValue>;
+  values: Record<string, PluginSettingValue>;
+  problems: { key: string; problem: string }[];
+  localProblems: { key: string; problem: string }[];
+} {
   const stored: Record<string, PluginSettingValue> = {};
+  const local: Record<string, PluginSettingValue> = {};
   const values: Record<string, PluginSettingValue> = {};
   const problems: { key: string; problem: string }[] = [];
+  const localProblems: { key: string; problem: string }[] = [];
   for (const def of defs) {
+    if (def.default !== undefined) values[def.key] = def.default;
     const value = raw[def.key];
     if (value !== undefined && value !== null) {
       const problem = settingValueProblem(def, value);
       if (problem === undefined) {
         stored[def.key] = value as PluginSettingValue;
         values[def.key] = value as PluginSettingValue;
-        continue;
-      }
-      problems.push({ key: def.key, problem });
+      } else problems.push({ key: def.key, problem });
     }
-    if (def.default !== undefined) values[def.key] = def.default;
+    const override = localRaw[def.key];
+    if (override !== undefined && override !== null) {
+      const problem = settingValueProblem(def, override);
+      if (problem === undefined) {
+        local[def.key] = override as PluginSettingValue;
+        values[def.key] = override as PluginSettingValue;
+      } else localProblems.push({ key: def.key, problem });
+    }
   }
-  return { stored, values, problems };
+  return { stored, local, values, problems, localProblems };
 }
 
 /** 設定ファイルを読む。なければ空。JSON のオブジェクトでなければ例外。 */
@@ -175,8 +197,14 @@ export async function readPluginSettingsFile(file: string): Promise<Record<strin
 /**
  * 設定を宣言しているプラグインの、設定ファイルを読む。読めないファイルや、形の合わない値は、
  * 既定の値に倒して warnings に理由を入れる。同じ名前のプラグインが 2 つ設定を宣言していたら、先のものだけを使う。
+ * @param local プロジェクトのローカル設定（loc-studio.local.json）の pluginSettings の欄。値があれば、設定ファイルの値より優先する。
+ *   形の合わない値、宣言にないキー、設定を宣言していないプラグインの名前は、使わずに warnings に入れる。
  */
-export async function loadPluginSettings(projectRoot: string, plugins: LoadedPlugin[]): Promise<{ states: PluginSettingsState[]; warnings: string[] }> {
+export async function loadPluginSettings(
+  projectRoot: string,
+  plugins: LoadedPlugin[],
+  local?: { file: string; pluginSettings: Record<string, Record<string, unknown>> },
+): Promise<{ states: PluginSettingsState[]; warnings: string[] }> {
   const states: PluginSettingsState[] = [];
   const warnings: string[] = [];
   const seen = new Set<string>();
@@ -189,7 +217,7 @@ export async function loadPluginSettings(projectRoot: string, plugins: LoadedPlu
     }
     seen.add(plugin.name);
     const file = pluginSettingsFile(projectRoot, plugin.name);
-    const state: PluginSettingsState = { plugin: plugin.name, layer: origin.layer, defs, file, stored: {}, values: {}, problems: [] };
+    const state: PluginSettingsState = { plugin: plugin.name, layer: origin.layer, defs, file, stored: {}, local: {}, values: {}, problems: [] };
     if (plugin.version !== undefined) state.version = plugin.version;
     let raw: Record<string, unknown> = {};
     try {
@@ -197,8 +225,10 @@ export async function loadPluginSettings(projectRoot: string, plugins: LoadedPlu
     } catch (err) {
       state.problems.push(`プラグイン "${plugin.name}" の設定ファイル ${file} は${errorMessage(err)} 既定の値で動かします。ファイルを直すか、設定の画面の「プラグインの設定」で保存し直してください。`);
     }
-    const resolved = resolveSettingValues(defs, raw);
+    const localRaw = local?.pluginSettings[plugin.name] ?? {};
+    const resolved = resolveSettingValues(defs, raw, localRaw);
     state.stored = resolved.stored;
+    state.local = resolved.local;
     state.values = resolved.values;
     for (const p of resolved.problems) {
       const def = defs.find((d) => d.key === p.key)!;
@@ -206,8 +236,32 @@ export async function loadPluginSettings(projectRoot: string, plugins: LoadedPlu
         `プラグイン "${plugin.name}" の設定「${def.label}」（${file} の "${p.key}"）は${p.problem} ${def.default !== undefined ? `既定の値（${JSON.stringify(def.default)}）` : "値なし"}で動かします。設定の画面の「プラグインの設定」で直せます。`,
       );
     }
+    if (local) {
+      // 上書きの誤りは、黙って捨てずに知らせる（書いたつもりの値が効いていないことに気づけるように）。
+      for (const p of resolved.localProblems) {
+        const def = defs.find((d) => d.key === p.key)!;
+        const fallback = Object.hasOwn(state.stored, p.key) ? "設定ファイルの値" : def.default !== undefined ? `既定の値（${JSON.stringify(def.default)}）` : "値なし";
+        state.problems.push(
+          `プラグイン "${plugin.name}" の設定「${def.label}」の上書き（${local.file} の pluginSettings の "${plugin.name}" の "${p.key}"）は${p.problem} 上書きせずに、${fallback}で動かします。${local.file} を直してください。`,
+        );
+      }
+      const undeclared = Object.keys(localRaw).filter((k) => !defs.some((d) => d.key === k));
+      if (undeclared.length > 0) {
+        state.problems.push(
+          `${local.file} の pluginSettings の "${plugin.name}" の ${undeclared.map((k) => `"${k}"`).join(", ")} は、プラグインが宣言していない設定なので使いません（宣言している設定: ${defs.map((d) => d.key).join(", ")}）。`,
+        );
+      }
+    }
     warnings.push(...state.problems);
     states.push(state);
+  }
+  if (local) {
+    const unused = Object.keys(local.pluginSettings).filter((name) => !seen.has(name));
+    if (unused.length > 0) {
+      warnings.push(
+        `${local.file} の pluginSettings の ${unused.map((n) => `"${n}"`).join(", ")} は使いません。その名前のプラグインは読み込まれていないか、設定（settings）を宣言していません（設定を宣言しているプラグイン: ${[...seen].join(", ") || "なし"}）。`,
+      );
+    }
   }
   return { states, warnings };
 }

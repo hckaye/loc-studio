@@ -11,3 +11,5 @@ apps/desktop/dist/
 apps/desktop/build/
 apps/desktop/release/
 /tmp/
+# プロジェクトのローカル設定（その PC だけの上書き。秘密情報を書くことがある）
+loc-studio.local.json

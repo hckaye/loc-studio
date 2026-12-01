@@ -491,7 +491,7 @@ UI_OK は凍結されています
 
 | 値 | 置く場所 | 読み方 |
 | --- | --- | --- |
-| 接続キー、トークン、パスワード | その PC のローカル設定の `secrets.<名前>`、または環境変数 `LOC_STUDIO_SECRET_<名前>` | `ctx.host.secrets.get("<名前>")` |
+| 接続キー、トークン、パスワード | その PC のローカル設定の `secrets.<名前>`、プロジェクトのフォルダの `loc-studio.local.json` の `settings` の `secrets.<名前>`、または環境変数 `LOC_STUDIO_SECRET_<名前>` | `ctx.host.secrets.get("<名前>")` |
 | しきい値、切り替えなど、スタジオが画面から調整する値 | プラグインの設定（`loc-studio-plugin-settings/<プラグインの名前>.json`） | `setup.settings.get("<キー>")` |
 | 使う場所ごとに変える値 | `loc-studio.project.json` の `use` に添える `options` | `ctx.options` |
 

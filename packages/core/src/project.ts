@@ -28,7 +28,7 @@ import type {
 import { cloneColumn, DEFAULT_COLUMNS, resolveColumns, resolveColumnSource } from "./columns.js";
 import type { ResolvedColumnSource } from "./columns.js";
 import { loadProjectConfig } from "./config.js";
-import { createPluginHost } from "./host.js";
+import { createPluginHost, envSecrets } from "./host.js";
 import { createProjectReader } from "./project-reader.js";
 import { resolveRoles } from "./roles.js";
 import { createMemoryDb } from "./memory-db.js";
@@ -36,6 +36,7 @@ import { defaultPluginDirs, loadPluginDirs } from "./plugin-loader.js";
 import type { PluginCandidate } from "./plugin-loader.js";
 import { createSettingsReader, loadPluginSettings } from "./plugin-settings.js";
 import type { PluginSettingsState } from "./plugin-settings.js";
+import type { ProjectLocal } from "./project-local.js";
 import { EXTENSION_FIELDS, EXTENSION_KINDS, PluginRegistry } from "./registry.js";
 import type { ExtensionKind, PluginDirSpec, PluginLoadError, ResolvedValidator } from "./types.js";
 
@@ -69,6 +70,16 @@ export interface OpenProjectOptions {
    * 外を指すフォルダは読み込まず、警告にする。
    */
   pluginDirRoots?: string[];
+  /**
+   * プロジェクトのローカル設定（loc-studio.local.json）を読むか。省略時は読む。false は Web モード
+   * （読まずに、ファイルがあれば警告にする）。
+   */
+  projectLocal?: boolean;
+  /**
+   * 個人の設定フォルダのローカル設定（settings.json の中身）。host を省略したときのホストが、秘密情報
+   * （"secrets.<名前>"）を読むのに使う。プロジェクトのローカル設定と環境変数より先に見る。
+   */
+  localSettings?: Record<string, unknown>;
 }
 
 /** リソースを書くときの指定。 */
@@ -81,6 +92,10 @@ export interface Project {
   readonly root: string;
   readonly config: ProjectConfig;
   readonly configFromCode: string[];
+  /** プロジェクトのローカル設定（loc-studio.local.json）の project の欄が決めている、設定の最上位のキー。 */
+  readonly configFromLocal: string[];
+  /** 読み込んだプロジェクトのローカル設定（その PC だけの上書き。ファイルがなければ、どの欄も空）。 */
+  readonly projectLocal: ProjectLocal;
   readonly registry: PluginRegistry;
   readonly pluginDirs: PluginDirSpec[];
   readonly pluginErrors: PluginLoadError[];
@@ -216,6 +231,8 @@ function flattenTree(nodes: TreeNode[], out: ResourceRef[] = []): ResourceRef[] 
 interface ProjectState {
   config: ProjectConfig;
   configFromCode: string[];
+  configFromLocal: string[];
+  projectLocal: ProjectLocal;
   registry: PluginRegistry;
   pluginDirs: PluginDirSpec[];
   pluginErrors: PluginLoadError[];
@@ -230,6 +247,7 @@ async function buildState(root: string, opts: OpenProjectOptions): Promise<Proje
   const loaded = await loadProjectConfig(root, {
     ...(opts.sdkPath ? { sdkPath: opts.sdkPath } : {}),
     ...(opts.trust ? { trustConfig: opts.trust } : {}),
+    ...(opts.projectLocal !== undefined ? { projectLocal: opts.projectLocal } : {}),
   });
   const config = loaded.config;
   const registry = new PluginRegistry();
@@ -265,17 +283,19 @@ async function buildState(root: string, opts: OpenProjectOptions): Promise<Proje
     registry.register(plugin, origin, origin.layer === "local" && deny.length > 0 ? { deny } : undefined);
   }
 
-  const pluginSettings = await loadPluginSettings(root, registry.plugins());
+  const pluginSettings = await loadPluginSettings(root, registry.plugins(), { file: loaded.local.file, pluginSettings: loaded.local.pluginSettings });
   settingsHolder.states = pluginSettings.states;
 
   const resolved = resolveColumns(config, registry);
   const roles = resolveRoles(config, resolved.columns);
-  const warnings = [...dirWarnings, ...registry.warnings, ...checkConfigRefs(config, registry), ...resolved.warnings, ...roles.warnings, ...pluginSettings.warnings];
+  const warnings = [...loaded.local.warnings, ...dirWarnings, ...registry.warnings, ...checkConfigRefs(config, registry), ...resolved.warnings, ...roles.warnings, ...pluginSettings.warnings];
   if (loaded.codeError) warnings.unshift(loaded.codeError);
   if (loaded.untrustedCode) untrusted.unshift(loaded.untrustedCode);
   return {
     config,
     configFromCode: loaded.fromCode,
+    configFromLocal: loaded.fromLocal,
+    projectLocal: loaded.local,
     registry,
     pluginDirs,
     pluginErrors: errors,
@@ -358,6 +378,12 @@ class ProjectImpl implements Project {
   }
   get configFromCode(): string[] {
     return this.state.configFromCode;
+  }
+  get configFromLocal(): string[] {
+    return this.state.configFromLocal;
+  }
+  get projectLocal(): ProjectLocal {
+    return this.state.projectLocal;
   }
   get registry(): PluginRegistry {
     return this.state.registry;
@@ -591,13 +617,25 @@ export async function openProject(projectRoot: string, opts: OpenProjectOptions 
   const userName = (): string => "unknown";
   // ホストの project（リソースと行を読む窓口）は、これから作るプロジェクト自身を読む。
   const self: { project?: Project } = {};
+  const env = opts.env ?? process.env;
+  const fromEnv = envSecrets(env);
   const host =
     opts.host ??
     createPluginHost({
       db: createMemoryDb({ userName }),
       userName,
       projectRoot: root,
-      env: opts.env ?? process.env,
+      env,
+      // サービス層と同じ順で読む: 個人の設定フォルダ、プロジェクトのローカル設定（loc-studio.local.json）、環境変数。
+      secrets: {
+        get(name) {
+          for (const layer of [opts.localSettings, self.project?.projectLocal.settings]) {
+            const value = layer?.[`secrets.${name}`];
+            if (typeof value === "string" && value !== "") return value;
+          }
+          return fromEnv.get(name);
+        },
+      },
       project: createProjectReader({ project: () => self.project! }),
     });
   self.project = new ProjectImpl(root, state, opts, host);

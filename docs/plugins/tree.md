@@ -173,7 +173,7 @@ const remoteTree = {
 - トークンは `ctx.host.secrets.get("example.apiToken")` で読み、ヘッダーに載せるだけにします。ログやエラーメッセージには出しません。
 - API の呼び出しには `ctx.host.fetch` を使います。
 - リソースの ID に拡張子がない場合、フォーマットは拡張子で判定できません。設定の `formats[].match` の glob で割り当てるか、フォーマットの `match(resource, head)` で先頭のバイトを調べます（remote-project の `example.remoteJson` は後者です）。
-- `list` と `read` は、CLI の `tree` と `validate` からも呼ばれます。この 2 つのコマンドでは、秘密情報は環境変数 `LOC_STUDIO_SECRET_<名前>` からだけ読まれます（[host.md](host.md#cli-の-plugins--tree--validate--whoami-での違い)）。
+- `list` と `read` は、CLI の `tree` と `validate` からも呼ばれます。この 2 つのコマンドでも、秘密情報は画面と同じ順（ローカル設定、プロジェクトのローカル設定、環境変数 `LOC_STUDIO_SECRET_<名前>`）で読まれます（[host.md](host.md#cli-の-plugins--tree--validate--whoami-での違い)）。
 
 確かめ方（モック API を起動した状態で）:
 

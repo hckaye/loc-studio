@@ -32,6 +32,11 @@ export interface CliIO {
 
 const errText = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
+/** ローカル設定のファイル。--user-data-dir があれば <そのフォルダ>/settings.json。 */
+function localSettingsFile(opts: CliOptions, io: CliIO): string {
+  return opts.userDataDir !== undefined ? path.join(path.resolve(io.cwd, opts.userDataDir), "settings.json") : localSettingsPath(io.env);
+}
+
 async function open(opts: CliOptions, io: CliIO): Promise<Project> {
   const dir = path.resolve(io.cwd, opts.project ?? ".");
   const appDir = opts.appDir ?? io.env["LOC_STUDIO_APP_DIR"];
@@ -39,6 +44,8 @@ async function open(opts: CliOptions, io: CliIO): Promise<Project> {
   const sdkPath = io.env["LOC_STUDIO_SDK_PATH"];
   return openProject(dir, {
     builtins: [builtinPlugin, llmPlugin],
+    // 秘密情報は、サービス層を通すコマンドと同じ順で読む（個人の設定フォルダ、loc-studio.local.json、環境変数）。
+    localSettings: await readLocalSettings(localSettingsFile(opts, io)),
     ...(appDir ? { appDir: path.resolve(io.cwd, appDir) } : {}),
     userDataDir: path.resolve(io.cwd, userDataDir),
     env: io.env,
@@ -311,10 +318,7 @@ async function cmdValidate(project: Project, opts: CliOptions, io: CliIO): Promi
 
 async function cmdWhoami(project: Project, opts: CliOptions, io: CliIO): Promise<number> {
   // ほかのコマンドと同じく、--user-data-dir があれば <そのフォルダ>/settings.json を読む。
-  const file =
-    opts.userDataDir !== undefined
-      ? path.join(path.resolve(io.cwd, opts.userDataDir), "settings.json")
-      : localSettingsPath(io.env);
+  const file = localSettingsFile(opts, io);
   const local = await readLocalSettings(file);
   const cli: Record<string, unknown> = { ...cliSettingsFromEnv(io.env) };
   if (opts.user !== undefined && opts.user !== "") cli["user.name"] = opts.user;
@@ -322,13 +326,22 @@ async function cmdWhoami(project: Project, opts: CliOptions, io: CliIO): Promise
     ...(project.config.localSettings?.enforce ? { enforce: project.config.localSettings.enforce } : {}),
     cli,
     local,
+    // プロジェクトのローカル設定（loc-studio.local.json の settings）は、個人の設定フォルダの値の次に見る。
+    ...(Object.keys(project.projectLocal.settings).length > 0 ? { projectLocal: project.projectLocal.settings } : {}),
     ...(project.config.localSettings?.defaults ? { defaults: project.config.localSettings.defaults } : {}),
   });
   if (opts.json) {
-    json(io, { userName: resolved.value, source: resolved.source, locked: resolved.locked, localSettingsPath: file });
+    json(io, {
+      userName: resolved.value,
+      source: resolved.source,
+      locked: resolved.locked,
+      localSettingsPath: file,
+      projectLocalSettingsPath: project.projectLocal.file,
+      projectLocalSettingsExists: project.projectLocal.exists,
+    });
   } else {
     io.stdout(
-      `ユーザー名: ${resolved.value}\n出所: ${resolved.source}${resolved.locked ? "（プロジェクトの設定で固定）" : ""}\nローカル設定ファイル: ${file}\n`,
+      `ユーザー名: ${resolved.value}\n出所: ${resolved.source}${resolved.locked ? "（プロジェクトの設定で固定）" : ""}\nローカル設定ファイル: ${file}\nプロジェクトのローカル設定: ${project.projectLocal.file}${project.projectLocal.exists ? "" : "（ありません）"}\n`,
     );
   }
   return 0;

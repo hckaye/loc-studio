@@ -7,6 +7,8 @@ import type { LoaderOptions, PluginCandidate } from "./plugin-loader.js";
 import { inspectConfigCode } from "./code-graph.js";
 import { envReferences, isReservedEnvName, settingsCandidate } from "./settings-trust.js";
 import { readPluginSettingsTexts } from "./plugin-settings.js";
+import { applyProjectLocal, emptyProjectLocal, projectLocalCandidate, readProjectLocal } from "./project-local.js";
+import type { ProjectLocal } from "./project-local.js";
 import { stableStringify } from "./validation.js";
 
 /** JSON の設定ファイルの名前。設定画面が書き換えるのはこちら。 */
@@ -20,6 +22,10 @@ export interface LoadedProjectConfig {
   files: { json?: string; code?: string };
   /** コードの設定から来た最上位のキー。設定画面では読み取り専用にする。 */
   fromCode: string[];
+  /** プロジェクトのローカル設定（loc-studio.local.json）の project の欄が決めた最上位のキー。設定画面では読み取り専用にする。 */
+  fromLocal: string[];
+  /** 読み込んだプロジェクトのローカル設定（ファイルがなければ、どの欄も空）。 */
+  local: ProjectLocal;
   /** 信頼されていないため読み込まなかったコードの設定（trustConfig を渡したときだけ）。 */
   untrustedCode?: PluginCandidate;
   /** コードの設定を読み込まなかった理由（信頼の確認の条件を満たさないなど）。 */
@@ -32,6 +38,12 @@ export interface LoadProjectConfigOptions extends LoaderOptions {
    * 省略時は確かめずに読み込む（コマンドライン）。
    */
   trustConfig?: (candidate: PluginCandidate) => boolean;
+  /**
+   * プロジェクトのローカル設定（loc-studio.local.json）を読むか。省略時は読む。
+   * false なら読まず、ファイルがあれば、使わないことを警告にする（Web モード。プロジェクトのフォルダに書ける人が、
+   * サーバーの管理者だけが決める項目や秘密情報を決められないようにするため）。
+   */
+  projectLocal?: boolean;
 }
 
 /**
@@ -69,6 +81,7 @@ const isPlainObject = (v: unknown): v is Record<string, unknown> =>
 
 /**
  * プロジェクトの設定を読む。JSON とコードの両方があれば、コードにある最上位のキーが JSON の同じキーを置き換える。
+ * プロジェクトのローカル設定（loc-studio.local.json）の project の欄は、そのどちらの同じキーも置き換える。
  */
 export async function loadProjectConfig(projectRoot: string, opts?: LoadProjectConfigOptions): Promise<LoadedProjectConfig> {
   const root = path.resolve(projectRoot);
@@ -98,6 +111,24 @@ export async function loadProjectConfig(projectRoot: string, opts?: LoadProjectC
     }
   }
 
+  // プロジェクトのローカル設定（この PC だけの上書き）。読めない中身は、黙って捨てずに例外にする。
+  let local: ProjectLocal;
+  if (opts?.projectLocal === false) {
+    local = emptyProjectLocal(root);
+    if (existsSync(local.file)) {
+      local.warnings.push(`プロジェクトのローカル設定 ${local.file} は、Web モードでは使いません。サーバーでは、設定は ${PROJECT_CONFIG_JSON}、秘密情報は環境変数に書いてください。`);
+    }
+  } else {
+    local = await readProjectLocal(root);
+    checkReservedEnv(local.text, local.file);
+  }
+  let untrustedLocal: PluginCandidate | undefined;
+  if (opts?.trustConfig) {
+    // 基盤の項目、${env:} の参照、プラグインの設定の値、秘密情報は、確認するまで使わない。
+    const lc = projectLocalCandidate(local);
+    if (lc && !opts.trustConfig(lc)) untrustedLocal = lc;
+  }
+
   const codePath = PROJECT_CONFIG_CODE.map((name) => path.join(root, name)).find((p) => existsSync(p));
   let untrustedCode: PluginCandidate | undefined;
   let codeError: string | undefined;
@@ -123,7 +154,7 @@ export async function loadProjectConfig(projectRoot: string, opts?: LoadProjectC
     }
   }
   // 設定ファイルを確認していなければ、信頼したコードの設定も読み込まない（何も動かさない）。
-  if (untrustedSettings) loadCode = false;
+  if (untrustedSettings || untrustedLocal) loadCode = false;
   if (codePath && loadCode) {
     files.code = codePath;
     let value: unknown;
@@ -151,10 +182,17 @@ export async function loadProjectConfig(projectRoot: string, opts?: LoadProjectC
   }
 
   if (untrustedSettings) {
-    const candidates = [untrustedSettings, ...(untrustedCode ? [untrustedCode] : [])];
+    const candidates = [untrustedSettings, ...(untrustedLocal ? [untrustedLocal] : []), ...(untrustedCode ? [untrustedCode] : [])];
     throw new UntrustedConfigError(
-      `プロジェクトの設定ファイル ${jsonPath} の基盤の項目（共有 DB、ツリー、生成器など）を確認するまで、プロジェクトを開けません。${codeError ? ` ${codeError}` : ""}`,
+      `プロジェクトの設定ファイル ${jsonPath} の基盤の項目（共有 DB、ツリー、生成器など）を確認するまで、プロジェクトを開けません。${untrustedLocal ? ` プロジェクトのローカル設定 ${local.file} も確認が要ります。` : ""}${codeError ? ` ${codeError}` : ""}`,
       candidates,
+      [],
+    );
+  }
+  if (untrustedLocal) {
+    throw new UntrustedConfigError(
+      `プロジェクトのローカル設定 ${local.file}（この PC だけの上書き。保存先や接続先、プラグインの設定の値、秘密情報）を確認するまで、プロジェクトを開けません。${codeError ? ` ${codeError}` : ""}`,
+      [untrustedLocal, ...(untrustedCode ? [untrustedCode] : [])],
       [],
     );
   }
@@ -163,7 +201,7 @@ export async function loadProjectConfig(projectRoot: string, opts?: LoadProjectC
   const pending = codePath !== undefined && files.code === undefined;
   if (pending) {
     // コードの設定を使わないときは JSON だけで開けるか確かめ、開けなければ（信頼を待つ状態として）例外にする。
-    const problems = files.json ? validateProjectConfig(json) : [`${PROJECT_CONFIG_JSON} がありません。`];
+    const problems = files.json ? validateProjectConfig(applyProjectLocal(json, local).config) : [`${PROJECT_CONFIG_JSON} がありません。`];
     if (problems.length > 0) {
       throw new UntrustedConfigError(
         `コードの設定 ${codePath} を${untrustedCode ? "信頼するまで" : ""}読み込まないため、プロジェクトを開けません（JSON の設定だけでは足りません: ${problems.join(" / ")}）。${codeError ? ` ${codeError}` : ""}`,
@@ -180,15 +218,17 @@ export async function loadProjectConfig(projectRoot: string, opts?: LoadProjectC
   }
 
   const fromCode = Object.keys(code).filter((k) => code[k] !== undefined);
-  const merged: Record<string, unknown> = { ...json };
-  for (const key of fromCode) merged[key] = code[key];
+  const withCode: Record<string, unknown> = { ...json };
+  for (const key of fromCode) withCode[key] = code[key];
+  // プロジェクトのローカル設定は、JSON とコードの設定のどちらよりも優先する。
+  const { config: merged, keys: fromLocal } = applyProjectLocal(withCode, local);
 
   const problems = validateProjectConfig(merged);
   if (problems.length > 0) {
-    const where = [files.json, files.code].filter(Boolean).join("、");
+    const where = [files.json, files.code, fromLocal.length > 0 ? local.file : undefined].filter(Boolean).join("、");
     throw new Error(`プロジェクトの設定（${where}）に問題があります:\n- ${problems.join("\n- ")}`);
   }
-  const result: LoadedProjectConfig = { config: merged as unknown as ProjectConfig, files, fromCode };
+  const result: LoadedProjectConfig = { config: merged as unknown as ProjectConfig, files, fromCode, fromLocal, local };
   if (untrustedCode) result.untrustedCode = untrustedCode;
   if (codeError) result.codeError = codeError;
   return result;

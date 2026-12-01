@@ -36,7 +36,9 @@ function PluginForm({ plugin, locked, lockedReason, onSaved }: { plugin: PluginS
   const { api } = useStudio();
   const { push, reportError } = useToasts();
   // いま保存されている値（設定ファイルにあるものだけ。既定の値で動いている項目は、空の欄にして既定の値を添える）。
-  const savedDraft = (item: Item) => toDraft(item, item.stored ? item.value : item.type === "boolean" ? item.value : undefined);
+  // 上書きされている項目（overridden）の value は loc-studio.local.json の値なので、入力欄には設定ファイルの値を出す。
+  const savedDraft = (item: Item) =>
+    toDraft(item, item.stored ? (item.overridden ? item.storedValue : item.value) : item.type === "boolean" ? (item.overridden ? item.default : item.value) : undefined);
   const [drafts, setDrafts] = useState<Record<string, string | boolean>>(() => Object.fromEntries(plugin.items.map((i) => [i.key, savedDraft(i)])));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -147,9 +149,15 @@ function PluginForm({ plugin, locked, lockedReason, onSaved }: { plugin: PluginS
               {/* 複数行の項目は、既定の値が長いので、たたんで出す。 */}
               <span>
                 {item.multiline && item.default !== undefined ? "既定の値は、下で見られます" : defaultNote}
-                {item.type !== "boolean" && !item.stored && "（いまは既定の値で動いています）"}
+                {item.type !== "boolean" && !item.stored && !item.overridden && "（いまは既定の値で動いています）"}
               </span>
             </p>
+            {item.overridden && (
+              <p className="small" role="note">
+                <span className="badge warn">この PC だけの上書き</span> いまは、この PC の <span className="mono">loc-studio.local.json</span> の値（
+                <span className="mono">{String(item.value)}</span>）で動いています。ここで保存した値は、チームには共有されますが、この PC では上書きをやめるまで使われません。
+              </p>
+            )}
             {item.multiline && item.default !== undefined && (
               <details className="muted small">
                 <summary>既定の値を見る</summary>
@@ -208,7 +216,7 @@ export function PluginSettingsPanel() {
       </p>
       {plugins.map((p) => (
         // 保存のあとは、保存された値から入力欄を作り直す。
-        <PluginForm key={`${p.plugin}:${JSON.stringify(p.items.map((i) => [i.key, i.stored, i.value]))}`} plugin={p} locked={!manage.ok} lockedReason={manage.reason} onSaved={setPlugins} />
+        <PluginForm key={`${p.plugin}:${JSON.stringify(p.items.map((i) => [i.key, i.stored, i.value, i.storedValue]))}`} plugin={p} locked={!manage.ok} lockedReason={manage.reason} onSaved={setPlugins} />
       ))}
     </div>
   );

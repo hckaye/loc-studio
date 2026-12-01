@@ -24,9 +24,14 @@ export const APP_SETTING_DEFAULTS: Record<string, unknown> = {
 /** 一覧に出す秘密情報の値の代わり。 */
 const SECRET_MASK = "********";
 
-/** プロジェクト設定から、ローカル設定の層（enforce / defaults）を作り直す。 */
-export function layersFromConfig(config: ProjectConfig, base: SettingsLayers): SettingsLayers {
+/**
+ * プロジェクト設定から、ローカル設定の層（enforce / defaults）を作り直す。
+ * @param projectLocal プロジェクトのローカル設定（loc-studio.local.json）の settings の欄。個人の設定フォルダの値（local）の次に見る。
+ */
+export function layersFromConfig(config: ProjectConfig, base: SettingsLayers, projectLocal: Record<string, unknown> | undefined): SettingsLayers {
   const layers: SettingsLayers = { ...base, app: APP_SETTING_DEFAULTS };
+  if (projectLocal && Object.keys(projectLocal).length > 0) layers.projectLocal = projectLocal;
+  else delete layers.projectLocal;
   const enforce = config.localSettings?.enforce;
   const defaults = config.localSettings?.defaults;
   if (enforce) layers.enforce = enforce;
@@ -39,7 +44,7 @@ export function layersFromConfig(config: ProjectConfig, base: SettingsLayers): S
 export function listSettings(ctx: WsContext): SettingInfo[] {
   const keys = new Set<string>(["user.name"]);
   const layers = ctx.currentLayers();
-  for (const layer of [layers.enforce, layers.cli, layers.local, layers.defaults, layers.app]) {
+  for (const layer of [layers.enforce, layers.cli, layers.local, layers.projectLocal, layers.defaults, layers.app]) {
     for (const k of Object.keys(layer ?? {})) keys.add(k);
   }
   const out: SettingInfo[] = [];
@@ -64,7 +69,10 @@ export function settings(ctx: WsContext) {
     localFile: currentCallState() ? "" : ctx.localFile,
     project: ctx.project.config,
     projectFromCode: [...ctx.project.configFromCode],
+    projectFromLocal: [...ctx.project.configFromLocal],
     projectFile: path.join(ctx.project.root, PROJECT_CONFIG_JSON),
+    // Web モードでは、プロジェクトのローカル設定を読まない。
+    projectLocalFile: currentCallState() ? "" : ctx.project.projectLocal.file,
     available: {
       columns: ctx.project.registry.list("column").map(({ value: c }) => ({ id: c.id, ...(c.label !== undefined ? { label: c.label } : {}), kind: c.kind, scope: c.scope })),
       validators: ctx.project.registry.list("validator").map(({ value: v }) => ({ id: v.id, label: v.label })),
@@ -143,7 +151,7 @@ async function setUserSetting(ctx: WsContext, state: CallState, key: string, val
 /** 設定とプラグインを読み直す。失敗したらいまの状態のまま例外にする。 */
 export async function reloadProject(ctx: WsContext): Promise<void> {
   await ctx.project.reload();
-  ctx.setLayers(layersFromConfig(ctx.project.config, ctx.layers));
+  ctx.setLayers(layersFromConfig(ctx.project.config, ctx.layers, ctx.project.projectLocal.settings));
   await ctx.afterReload();
   ctx.bump();
 }
@@ -199,6 +207,16 @@ export async function updateProjectSettings(
   const locked = Object.keys(patch).filter((k) => fromCode.has(k));
   if (locked.length > 0) {
     throw new ApiError("locked", `次の項目はコードの設定（loc-studio.config.ts など）にあるため、ここでは変更できません: ${locked.join(", ")}`, { keys: locked });
+  }
+  // プロジェクトのローカル設定が上書きしている項目は、設定ファイルに書いても、この PC では使われない。黙って書かずに断る。
+  const fromLocal = new Set(ctx.project.configFromLocal);
+  const overridden = Object.keys(patch).filter((k) => fromLocal.has(k));
+  if (overridden.length > 0) {
+    throw new ApiError(
+      "locked",
+      `次の項目は、この PC のプロジェクトのローカル設定（${ctx.project.projectLocal.file} の project）が上書きしているため、ここでは変更できません: ${overridden.join(", ")}。そのファイルを直すか、上書きをやめるならその項目を消してください。`,
+      { keys: overridden },
+    );
   }
   await ctx.locks.run("\u0000project-settings", async () => {
     const file = path.join(ctx.project.root, PROJECT_CONFIG_JSON);

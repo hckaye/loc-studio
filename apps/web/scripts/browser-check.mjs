@@ -953,6 +953,48 @@ try {
     check(true, "保存すると、プラグインは次から新しい値で動く（アクションの結果が変わる）");
   }
 
+  console.log("== プロジェクトのローカル設定（loc-studio.local.json） ==");
+  {
+    // その PC だけの上書き。名前（project）と、レビューの転載（settings）を上書きする（どちらも、確認の要らない項目）。
+    const localFile = path.join(project, "loc-studio.local.json");
+    const teamName = readConfig().name;
+    writeFileSync(localFile, JSON.stringify({ settings: { "review.forwardOnPost": "never" }, project: { name: "手元だけの名前" } }, null, 2));
+    const reloaded = await rpc("reloadPlugins", {});
+    check(reloaded?.name === "手元だけの名前" && reloaded?.restricted !== true, "ローカル設定で上書きした名前で、プロジェクトが開く（確認は出ない）", { name: reloaded?.name, restricted: reloaded?.restricted });
+
+    const settings = `__t.dialog(/^設定$/)`;
+    await click(`__t.button(/^設定$/)`, "設定");
+    await until(`!!${settings}?.querySelector("#ps-name")`, "設定の画面のプロジェクト設定");
+    const nameField = await evaluate(`(() => {
+      const el = ${settings}.querySelector("#ps-name");
+      const mark = el.closest(".setting-row")?.querySelector(".badge.warn");
+      return { value: el.value, disabled: el.disabled, mark: mark?.textContent.trim() ?? null, title: mark?.getAttribute("title") ?? null };
+    })()`);
+    check(
+      nameField.value === "手元だけの名前" && nameField.disabled === true && nameField.mark === "この PC だけの上書き" && (nameField.title ?? "").includes("loc-studio.local.json"),
+      "上書きされたプロジェクト名は、読み取り専用で、「この PC だけの上書き」の印が付く",
+      nameField,
+    );
+    await click(`__t.all('[role="tab"]', ${settings}).find((t) => t.textContent.trim() === "ローカル設定")`, "「ローカル設定」のタブ");
+    await until(`!!${settings}?.querySelector("#ls-forward")`, "ローカル設定の欄");
+    const forward = await evaluate(`(() => {
+      const el = ${settings}.querySelector("#ls-forward");
+      return { value: el.value, disabled: el.disabled, source: el.closest(".setting-row")?.querySelector(".muted.small")?.textContent.trim() ?? null, text: ${settings}.textContent };
+    })()`);
+    check(
+      forward.value === "never" && forward.disabled === false && forward.source === "このプロジェクトだけの設定（loc-studio.local.json）" && forward.text.includes(localFile),
+      "ローカル設定のタブに、ローカル設定から来た値と出どころ、ファイルの場所が出る",
+      { value: forward.value, disabled: forward.disabled, source: forward.source },
+    );
+    await click(`__t.all("button", ${settings}).find((b) => __t.name(b) === "閉じる")`, "設定を閉じる");
+    await until(`document.querySelectorAll('[role="dialog"]').length === 0`, "設定が閉じる");
+    check(readConfig().name === teamName, "チームの設定ファイルの名前は、変わっていない", readConfig().name);
+    // あとの確認に影響しないよう、上書きをやめる。
+    rmSync(localFile);
+    const restored = await rpc("reloadPlugins", {});
+    check(restored?.name === teamName, "ローカル設定を消して読み直すと、チームの設定の名前に戻る", restored?.name);
+  }
+
   const errors = await evaluate(`__t.toasts().filter((t) => /できませんでした|失敗/.test(t))`);
   check(errors.length === 0, "操作の途中で、失敗の通知は出ていない", errors);
 

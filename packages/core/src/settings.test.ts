@@ -16,11 +16,12 @@ import {
   type SettingsLayers,
 } from "./settings.js";
 
-const ORDER: SettingSource[] = ["enforce", "cli", "local", "defaults", "app"];
+// 優先順位は、ここに書き下す（個人の設定フォルダの local が、プロジェクトのフォルダの loc-studio.local.json の projectLocal より先）。
+const ORDER: SettingSource[] = ["enforce", "cli", "local", "projectLocal", "defaults", "app"];
 
 describe("resolveSetting の優先順位", () => {
   it("全ての層の組み合わせで、最も強い層が勝つ", () => {
-    for (let mask = 1; mask < 32; mask++) {
+    for (let mask = 1; mask < 64; mask++) {
       const layers: SettingsLayers = {};
       ORDER.forEach((s, i) => {
         if (mask & (1 << i)) layers[s] = { "a.b": s };

@@ -149,13 +149,19 @@ async function openFull(opts: WorkspaceOptions): Promise<Workspace> {
   // 信頼の判定は、その時点のローカル設定を読む（trustPlugins のあとの読み直しで反映される）。
   const trust = (opts.pluginTrust ?? "prompt") === "always" ? undefined : trustChecker(root, () => (ctx ? ctx.layers.local : local));
   // コードの設定も、信頼するまで import しない（JSON だけで開けなければ UntrustedConfigError）。
-  const loaded = await loadProjectConfig(root, { ...(loaderOpts ?? {}), ...(trust ? { trustConfig: trust } : {}) });
+  // Web モードでは、プロジェクトのローカル設定（loc-studio.local.json）を読まない。
+  const projectLocal = opts.webMode ? { projectLocal: false } : {};
+  const loaded = await loadProjectConfig(root, { ...(loaderOpts ?? {}), ...(trust ? { trustConfig: trust } : {}), ...projectLocal });
   // 環境変数は、設定ファイルを確認したあとで初めて写す（確認前は読まない）。
   const projectEnv = projectEnvOf(opts, env);
-  const layers = layersFromConfig(loaded.config, {
-    cli: { ...cliSettingsFromEnv(env), ...(opts.cliSettings ?? {}) },
-    local,
-  });
+  const layers = layersFromConfig(
+    loaded.config,
+    {
+      cli: { ...cliSettingsFromEnv(env), ...(opts.cliSettings ?? {}) },
+      local,
+    },
+    loaded.local.settings,
+  );
 
   const storage = loaded.config.storage;
   const postgres = storage?.driver === "postgres";
@@ -214,6 +220,7 @@ async function openFull(opts: WorkspaceOptions): Promise<Workspace> {
     const project: Project = await openProject(root, {
       ...(trust ? { trust } : {}),
       ...(opts.webMode ? { pluginDirRoots: opts.webMode.pluginDirRoots } : {}),
+      ...projectLocal,
       builtins: [builtinPlugin, llmPlugin, ...(opts.extraBuiltins ?? [])],
       ...(opts.appDir !== undefined ? { appDir: opts.appDir } : {}),
       // Web モードでは個人の設定フォルダのプラグインを読まない。
@@ -229,7 +236,7 @@ async function openFull(opts: WorkspaceOptions): Promise<Workspace> {
       env: projectEnv,
       secretEnv: env,
       promptTrust: trust !== undefined,
-      layers: layersFromConfig(project.config, layers),
+      layers: layersFromConfig(project.config, layers, project.projectLocal.settings),
       localFile,
       userDataDir,
       storagePath,

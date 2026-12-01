@@ -4,7 +4,17 @@
  * （確認したときと、実行されうるコードのハッシュが同じもの）だけを読み込む。
  * 信頼はローカル設定 "plugins.trust" に { [プロジェクトのルート]: { [パス]: ハッシュ } } で残す。
  */
-import { inspectConfigCode, inspectPluginCode, readLocalSettings, readPluginSettingsTexts, settingsCandidate, writeLocalSettings } from "@loc-studio/core";
+import {
+  inspectConfigCode,
+  inspectPluginCode,
+  PROJECT_LOCAL_JSON,
+  projectLocalCandidate,
+  readLocalSettings,
+  readPluginSettingsTexts,
+  readProjectLocal,
+  settingsCandidate,
+  writeLocalSettings,
+} from "@loc-studio/core";
 import { readFile } from "node:fs/promises";
 import type { PluginCandidate } from "@loc-studio/core";
 import { stat } from "node:fs/promises";
@@ -57,8 +67,18 @@ async function currentHash(root: string, c: PluginCandidate): Promise<string> {
   return r.hash;
 }
 
-/** 設定ファイルのいまの信頼の対象（基盤の項目も ${env:} もなければ undefined）。 */
+/**
+ * 設定ファイルのいまの信頼の対象（基盤の項目も ${env:} もなければ undefined）。
+ * file がプロジェクトのローカル設定（loc-studio.local.json）なら、その確認の対象（projectLocalCandidate）。
+ */
 export async function currentSettingsCandidate(file: string): Promise<PluginCandidate | undefined> {
+  if (path.basename(file) === PROJECT_LOCAL_JSON) {
+    try {
+      return projectLocalCandidate(await readProjectLocal(path.dirname(file)));
+    } catch (err) {
+      throw new ApiError("failed", errorText(err));
+    }
+  }
   let text: string;
   let json: unknown;
   try {

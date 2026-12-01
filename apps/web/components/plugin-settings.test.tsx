@@ -193,3 +193,49 @@ describe("プラグインの設定", () => {
     await waitFor(() => expect(api.setPluginSettings).toHaveBeenCalledWith({ plugin: "tracker", values: { project: "LOC" } }));
   });
 });
+
+describe("loc-studio.local.json による上書き", () => {
+  // 設定ファイルは maxLength = 9。この PC の loc-studio.local.json が、maxLength を 4、重さを error、空の本文を飛ばさない、に上書きしている。
+  const OVERRIDDEN: PluginSettingsInfo = {
+    ...WIDTH,
+    items: [
+      { ...WIDTH.items[0]!, value: 4, stored: true, storedValue: 9, overridden: true },
+      { ...WIDTH.items[1]!, value: "error", stored: false, overridden: true },
+      { ...WIDTH.items[2]!, value: false, stored: false, overridden: true },
+      { ...WIDTH.items[3]! },
+    ],
+  };
+
+  it("上書きされている項目は、動いている値を知らせる。入力欄には、上書きの値でなく、設定ファイルの値を出す", async () => {
+    await open([OVERRIDDEN]);
+    const form = within(await screen.findByRole("region", { name: "プラグイン mystudio-width の設定" }));
+    expect((form.getByLabelText("文字数の上限") as HTMLInputElement).value).toBe("9");
+    expect((form.getByLabelText("重さ") as HTMLSelectElement).value).toBe("");
+    // 設定ファイルに値のない真偽の項目は、既定の値（true）を出す。
+    expect((form.getByLabelText("空の本文を飛ばす") as HTMLInputElement).checked).toBe(true);
+    const notes = form.getAllByRole("note").map((n) => n.textContent);
+    expect(notes).toEqual([
+      "この PC だけの上書き いまは、この PC の loc-studio.local.json の値（4）で動いています。ここで保存した値は、チームには共有されますが、この PC では上書きをやめるまで使われません。",
+      "この PC だけの上書き いまは、この PC の loc-studio.local.json の値（error）で動いています。ここで保存した値は、チームには共有されますが、この PC では上書きをやめるまで使われません。",
+      "この PC だけの上書き いまは、この PC の loc-studio.local.json の値（false）で動いています。ここで保存した値は、チームには共有されますが、この PC では上書きをやめるまで使われません。",
+    ]);
+    // 上書きされた項目には、「いまは既定の値で動いています」とは出さない（出るのは、上書きも保存もしていない「メモ」だけ）。
+    expect(form.getAllByText(/いまは既定の値で動いています/).map((n) => n.textContent)).toEqual(["既定の値なし（いまは既定の値で動いています）"]);
+    expect((form.getByRole("button", { name: "設定を保存" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("ほかの項目を変えて保存しても、上書きの値を設定ファイルに送らない", async () => {
+    const { api } = await open([OVERRIDDEN]);
+    const form = within(await screen.findByRole("region", { name: "プラグイン mystudio-width の設定" }));
+    fireEvent.change(form.getByLabelText("メモ"), { target: { value: "LQA 用" } });
+    fireEvent.click(form.getByRole("button", { name: "設定を保存" }));
+    await waitFor(() => expect(api.setPluginSettings).toHaveBeenCalledWith({ plugin: "mystudio-width", values: { note: "LQA 用" } }));
+  });
+
+  it("上書きのない項目には、印を出さない", async () => {
+    await open([WIDTH]);
+    const form = within(await screen.findByRole("region", { name: "プラグイン mystudio-width の設定" }));
+    expect(form.queryAllByRole("note")).toEqual([]);
+    expect(form.queryByText("この PC だけの上書き")).toBeNull();
+  });
+});

@@ -376,10 +376,20 @@ export interface PluginSettingsInfo {
     /** type: "string" の値を、複数行の入力欄で編集する。 */
     multiline?: boolean;
     default?: string | number | boolean;
-    /** プラグインが受け取る値（設定ファイルの値。なければ default。どちらもなければ、この項目がない）。 */
+    /**
+     * プラグインが受け取る値（プロジェクトのローカル設定の上書き、なければ設定ファイルの値、なければ default。
+     * どれもなければ、この項目がない）。
+     */
     value?: string | number | boolean;
-    /** 設定ファイルに値があるか（false なら、default で動いている）。 */
+    /** 設定ファイルに値があるか（false なら、設定ファイルには値がない）。 */
     stored: boolean;
+    /** 設定ファイルの値（stored が true のとき）。上書きされているときは、value と違うことがある。 */
+    storedValue?: string | number | boolean;
+    /**
+     * プロジェクトのローカル設定（loc-studio.local.json の pluginSettings）が、この項目を上書きしている。
+     * value はその値で、設定ファイルに保存した値は、上書きをやめるまで使われない。
+     */
+    overridden?: true;
   }[];
   /** 使わなかった値（種類が合わない）と、設定ファイルを読めなかった理由。 */
   problems: string[];
@@ -591,7 +601,14 @@ export interface WorkspaceApi {
     localFile: string;
     project: ProjectConfig;
     projectFromCode: string[];
+    /**
+     * プロジェクトのローカル設定（loc-studio.local.json の project）が上書きしている、設定の最上位のキー。
+     * project の値はその上書きを重ねたもので、updateProjectSettings で変えようとすると locked。
+     */
+    projectFromLocal: string[];
     projectFile: string;
+    /** プロジェクトのローカル設定のファイルの場所（まだなくてもよい）。Web モードでは読まないので、空。 */
+    projectLocalFile: string;
     /** 設定の columns / validators に名前（use）で書ける、登録済みの列と検証（設定の画面の選択肢）。 */
     available: AvailableExtensions;
   }>;

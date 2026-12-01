@@ -59,7 +59,7 @@ API キーは、設定ファイルには書きません。秘密情報 `llm.apiK
 
 | 使い方 | 渡し方 |
 | --- | --- |
-| 画面のローカルモード、コマンドライン | ローカル設定（`settings.json`）の `"secrets.llm.apiKey": "sk-..."`、または環境変数 `LOC_STUDIO_SECRET_LLM_APIKEY` |
+| 画面のローカルモード、コマンドライン | ローカル設定（`settings.json`）の `"secrets.llm.apiKey": "sk-..."`、プロジェクトのフォルダの `loc-studio.local.json` の `settings` の同じキー（そのプロジェクトだけで使うキー）、または環境変数 `LOC_STUDIO_SECRET_LLM_APIKEY` |
 | Web モード | サーバーの環境変数 `LOC_STUDIO_SECRET_LLM_APIKEY` |
 
 秘密情報がないときは、`Authorization` ヘッダーを付けずに送ります。

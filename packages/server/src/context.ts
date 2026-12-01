@@ -135,9 +135,12 @@ export class WsContext {
     const layers = (): SettingsLayers => this.layers;
     this.secrets = {
       get(name) {
-        // ローカル設定の "secrets.<名前>" を先に見て、なければ環境変数。
+        // 個人の設定フォルダのローカル設定の "secrets.<名前>" を先に見て、なければプロジェクトのローカル設定
+        // （loc-studio.local.json の settings）、それもなければ環境変数。
         const local = layers().local?.[`secrets.${name}`];
         if (typeof local === "string" && local !== "") return local;
+        const projectLocal = layers().projectLocal?.[`secrets.${name}`];
+        if (typeof projectLocal === "string" && projectLocal !== "") return projectLocal;
         const fromEnv = (init.secretEnv ?? init.env)[secretEnvName(name)];
         return fromEnv !== undefined && fromEnv !== "" ? fromEnv : undefined;
       },

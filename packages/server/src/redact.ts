@@ -79,9 +79,10 @@ export function redactResult(method: string, result: unknown, r: RedactionPaths)
     v = (v as { file?: string }[]).map((p) => ({ ...p, file: "" }));
   }
   if (method === "settings" && v && typeof v === "object") {
-    const s = v as { localFile?: string; projectFile?: string; project?: Record<string, unknown> };
+    const s = v as { localFile?: string; projectFile?: string; projectLocalFile?: string; project?: Record<string, unknown> };
     s.localFile = "";
     s.projectFile = "";
+    s.projectLocalFile = "";
     // 基盤の項目（接続先、生成器の endpoint など）は管理者だけが見る。画面は info().actions / reviewTargets の id と表示名を使う。
     if (s.project && typeof s.project === "object") {
       const project = { ...s.project };

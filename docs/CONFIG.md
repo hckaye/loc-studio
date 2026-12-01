@@ -1,6 +1,6 @@
 # 設定リファレンス
 
-設定は 2 種類あります。プロジェクト設定はチームで共有する設定で、プロジェクトのフォルダの `loc-studio.project.json`（と、コードで書く `loc-studio.config.ts`）に書きます。ローカル設定はその PC だけの設定で、`settings.json` に書きます（ユーザー名、テーマなど）。Web モードでは、ローカル設定の代わりに利用者ごとの設定をサーバーに置きます（[WEB-MODE.md](WEB-MODE.md)）。Web モードのサーバーの設定ファイル `server.json` も WEB-MODE.md で説明します。
+設定は 2 種類あります。プロジェクト設定はチームで共有する設定で、プロジェクトのフォルダの `loc-studio.project.json`（と、コードで書く `loc-studio.config.ts`）に書きます。ローカル設定はその PC だけの設定で、`settings.json` に書きます（ユーザー名、テーマなど）。プロジェクトのフォルダに `loc-studio.local.json` を置くと、その PC のそのプロジェクトだけ、ローカル設定、プラグインの設定、プロジェクト設定の値を上書きできます（[プロジェクトのローカル設定](#プロジェクトのローカル設定)）。Web モードでは、ローカル設定の代わりに利用者ごとの設定をサーバーに置きます（[WEB-MODE.md](WEB-MODE.md)）。Web モードのサーバーの設定ファイル `server.json` も WEB-MODE.md で説明します。
 
 この文書は、型（`packages/sdk/src/types.ts` の `ProjectConfig`）とコードを読んで書いています。例のうち実行して確かめたものには、そう書いています。
 
@@ -28,6 +28,7 @@
 - [languageSets と grid](#languagesets-と-grid)
 - [localSettings](#localsettings)
 - [ローカル設定](#ローカル設定)
+- [プロジェクトのローカル設定](#プロジェクトのローカル設定)
 - [環境変数](#環境変数)
 
 ## プロジェクト設定のファイル
@@ -36,10 +37,11 @@
 | --- | --- |
 | `loc-studio.project.json` | JSON。画面の設定ダイアログが書き換えるのはこちら（一部のキーだけ） |
 | `loc-studio.config.ts`（なければ `.mts`、`.js`、`.mjs` の順） | コードで書く設定。TypeScript はそのまま読み込まれる |
+| `loc-studio.local.json` | その PC だけの上書き。なくてよい。これだけではプロジェクトにならない（[プロジェクトのローカル設定](#プロジェクトのローカル設定)） |
 
-どちらか一方があれば足ります。どちらもなければプロジェクトを開けず、エラーに探したファイル名が出ます。
+上の 2 つのどちらか一方があれば足ります。どちらもなければプロジェクトを開けず、エラーに探したファイル名が出ます。
 
-両方ある場合は、コードの設定に値がある最上位のキーが、JSON の同じキーを丸ごと置き換えます（キーの中身は混ぜません）。値が `undefined` のキーは無視します。コードの設定から来たキーは、画面の設定ダイアログでは読み取り専用になり、`updateProjectSettings` で変えようとすると `locked` で失敗します。
+両方ある場合は、コードの設定に値がある最上位のキーが、JSON の同じキーを丸ごと置き換えます（キーの中身は混ぜません）。値が `undefined` のキーは無視します。コードの設定から来たキーは、画面の設定ダイアログでは読み取り専用になり、`updateProjectSettings` で変えようとすると `locked` で失敗します。`loc-studio.local.json` の `project` の欄にあるキーは、JSON とコードの設定のどちらの同じキーも置き換えます。
 
 コードの設定は、既定のエクスポートに、設定のオブジェクトか、それを返す関数（`async` でもよい）を書きます。
 
@@ -83,6 +85,7 @@ BOM のあるファイル、コメントのあるファイル、知らないキ�
 - 画面の設定のダイアログから設定ファイルを保存したとき（名前、言語、列、検証、CSV / TSV の列の対応、保存先、プラグインフォルダ）は、保存した内容を自動で信頼します。ただし、保存する前のファイルの内容が信頼済みだったときだけです。アプリの外で基盤の項目が変わっていた場合は、保存はしますが自動では信頼せず、プロジェクトは制限された状態に切り替わります。
 - git の更新やエディタでの編集など、アプリの外で基盤の項目が変わると、次に開くか読み直したときに、もう一度確認します。
 - コマンドラインと Web モードは、確認なしで使います。
+- `loc-studio.local.json` は、このハッシュには入りません。保存先や秘密情報を決めるものは、別に確認します（[プロジェクトのローカル設定の確認](#確認画面のローカルモード)）。
 
 確認のダイアログには、基盤の項目がすべて、options の値まで 1 行ずつ出ます。1 つの項目の options の値が 40 個を超えると、残りは個数だけが出ます（URL、パス、環境変数を含む値は省きません）。500 文字を超える値は、途中で切って残りの文字数を出します。URL として読める値には実際の接続先（ホストとポート）が添えられます。表示の詳しい決まりは [GETTING-STARTED.md の「設定とプラグインの信頼」](GETTING-STARTED.md#設定とプラグインの信頼)にあります。
 
@@ -624,7 +627,7 @@ UI_GOLD,所持金：{gold} G,Gold: {gold} G,持有金：{gold} G,소지금: {gol
 | `to` | `string` | プラグインの設定の値 | `llm.translate` | 訳し先の言語の名前。プラグインの設定より優先する |
 | `source` | `string` | プラグインの設定の値 | `llm.evaluate` | 比べる原文の言語の ID。プラグインの設定より優先する |
 
-API キーは秘密情報 `llm.apiKey` から読みます（ローカル設定の `secrets.llm.apiKey`、または環境変数 `LOC_STUDIO_SECRET_LLM_APIKEY`）。設定ファイルには書かないでください。API キーはキャッシュの鍵に入りません。
+API キーは秘密情報 `llm.apiKey` から読みます（ローカル設定の `secrets.llm.apiKey`、[プロジェクトのローカル設定](#プロジェクトのローカル設定)の `settings` の `secrets.llm.apiKey`、または環境変数 `LOC_STUDIO_SECRET_LLM_APIKEY`）。チームで共有する設定ファイルには書かないでください。API キーはキャッシュの鍵に入りません。
 
 `endpoint` か `model` がないと、生成は「オプション "endpoint" が設定されていません」で失敗し、何を設定に書けばよいかを添えて知らせます。
 
@@ -907,8 +910,9 @@ Web モードでは、このファイルの代わりに、利用者ごとの設�
 1. `enforce`: プロジェクト設定の `localSettings.enforce`（固定）
 2. `cli`: 起動引数と環境変数（`--user`、`LOC_STUDIO_USER`）。Web モードでは使わない
 3. `local`: ローカル設定ファイル（Web モードでは利用者ごとの設定）
-4. `defaults`: プロジェクト設定の `localSettings.defaults`
-5. `app`: アプリの既定値（`review.forwardOnPost` = `"ask"` だけ）
+4. `projectLocal`: プロジェクトのフォルダの `loc-studio.local.json` の `settings` の欄（[プロジェクトのローカル設定](#プロジェクトのローカル設定)）。Web モードでは使わない
+5. `defaults`: プロジェクト設定の `localSettings.defaults`
+6. `app`: アプリの既定値（`review.forwardOnPost` = `"ask"` だけ）
 
 固定された項目は、画面では変更できず、`setLocalSetting` も `locked` で失敗します。
 
@@ -926,7 +930,7 @@ Web モードでは、このファイルの代わりに、利用者ごとの設�
 | `user.name` | 文字列 | 記録（履歴、レビューの投稿、ステータスの更新者）に残す名前。`{hostname}` と `{osUser}` が使える。空白だけの値は無視する。どの層にもなければ PC 名 |
 | `ui.theme` | `"light"` / `"dark"`（`"system"`、`"os"`、`"auto"` は OS の設定に合わせる） | 画面のテーマ。設定ダイアログの選択肢は「ライト」（light）、「ダーク」（dark）、「OS に合わせる」（system）。既定は light |
 | `review.forwardOnPost` | `"always"` / `"ask"` / `"never"` | レビューの投稿をレビュー先へ転載するか。既定 `"ask"` |
-| `secrets.<名前>` | 文字列 | 秘密情報。プラグインは `host.secrets.get("<名前>")` で読む。環境変数より優先。一覧では `********` に伏せる |
+| `secrets.<名前>` | 文字列 | 秘密情報。プラグインは `host.secrets.get("<名前>")` で読む。ローカル設定、プロジェクトのローカル設定、環境変数の順に読む。一覧では `********` に伏せる |
 | `plugins.local` / `plugins.local.<欄>` | `"deny"`（`enforce` に書く） | 個人のプラグインフォルダ（local 層）のプラグインを禁止する |
 
 `plugins.local.<欄>` の欄は、`trees`、`formats`、`syntaxes`、`sources`、`columns`、`generators`、`actions`、`validators`、`hooks`、`renderers` です。`plugins.local` を `"deny"` にすると、すべての種類を禁止します。禁止された実装は登録されず、警告が出ます。`enforce` で制限できるのは個人のフォルダ（local 層）だけです。これとは別に、画面のローカルモードでは、プロジェクトと個人のフォルダのプラグインとコードの設定を、利用者が信頼するまで読み込みません（下の `plugins.trust`）。サンプルプロジェクトは `"plugins.local.formats": "deny"` を設定しています。個人のフォルダにフォーマットを置くと禁止されることを、CLI の `plugins` で確かめました。
@@ -938,6 +942,89 @@ Web モードでは、このファイルの代わりに、利用者ごとの設�
 `plugins.trust` は、画面（サービス層の既定 `pluginTrust: "prompt"`）で信頼したプラグイン、コードの設定、設定ファイルの記録です。`{ [プロジェクトのルート]: { [パス]: 中身のハッシュ } }` の形で、確認のダイアログで信頼したとき、画面の設定のダイアログから設定ファイルを保存したとき、新しいプロジェクトを作ったとき（上の「設定ファイルの確認」）に書かれます。手で書く必要はなく、設定の一覧にも出ません。
 
 プロジェクト設定の値は、ローカル設定にない項目の初期値（`defaults`）と固定（`enforce`）にしかなりません。プラグインがローカル設定を読む API はなく、プラグインが読めるのは `secrets.*` だけです。プラグインが自分で宣言した設定（プロジェクトの `loc-studio-plugin-settings/<プラグインの名前>.json`。チームで共有する値）は、[plugins/settings.md](plugins/settings.md) にあります。
+
+## プロジェクトのローカル設定
+
+プロジェクトのフォルダ（`loc-studio.project.json` と同じ場所）に `loc-studio.local.json` を置くと、その PC のそのプロジェクトだけ、値を上書きできます。チームで共有する `loc-studio.project.json` と `loc-studio-plugin-settings/` は書き換えません。API キーを書くことがあるので、バージョン管理には入れません（git なら `.gitignore` に `loc-studio.local.json` を足します）。
+
+```json
+{
+  "settings": {
+    "user.name": "alice",
+    "ui.theme": "dark",
+    "secrets.llm.apiKey": "sk-..."
+  },
+  "pluginSettings": {
+    "@loc-studio/plugin-llm": { "translateTo": "英語" }
+  },
+  "project": {
+    "name": "SampleGame（手元）",
+    "storage": { "path": ".loc-studio/my.db" },
+    "validators": ["builtin.untranslated"],
+    "hooks": null
+  }
+}
+```
+
+欄は 3 つで、どれも省略できます。
+
+| 欄 | 書くもの | 値の決まり方（上から見て、最初にあったもの） |
+| --- | --- | --- |
+| `settings` | [ローカル設定](#ローカル設定)と同じキー（`user.name`、`ui.theme`、`secrets.<名前>` など） | 個人の設定フォルダの `settings.json`、このファイル、プロジェクト設定の `localSettings.defaults`（[優先順位](#優先順位)） |
+| `pluginSettings` | プラグインの名前ごとの、プラグインの設定の値（`loc-studio-plugin-settings/<名前>.json` と同じキー） | このファイル、`loc-studio-plugin-settings/<名前>.json`、プラグインが宣言した既定の値 |
+| `project` | プロジェクト設定の最上位のキー（[ProjectConfig のキー](#projectconfig-のキー)） | このファイル、コードの設定、`loc-studio.project.json` |
+
+個人の設定フォルダの `settings.json` に書けるのはローカル設定のキーだけです。そのため、プラグインの設定とプロジェクト設定の値は、このファイル、プロジェクトの設定の順に決まります。
+
+### settings の欄
+
+- `settings.json` に値がない項目に使います。画面の設定のダイアログで値を変えると `settings.json` に書かれ、そちらが優先されます。画面は `loc-studio.local.json` を書き換えません。
+- 秘密情報（`secrets.<名前>`）は、`settings.json`、このファイル、環境変数 `LOC_STUDIO_SECRET_<名前>` の順に読みます。空文字は、値がないものとして扱います。
+- プロジェクト設定の `localSettings.enforce` で固定された項目は、ここに書いても変わりません。
+- 信頼の記録（`plugins.trust`）は、ここに書いても使わず、警告にします。プロジェクトのフォルダに置いたファイルが、そのフォルダのコードや設定を信頼済みにできてしまうためです。信頼は、個人の設定フォルダにだけ記録します。
+- 設定のダイアログの「ローカル設定」のタブでは、このファイルから来た値に「このプロジェクトだけの設定（loc-studio.local.json）」と出ます。
+
+### pluginSettings の欄
+
+- キーは、プラグインの `name` です（同梱の LLM のプラグインは `@loc-studio/plugin-llm`）。その下に、プラグインが宣言した設定のキーと値を書きます（[plugins/settings.md](plugins/settings.md)）。
+- 宣言した種類に合わない値は使わず、設定ファイルの値（なければ既定の値）で動かして、警告にします。プラグインが宣言していないキーと、設定を宣言していない（または読み込まれていない）プラグインの名前も、使わずに警告にします。
+- 設定のダイアログの「プラグインの設定」のタブでは、上書きされている項目に「この PC だけの上書き」と、いま動いている値が出ます。入力欄には設定ファイルの値が入ります。そこで保存した値は `loc-studio-plugin-settings/` に書かれてチームに共有されますが、その PC では、上書きをやめるまで使われません。
+
+### project の欄
+
+- 最上位のキーを丸ごと置き換えます（キーの中身は混ぜません）。`generators` の 1 つの接続先だけを変えるときも、`generators` の全体を書きます。
+- 値を `null` にすると、そのキーを省略したときの動きになります（上の例の `"hooks": null` は、手元ではフックを呼びません）。
+- 置き換えたあとの設定は、`loc-studio.project.json` と同じ決まりで形を確かめます。誤りがあれば、プロジェクトを開けません。
+- `${env:NAME}` は、プロジェクト設定と同じく、`storage.path` と `storage.url` で使えます。
+- 上書きしているキーは、設定のダイアログでは読み取り専用になり（「この PC だけの上書き」の印が付きます）、`updateProjectSettings` で変えようとすると `locked` で失敗します。設定ファイルに書いても、その PC では使われないためです。上書きしていないキーは、これまでどおり画面から変えられます。そのとき、上書きの値が `loc-studio.project.json` に書かれることはありません。
+
+### 読めないファイルと、知らない欄
+
+JSON として読めないとき、最上位や欄がオブジェクトでないときは、ファイルの場所を添えたエラーで、プロジェクトを開けません。上書きを黙って捨てると、手元だけのつもりの保存先や接続先が、共有のものに戻ってしまうためです。先頭の BOM は無視します。`settings`、`pluginSettings`、`project` 以外の欄は使わず、警告にします。
+
+### 確認（画面のローカルモード）
+
+`loc-studio.local.json` はプロジェクトのフォルダにあるので、他人が用意したものが紛れ込むことがあります。画面のローカルモードでは、次のどれかがあるとき、設定ファイルとは別に、このファイルの確認を出します。
+
+- `project` の欄の基盤の項目（`storage`、`generators` など。[設定ファイルの確認](#設定ファイルの確認画面のローカルモード)と同じ 10 のキー）
+- ファイルの中の `${env:NAME}` の参照
+- `pluginSettings` の欄の値
+- `settings` の欄の秘密情報（`secrets.<名前>`）
+
+確認のダイアログには、基盤の項目とプラグインの設定の値がそのまま出ます。秘密情報は名前だけが出て、値は出ません。信頼の記録に残るのも、値そのものではなくハッシュです。信頼するまで、プロジェクトは制限された状態で開き、このファイルの値は使いません。確認したあとで上の 4 つのどれかが変わると（秘密情報の値だけが変わったときも）、もう一度確認します。
+
+ユーザー名やテーマ、言語や列の上書きだけのファイルは、確認なしで使います。コマンドラインは、確認なしで読みます。
+
+### Web モードとコマンドライン
+
+- Web モードでは、このファイルを読みません。プロジェクトのフォルダに書ける人が、サーバーの管理者だけが決める項目や秘密情報を決められないようにするためです。ファイルがあると、使わないことを警告にします。サーバーでは、設定は `loc-studio.project.json`、秘密情報は環境変数に書きます。
+- コマンドラインは、どのコマンドでも、画面のローカルモードと同じ順で値を決めます。`whoami` は、このファイルの場所と、あるかどうかを表示します（[CLI.md](CLI.md#whoami)）。
+
+### 確かめた範囲
+
+- サンプルプロジェクトのコピーに上の例を置き、CLI で確かめました。`whoami` はユーザー名が `alice`、出所が `projectLocal` になり、個人の設定フォルダの `settings.json` に `user.name` を書くと、そちらの名前（出所 `local`）になりました。`tree` の先頭は `SampleGame（手元）/`、`validate` の指摘は `builtin.untranslated` のものだけになり、`plugins` の警告は出ませんでした。`set` のあと、`.loc-studio/` にできた DB は `my.db` だけでした。
+- 値の優先順位、秘密情報の順、上書きしたキーの `locked`、プラグインの設定の上書き、確認のモードでの確認と信頼、Web モードで読まないことは、サービス層のテストで確かめています（`packages/server/src/project-local.test.ts`）。CLI は `apps/cli/src/project-local.test.ts`、読み込みと形の確認は `packages/core/src/project-local.test.ts` です。
+- 設定のダイアログの表示は、本番ビルドのサーバーに本物のブラウザでつないで確かめました（`npm run check:browser`）。確かめたのは、上書きしたプロジェクト名が読み取り専用になり「この PC だけの上書き」の印が付くこと、「ローカル設定」のタブに値の出どころとファイルの場所が出ること、ファイルを消して読み直すと元の名前に戻ることです。「プラグインの設定」のタブの上書きの表示と、このファイルの確認のダイアログは、コンポーネントのテストとサービス層のテストで確かめただけで、ブラウザでは操作していません。
 
 ## 環境変数
 
@@ -958,7 +1045,7 @@ Web モードでは、このファイルの代わりに、利用者ごとの設�
 | `LOC_STUDIO_PLUGIN_DIRS` | コア（画面、CLI 共通） | プラグインを探す追加のフォルダ。OS のパス区切り（Windows は `;`、それ以外は `:`）で複数指定。アプリ層として扱う |
 | `LOC_STUDIO_SETTINGS` | コア（`localSettingsPath`） | ローカル設定ファイルのパス。個人の設定フォルダを指定した場合は使わない |
 | `LOC_STUDIO_USER` | コア（cli 層） | ユーザー名（`user.name`）。CLI の `--user` が優先。Web モードでは使わない |
-| `LOC_STUDIO_SECRET_<名前>` | コア（秘密情報） | 秘密情報。名前は大文字にし、英数字以外を `_` に置き換える（`llm.apiKey` は `LOC_STUDIO_SECRET_LLM_APIKEY`）。ローカル設定の `secrets.<名前>` が優先 |
+| `LOC_STUDIO_SECRET_<名前>` | コア（秘密情報） | 秘密情報。名前は大文字にし、英数字以外を `_` に置き換える（`llm.apiKey` は `LOC_STUDIO_SECRET_LLM_APIKEY`）。ローカル設定と、プロジェクトのローカル設定の `secrets.<名前>` が優先 |
 | `LOC_STUDIO_SDK_PATH` | CLI | プラグインが import する `@loc-studio/sdk` の入口を指定する（テストなどで使う） |
 | `LOC_STUDIO_DEBUG` | CLI | 設定するとエラー時にスタックトレースも出す |
 | `LOC_STUDIO_DESKTOP` | 画面 | `1` でデスクトップの殻から起動されたことを示す。デスクトップ版が設定するもので、利用者は設定しない |
@@ -967,4 +1054,4 @@ Web モードでは、このファイルの代わりに、利用者ごとの設�
 
 このほかに、画面の起動に `PORT`（既定 3000）、ローカル設定の場所の決定に `APPDATA`（Windows）と `XDG_CONFIG_HOME`（Linux）、ユーザー名の既定の決定に PC 名（`os.hostname()`、取れなければ `COMPUTERNAME` / `HOSTNAME`）と OS のユーザー名（取れなければ `USER` / `USERNAME`）を使います。デスクトップ版は内部で `ELECTRON_RUN_AS_NODE` を使います。
 
-プラグインには、プロセスの環境変数が `host.env` として渡されます（例: `examples/remote-project` は API の場所を `EXAMPLE_API_URL` で受け取ります）。Web モードでは、`host.env` とプロジェクト設定の `${env:NAME}` に使える名前は、サーバーの設定の `projects[].env` に並べたものだけです（[WEB-MODE.md](WEB-MODE.md#3-サーバーの設定ファイル)）。秘密情報 `LOC_STUDIO_SECRET_<名前>` はこの制限を受けませんが、読めるのは `host.secrets.get` からだけです。`host.env` には、`LOC_STUDIO_SECRET_` で始まる名前と、`LOC_STUDIO_LOCAL_TOKEN`、`LOC_STUDIO_INTERNAL_SECRET`、`LOC_STUDIO_ADMIN_USER`、`LOC_STUDIO_ADMIN_PASSWORD` は、ローカルモードでも Web モードでも入りません。CLI の `plugins` / `tree` / `validate` / `whoami` だけは例外で、サービス層を通さないため、`host.env` にプロセスの環境変数がそのまま入り、`host.secrets.get` は環境変数だけを読みます（[plugins/host.md](plugins/host.md#cli-の-plugins--tree--validate--whoami-での違い)）。
+プラグインには、プロセスの環境変数が `host.env` として渡されます（例: `examples/remote-project` は API の場所を `EXAMPLE_API_URL` で受け取ります）。Web モードでは、`host.env` とプロジェクト設定の `${env:NAME}` に使える名前は、サーバーの設定の `projects[].env` に並べたものだけです（[WEB-MODE.md](WEB-MODE.md#3-サーバーの設定ファイル)）。秘密情報 `LOC_STUDIO_SECRET_<名前>` はこの制限を受けませんが、読めるのは `host.secrets.get` からだけです。`host.env` には、`LOC_STUDIO_SECRET_` で始まる名前と、`LOC_STUDIO_LOCAL_TOKEN`、`LOC_STUDIO_INTERNAL_SECRET`、`LOC_STUDIO_ADMIN_USER`、`LOC_STUDIO_ADMIN_PASSWORD` は、ローカルモードでも Web モードでも入りません。CLI の `plugins` / `tree` / `validate` / `whoami` だけは例外で、サービス層を通さないため、`host.env` にプロセスの環境変数がそのまま入ります（`host.secrets.get` は、ほかのコマンドと同じ順で読みます）（[plugins/host.md](plugins/host.md#cli-の-plugins--tree--validate--whoami-での違い)）。

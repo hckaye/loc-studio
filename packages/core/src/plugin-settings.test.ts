@@ -72,18 +72,44 @@ describe("値の確かめ方", () => {
   it("設定ファイルの値を使い、ない項目は既定の値にする。合わない値は使わず、既定の値に倒して理由を返す", () => {
     expect(resolveSettingValues(DEFS, { max: 3, enabled: true, note: "x", other: 1 })).toEqual({
       stored: { max: 3, enabled: true, note: "x" },
+      local: {},
       // mode は既定の値。宣言にないキー（other）は入らない。
       values: { max: 3, mode: "strict", enabled: true, note: "x" },
       problems: [],
+      localProblems: [],
     });
     expect(resolveSettingValues(DEFS, { max: "多い", mode: "none", enabled: "yes", note: null })).toEqual({
       stored: {},
+      local: {},
       // 既定の値のない項目（enabled、note）は、値なし。
       values: { max: 10, mode: "strict" },
       problems: [
         { key: "max", problem: "数値ではありません。" },
         { key: "mode", problem: "選択肢（strict / loose）にありません。" },
         { key: "enabled", problem: "true か false ではありません。" },
+      ],
+      localProblems: [],
+    });
+  });
+
+  it("ローカル設定の上書きは、設定ファイルの値と既定の値より優先する。合わない上書きは使わず、設定ファイルの値か既定の値に倒す", () => {
+    expect(resolveSettingValues(DEFS, { max: 3, note: "team" }, { max: 7, mode: "loose", enabled: false, other: 1 })).toEqual({
+      // 設定ファイルの値（stored）は、上書きされても変わらない。
+      stored: { max: 3, note: "team" },
+      local: { max: 7, mode: "loose", enabled: false },
+      values: { max: 7, mode: "loose", enabled: false, note: "team" },
+      problems: [],
+      localProblems: [],
+    });
+    expect(resolveSettingValues(DEFS, { max: 3 }, { max: "多い", mode: "none", note: null })).toEqual({
+      stored: { max: 3 },
+      local: {},
+      // max は設定ファイルの値、mode は既定の値。null の上書きは、書いていないのと同じ。
+      values: { max: 3, mode: "strict" },
+      problems: [],
+      localProblems: [
+        { key: "max", problem: "数値ではありません。" },
+        { key: "mode", problem: "選択肢（strict / loose）にありません。" },
       ],
     });
   });
@@ -123,6 +149,36 @@ describe("設定ファイルの読み込み", () => {
       ["with", path.join(root, "loc-studio-plugin-settings", "with.json"), { max: 4 }, { max: 4, mode: "strict" }],
       ["fresh", path.join(root, "loc-studio-plugin-settings", "fresh.json"), {}, { max: 10, mode: "strict" }],
     ]);
+  });
+
+  it("ローカル設定の上書きを、設定ファイルの値より優先して使う。設定ファイルの値は stored に残る", async () => {
+    await put("with.json", JSON.stringify({ max: 4, note: "team" }));
+    const localFile = path.join(root, "loc-studio.local.json");
+    const { states, warnings } = await loadPluginSettings(root, [plugin("with", DEFS), plugin("fresh", DEFS)], { file: localFile, pluginSettings: { with: { max: 8 }, fresh: { enabled: true } } });
+    expect(warnings).toEqual([]);
+    expect(states.map((s) => [s.plugin, s.stored, s.local, s.values])).toEqual([
+      ["with", { max: 4, note: "team" }, { max: 8 }, { max: 8, mode: "strict", note: "team" }],
+      ["fresh", {}, { enabled: true }, { max: 10, mode: "strict", enabled: true }],
+    ]);
+  });
+
+  it("上書きの、種類の合わない値、宣言にないキー、設定を宣言していないプラグインの名前は、使わずに、場所と直し方を添えて警告にする", async () => {
+    await put("with.json", JSON.stringify({ max: 4 }));
+    const localFile = path.join(root, "loc-studio.local.json");
+    const { states, warnings } = await loadPluginSettings(root, [plugin("none"), plugin("with", DEFS)], {
+      file: localFile,
+      pluginSettings: { with: { max: "多い", mode: "none", typo: 1 }, none: { x: 1 }, unknown: { y: 2 } },
+    });
+    expect(states[0]!.local).toEqual({});
+    expect(states[0]!.values).toEqual({ max: 4, mode: "strict" });
+    expect(warnings).toEqual([
+      `プラグイン "with" の設定「上限」の上書き（${localFile} の pluginSettings の "with" の "max"）は数値ではありません。 上書きせずに、設定ファイルの値で動かします。${localFile} を直してください。`,
+      `プラグイン "with" の設定「やり方」の上書き（${localFile} の pluginSettings の "with" の "mode"）は選択肢（strict / loose）にありません。 上書きせずに、既定の値（"strict"）で動かします。${localFile} を直してください。`,
+      `${localFile} の pluginSettings の "with" の "typo" は、プラグインが宣言していない設定なので使いません（宣言している設定: max, mode, enabled, note）。`,
+      `${localFile} の pluginSettings の "none", "unknown" は使いません。その名前のプラグインは読み込まれていないか、設定（settings）を宣言していません（設定を宣言しているプラグイン: with）。`,
+    ]);
+    // 問題は、そのプラグインの状態にも入る（設定の画面に出す）。
+    expect(states[0]!.problems).toHaveLength(3);
   });
 
   it("同じ名前のプラグインが 2 つ設定を宣言していたら、先のものだけを使い、警告にする", async () => {

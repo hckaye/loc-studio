@@ -37,6 +37,8 @@ Windows では何もしません（実行権限がない）。いちど権限が
 
 環境変数は [CONFIG.md の環境変数](CONFIG.md#環境変数) にあります。CLI が読むのは `LOC_STUDIO_APP_DIR`、`LOC_STUDIO_PLUGIN_DIRS`、`LOC_STUDIO_SETTINGS`、`LOC_STUDIO_USER`、`LOC_STUDIO_SDK_PATH`、`LOC_STUDIO_DEBUG`（設定するとエラー時にスタックトレースも出す）、秘密情報の `LOC_STUDIO_SECRET_<名前>` と、サーバー管理のコマンドが読む `LOC_STUDIO_USER_DATA_DIR`、`LOC_STUDIO_SERVER_CONFIG` です。
 
+プロジェクトのフォルダに `loc-studio.local.json`（その PC だけの上書き）があれば、どのコマンドも、画面のローカルモードと同じ順で値を決めます。ローカル設定と秘密情報は、個人の設定フォルダの `settings.json`、`loc-studio.local.json`、プロジェクトの設定（秘密情報は環境変数）の順、プラグインの設定とプロジェクト設定は、`loc-studio.local.json`、プロジェクトの設定の順です（[CONFIG.md のプロジェクトのローカル設定](CONFIG.md#プロジェクトのローカル設定)）。確認なしで読みます。
+
 ## 終了コード
 
 | コード | 意味 |
@@ -255,16 +257,17 @@ CI では、`validate --fail-on error` を、検証の失敗として使えま�
 
 ### whoami
 
-ユーザー名と、その出所（`enforce` / `cli` / `local` / `defaults` / `app`）、ローカル設定ファイルのパスを表示します。`--user <name>` を付けて、指定の効果を確かめられます。
+ユーザー名と、その出所（`enforce` / `cli` / `local` / `projectLocal` / `defaults` / `app`）、ローカル設定ファイルのパス、プロジェクトのローカル設定（`loc-studio.local.json`）のパスを表示します。`projectLocal` は、`loc-studio.local.json` の `settings` の `user.name` から来た名前です。`--user <name>` を付けて、指定の効果を確かめられます。
 
 ```
 $ node apps/cli/dist/index.js whoami --project /tmp/sample --user alice
 ユーザー名: alice
 出所: cli
 ローカル設定ファイル: /home/me/.config/loc-studio/settings.json
+プロジェクトのローカル設定: /tmp/sample/loc-studio.local.json（ありません）
 ```
 
-`--json` は `{ "userName", "source", "locked", "localSettingsPath" }` です。ユーザー名の決め方は [CONFIG.md のローカル設定](CONFIG.md#ローカル設定) にあります。`--user-data-dir` を指定すると、ほかのコマンドと同じく `<そのフォルダ>/settings.json` を読み、そのパスを表示します（なければ `LOC_STUDIO_SETTINGS` か OS の既定の場所）。
+`--json` は `{ "userName", "source", "locked", "localSettingsPath", "projectLocalSettingsPath", "projectLocalSettingsExists" }` です。ユーザー名の決め方は [CONFIG.md のローカル設定](CONFIG.md#ローカル設定) にあります。`--user-data-dir` を指定すると、ほかのコマンドと同じく `<そのフォルダ>/settings.json` を読み、そのパスを表示します（なければ `LOC_STUDIO_SETTINGS` か OS の既定の場所）。
 
 ### status
 

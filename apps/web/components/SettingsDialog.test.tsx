@@ -77,3 +77,62 @@ describe("設定", () => {
     expect(await screen.findByText(/内容の確認が必要です/)).toBeTruthy();
   });
 });
+
+describe("プロジェクトのローカル設定（loc-studio.local.json）", () => {
+  /** loc-studio.local.json が、テーマ（settings）と、名前と言語（project）を上書きしている状態。 */
+  function setupLocal() {
+    const info = makeInfo();
+    const { api } = mockApi(info);
+    api.settings.mockResolvedValue({
+      local: [
+        { key: "user.name", value: "tester", source: "local", locked: false },
+        { key: "ui.theme", value: "dark", source: "projectLocal", locked: false },
+        { key: "review.forwardOnPost", value: "ask", source: "app", locked: false },
+      ],
+      localFile: "/home/u/.config/loc-studio/settings.json",
+      project: { name: "Mine", languages: info.languages },
+      projectFromCode: [],
+      projectFromLocal: ["name", "languages"],
+      projectFile: "/tmp/test/loc-studio.project.json",
+      projectLocalFile: "/tmp/test/loc-studio.local.json",
+      available: { columns: [], validators: [] },
+    } as never);
+    renderWithStudio(<SettingsDialog onClose={vi.fn()} onThemeChange={vi.fn()} />, api, info);
+    return { api };
+  }
+
+  it("ローカル設定: loc-studio.local.json から来た値は出どころを示し、ファイルの場所を案内する。画面から変えると、この PC の設定に書く", async () => {
+    const { api } = setupLocal();
+    fireEvent.click(await screen.findByRole("tab", { name: "ローカル設定" }));
+    const theme = (await screen.findByLabelText("テーマ")) as HTMLSelectElement;
+    expect([theme.value, theme.disabled]).toEqual(["dark", false]);
+    expect(screen.getByText("このプロジェクトだけの設定（loc-studio.local.json）")).toBeTruthy();
+    expect(screen.getByText("この PC の設定")).toBeTruthy();
+    expect(screen.getByText("/tmp/test/loc-studio.local.json")).toBeTruthy();
+    fireEvent.change(theme, { target: { value: "light" } });
+    await waitFor(() => expect(api.setLocalSetting).toHaveBeenCalledWith({ key: "ui.theme", value: "light" }));
+  });
+
+  it("プロジェクト設定: loc-studio.local.json が上書きしている項目は読み取り専用で、「この PC だけの上書き」の印と理由が付く", async () => {
+    const { api } = setupLocal();
+    const name = (await screen.findByLabelText("プロジェクト名")) as HTMLInputElement;
+    expect([name.value, name.disabled]).toEqual(["Mine", true]);
+    const marks = screen.getAllByText("この PC だけの上書き");
+    expect(marks).toHaveLength(2);
+    expect(marks[0]!.getAttribute("title")).toContain("loc-studio.local.json の project が上書きしている");
+    expect(screen.queryByText("コードの設定")).toBeNull();
+    // 上書きしていない項目（検証）は、編集できる。
+    expect(screen.getByRole("heading", { name: "検証" }).textContent).toBe("検証");
+    expect(api.updateProjectSettings).not.toHaveBeenCalled();
+  });
+
+  it("ローカル設定の場所が返らないとき（Web モード）は、案内を出さない", async () => {
+    const info = makeInfo();
+    const { api } = mockApi(info);
+    api.settings.mockResolvedValue({ local: [], localFile: "/home/u/settings.json", project: { languages: info.languages }, projectFromCode: [], projectFromLocal: [], projectFile: "", projectLocalFile: "", available: { columns: [], validators: [] } } as never);
+    renderWithStudio(<SettingsDialog onClose={vi.fn()} onThemeChange={vi.fn()} />, api, info);
+    fireEvent.click(await screen.findByRole("tab", { name: "ローカル設定" }));
+    await screen.findByLabelText("テーマ");
+    expect(screen.queryByText(/このプロジェクトだけに効かせたい値は/)).toBeNull();
+  });
+});

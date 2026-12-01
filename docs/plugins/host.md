@@ -25,7 +25,7 @@
 | `user.name` | いまのユーザー名。読むたびに最新の値になる（ローカル設定の変更がすぐ反映される） |
 | `user.role` | Web モードでの、いまの利用者の役割の ID。ローカルモードとコマンドラインでは `undefined` |
 | `project` | プロジェクトのリソースと行を読む窓口（下の節） |
-| `secrets.get(名前)` | 接続キーなどの秘密情報。ローカル設定の `secrets.<名前>`、なければ環境変数 `LOC_STUDIO_SECRET_<名前>`。どちらもなければ `undefined` |
+| `secrets.get(名前)` | 接続キーなどの秘密情報。ローカル設定の `secrets.<名前>`、なければプロジェクトのローカル設定（`loc-studio.local.json` の `settings`）の `secrets.<名前>`、なければ環境変数 `LOC_STUDIO_SECRET_<名前>`。どれにもなければ `undefined`。Web モードでは環境変数だけ |
 | `env` | プロセスの環境変数。Web モードでは、サーバーの設定の `projects[].env` に並べた名前だけが入る |
 | `projectRoot` | プロジェクトのフォルダの絶対パス |
 | `fetch` | 外部の API を呼ぶときに使う（`globalThis.fetch`） |
@@ -88,7 +88,7 @@ CLI のコマンドのうち、`plugins` / `tree` / `validate` / `whoami` は、
 | `db` | メモリ上の DB。コマンドが終わると中身は消える |
 | `user.name` | 常に `"unknown"` |
 | `project` | 使える。ただし共有 DB を開かないので、列ソースの値（ステータスなど）は空で、未保存の編集も含まない |
-| `secrets.get(名前)` | 環境変数 `LOC_STUDIO_SECRET_<名前>` だけを読む。ローカル設定の `secrets.<名前>` は読まない |
+| `secrets.get(名前)` | ほかのコマンドと同じ順で読む（ローカル設定、プロジェクトのローカル設定、環境変数） |
 | `env` | プロセスの環境変数がそのまま入る。上の節の除外は働かず、`LOC_STUDIO_SECRET_` で始まる名前も入る |
 
 ## 使用例

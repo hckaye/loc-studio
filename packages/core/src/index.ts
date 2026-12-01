@@ -3,6 +3,7 @@ export * from "./registry.js";
 export * from "./plugin-loader.js";
 export * from "./plugin-settings.js";
 export * from "./config.js";
+export * from "./project-local.js";
 export * from "./project.js";
 export * from "./settings.js";
 export * from "./validation.js";

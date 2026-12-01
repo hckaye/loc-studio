@@ -3,12 +3,17 @@ import { mkdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
-export type SettingSource = "enforce" | "cli" | "local" | "defaults" | "app";
+/**
+ * 設定の値の出どころ。"local" は個人の設定フォルダの settings.json、"projectLocal" はプロジェクトのフォルダの
+ * loc-studio.local.json（その PC だけの上書き）の settings の欄。
+ */
+export type SettingSource = "enforce" | "cli" | "local" | "projectLocal" | "defaults" | "app";
 
 export interface SettingsLayers {
   enforce?: Record<string, unknown>;
   cli?: Record<string, unknown>;
   local?: Record<string, unknown>;
+  projectLocal?: Record<string, unknown>;
   defaults?: Record<string, unknown>;
   app?: Record<string, unknown>;
 }
@@ -22,7 +27,7 @@ export interface ResolvedSetting<T = unknown> {
 }
 
 /** 優先順位の高い順。 */
-const ORDER: SettingSource[] = ["enforce", "cli", "local", "defaults", "app"];
+const ORDER: SettingSource[] = ["enforce", "cli", "local", "projectLocal", "defaults", "app"];
 
 /** 秘密情報とプラグインの信頼は、プロジェクト側から固定させない。 */
 export function isEnforceable(key: string): boolean {

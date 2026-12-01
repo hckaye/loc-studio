@@ -20,6 +20,7 @@ const SOURCE_LABEL: Record<SettingInfo["source"], string> = {
   enforce: "プロジェクト設定で固定",
   cli: "起動引数・環境変数",
   local: "この PC の設定",
+  projectLocal: "このプロジェクトだけの設定（loc-studio.local.json）",
   defaults: "プロジェクトの既定値",
   app: "アプリの既定値",
 };
@@ -94,10 +95,18 @@ export function SettingsDialog({ onClose, onThemeChange, infrastructure = true }
   );
 }
 
-function CodeMark() {
+/** 画面から変えられない項目の印。local は、この PC の loc-studio.local.json が上書きしている項目。 */
+function CodeMark({ local = false }: { local?: boolean }) {
   const { info } = useStudio();
   const manage = canManage(info);
   if (!manage.ok) return <span className="badge" title={manage.reason}>変更不可</span>;
+  if (local) {
+    return (
+      <span className="badge warn" title="この PC の loc-studio.local.json の project が上書きしているので、画面からは変えられません。そのファイルを直すか、上書きをやめるならその項目を消してください">
+        この PC だけの上書き
+      </span>
+    );
+  }
   return (
     <span className="badge" title="loc-studio.config.ts で決まっているので、画面からは変えられません">
       コードの設定
@@ -120,8 +129,10 @@ function ProjectSettings({
   const manage = canManage(info);
   // 設定で選べる登録済みの列と検証。制限された状態などで返ってこないときは、選択肢なし。
   const available = data.available ?? { columns: [], validators: [] };
-  // コードの設定にある項目と、管理者でない人には変えられない
-  const fromCode = (k: string) => data.projectFromCode.includes(k) || !manage.ok;
+  // この PC の loc-studio.local.json が上書きしている項目（設定ファイルに書いても、この PC では使われない）
+  const fromLocal = (k: string) => (data.projectFromLocal ?? []).includes(k);
+  // コードの設定にある項目、上書きされている項目と、管理者でない人には変えられない
+  const fromCode = (k: string) => data.projectFromCode.includes(k) || fromLocal(k) || !manage.ok;
   const [name, setName] = useState(p.name ?? "");
   const [storagePath, setStoragePath] = useState(p.storage?.path ?? "");
   const [sharing, setSharing] = useState(p.storage?.sharing?.mode ?? "");
@@ -152,15 +163,15 @@ function ProjectSettings({
       <div className="setting-row">
         <label htmlFor="ps-name">プロジェクト名</label>
         <input id="ps-name" className="input" value={name} disabled={fromCode("name") || busy} onChange={(e) => setName(e.target.value)} />
-        {fromCode("name") ? <CodeMark /> : (
+        {fromCode("name") ? <CodeMark local={fromLocal("name")} /> : (
           <button type="button" className="btn small" disabled={busy || name === (p.name ?? "")} onClick={() => void save({ name: name.trim() === "" ? null : name })}>
             保存
           </button>
         )}
       </div>
-      <h3 className="section-title">言語{fromCode("languages") && <CodeMark />}</h3>
+      <h3 className="section-title">言語{fromCode("languages") && <CodeMark local={fromLocal("languages")} />}</h3>
       <LanguagesEditor key={`languages-${JSON.stringify(p.languages)}`} languages={p.languages ?? []} locked={fromCode("languages")} busy={busy} onSave={(languages) => void save({ languages })} />
-      <h3 className="section-title">列{fromCode("columns") && <CodeMark />}</h3>
+      <h3 className="section-title">列{fromCode("columns") && <CodeMark local={fromLocal("columns")} />}</h3>
       <ColumnsEditor
         key={`columns-${JSON.stringify(p.columns)}`}
         columns={p.columns}
@@ -172,7 +183,7 @@ function ProjectSettings({
       />
       {infrastructure ? (
         <>
-          <h3 className="section-title">共有 DB の場所{fromCode("storage") && <CodeMark />}</h3>
+          <h3 className="section-title">共有 DB の場所{fromCode("storage") && <CodeMark local={fromLocal("storage")} />}</h3>
           <p className="small">
             いまの場所: <span className="mono">{info.storage.path}</span> {info.storage.shared ? <span className="badge warn">共有モード</span> : <span className="badge">ローカル</span>}
           </p>
@@ -211,7 +222,7 @@ function ProjectSettings({
           <p className="muted small">保存先、プラグインフォルダ、外部の接続先の設定は、サーバーの管理者だけが見たり変えたりできます。</p>
         </>
       )}
-      <h3 className="section-title">検証{fromCode("validators") && <CodeMark />}</h3>
+      <h3 className="section-title">検証{fromCode("validators") && <CodeMark local={fromLocal("validators")} />}</h3>
       <ValidatorsEditor
         key={`validators-${JSON.stringify(p.validators)}`}
         validators={p.validators}
@@ -222,7 +233,7 @@ function ProjectSettings({
       />
       {infrastructure && (
         <>
-          <h3 className="section-title">CSV / TSV の列の対応{fromCode("formats") && <CodeMark />}</h3>
+          <h3 className="section-title">CSV / TSV の列の対応{fromCode("formats") && <CodeMark local={fromLocal("formats")} />}</h3>
           <MappingEditor
             key={`formats-${JSON.stringify([p.formats, p.languages])}`}
             formats={p.formats}
@@ -232,7 +243,7 @@ function ProjectSettings({
             busy={busy}
             onSave={(formats) => void save({ formats })}
           />
-          <h3 className="section-title">プラグインフォルダ{fromCode("pluginDirs") && <CodeMark />}</h3>
+          <h3 className="section-title">プラグインフォルダ{fromCode("pluginDirs") && <CodeMark local={fromLocal("pluginDirs")} />}</h3>
           <div className="setting-row column">
             <label htmlFor="ps-plugindirs">プロジェクトからの相対パス（1 行に 1 つ。空なら既定の loc-studio-plugins）</label>
             <textarea id="ps-plugindirs" className="input mono" rows={3} value={pluginDirs} disabled={fromCode("pluginDirs") || busy} onChange={(e) => setPluginDirs(e.target.value)} />
@@ -284,6 +295,11 @@ function LocalSettings({ data, onChanged }: { data: SettingsData; onChanged(loca
           この PC だけの設定です。保存先: <span className="mono">{data.localFile}</span>
         </p>
       )}
+      {!web && data.projectLocalFile ? (
+        <p className="muted small">
+          このプロジェクトだけに効かせたい値は、<span className="mono">{data.projectLocalFile}</span> の <span className="mono">settings</span> に書けます。この PC の設定に値がない項目に使います。
+        </p>
+      ) : null}
       {/* Web モードではユーザー名はログイン名で、設定では変えられない */}
       {!web && <UserNameRow setting={user} onSet={set} />}
       <div className="setting-row">

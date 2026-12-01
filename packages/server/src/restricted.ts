@@ -6,7 +6,7 @@
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import { DEFAULT_ROLES, localSettingsPath, PROJECT_CONFIG_JSON, readLocalSettings, resolveSetting } from "@loc-studio/core";
+import { DEFAULT_ROLES, localSettingsPath, PROJECT_CONFIG_JSON, projectLocalPath, readLocalSettings, resolveSetting } from "@loc-studio/core";
 import type { SettingsLayers, UntrustedConfigError } from "@loc-studio/core";
 import type { ProjectConfig } from "@loc-studio/sdk";
 import { ApiError, WORKSPACE_METHODS } from "./api-types.js";
@@ -122,7 +122,10 @@ export async function openRestricted(
         localFile: currentCall() ? "" : localFile,
         project: await rawJson(),
         projectFromCode: [],
+        // 確認するまで、プロジェクトのローカル設定は使わない（上書きしている項目もない）。
+        projectFromLocal: [],
         projectFile: jsonFile,
+        projectLocalFile: currentCall() ? "" : projectLocalPath(root),
         available: { columns: [], validators: [] },
       };
     },
