@@ -260,6 +260,7 @@ const REQUIRED_FUNCTIONS: Record<ExtensionKind, string[]> = {
   // フックは before か after のどちらかがあればよい（下で確かめる）。
   hook: [],
   renderer: [],
+  glossary: ["terms"],
 };
 
 /** 種類ごとに必須の文字列。 */
@@ -274,6 +275,7 @@ const REQUIRED_STRINGS: Record<ExtensionKind, string[]> = {
   validator: ["label", "version"],
   hook: [],
   renderer: ["module"],
+  glossary: [],
 };
 
 /**
@@ -393,6 +395,12 @@ export function validatePluginShape(plugin: unknown): string[] {
         if (obj.events !== undefined && (!Array.isArray(obj.events) || obj.events.some((e) => typeof e !== "string"))) {
           problems.push(`${label} の events は、できごとの種類の配列にしてください。`);
         }
+      }
+      if ((kind === "syntax" || kind === "generator") && obj.usesGlossary !== undefined && typeof obj.usesGlossary !== "boolean") {
+        problems.push(`${label} の usesGlossary は true か false にしてください。`);
+      }
+      if (kind === "glossary" && obj.cacheSeconds !== undefined && (typeof obj.cacheSeconds !== "number" || !Number.isFinite(obj.cacheSeconds) || obj.cacheSeconds < 0)) {
+        problems.push(`${label} の cacheSeconds は 0 以上の数にしてください。`);
       }
       if (kind === "action" && obj.runBatch !== undefined && typeof obj.runBatch !== "function") {
         problems.push(`${label} の runBatch は関数にしてください。`);

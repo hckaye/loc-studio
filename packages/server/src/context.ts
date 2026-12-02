@@ -1,7 +1,17 @@
 /**
  * ワークスペースの内部状態と、各メソッドが共通に使う補助。
  */
-import { columnAppliesTo, resolveUserName, secretEnvName, isEnforceable } from "@loc-studio/core";
+import {
+  columnAppliesTo,
+  createGlossary,
+  DEFAULT_GLOSSARY_CACHE_SECONDS,
+  glossaryHash,
+  isEnforceable,
+  loadProviderTerms,
+  resolveUserName,
+  secretEnvName,
+  termsOfResource,
+} from "@loc-studio/core";
 import type { Project, ResolvedColumnSource, ResolvedSetting, SettingsLayers } from "@loc-studio/core";
 import type { Store } from "@loc-studio/store";
 import type {
@@ -11,6 +21,8 @@ import type {
   Entry,
   EntryData,
   Generator,
+  Glossary,
+  GlossaryTerm,
   LanguageDef,
   LanguageId,
   Options,
@@ -110,6 +122,17 @@ export class WsContext {
   private sourceCache = new Map<string, ResolvedColumnSource | undefined>();
   private userCache?: ResolvedSetting<string>;
   private knownTextHashes = new Set<string>();
+  /** リソースごとの用語（stamp は、読み直した版、未保存の編集の版、設定の世代）。 */
+  private termsCache = new Map<string, { stamp: string; terms: GlossaryTerm[] }>();
+  /** 用語集（鍵は、見えるリソースと、その stamp の並び）。利用者ごとに見えるリソースが違うので、いくつか覚えておく。 */
+  private glossaryCache = new Map<string, Glossary>();
+  private glossaryHashes = new WeakMap<Glossary, string>();
+  /** 用語ソースごとの結果（設定の glossaries の並びの位置ごと）。seq は読み直すたびに変わる番号。 */
+  private providerCache = new Map<number, { gen: number; at: number; seq: number; terms: GlossaryTerm[] }>();
+  private providerLoading = new Map<number, Promise<void>>();
+  private providerSeq = 0;
+  /** いまの時刻（ミリ秒）。用語ソースの結果を覚えておく時間の判定に使う。 */
+  now: () => number = () => Date.now();
   readonly secrets: SecretReader;
   /** 環境変数（LOC_STUDIO_SECRET_<名前>）に、その名前の秘密情報があるか。値は返さない。 */
   readonly hasEnvSecret: (name: string) => boolean;
@@ -200,6 +223,9 @@ export class WsContext {
   /** 設定やプラグインを読み直したあとの後始末。 */
   async afterReload(): Promise<void> {
     this.configGen++;
+    this.termsCache = new Map();
+    this.glossaryCache = new Map();
+    this.providerCache = new Map();
     this.columnsCache = undefined;
     this.sourceCache = new Map();
     this.docs.clear();
@@ -338,7 +364,105 @@ export class WsContext {
     const e: Entry = { key: data.key, resource: doc.resource };
     if (data.stableId !== undefined) e.stableId = data.stableId;
     if (data.meta !== undefined) e.meta = data.meta;
+    if (doc.resource.glossary === true || data.term === true) e.term = true;
     return e;
+  }
+
+  /**
+   * プロジェクトの用語集。いまの利用者に見えるリソースの用語だけを入れる。本文は未保存の編集を含む。
+   * unrestricted なら、見えるかどうかを問わずにすべてのリソースの用語を入れる（生成器に渡す用語集。生成結果は利用者をまたいで共有するので、
+   * 見ている人によって入力が変わり、結果が「変更あり」になったり、生成し直すたびに用語が出入りしたりしないようにする）。
+   * リソースごとの用語は、そのリソースを読み直すか、未保存の編集が変わるまで覚えておく。
+   * 用語集のリソース（ResourceRef.glossary）は、版を確かめて、外で書き換えられていたら読み直す。
+   * ほかのリソース（用語の印の付いた行を含みうるもの）は、読み込み済みなら版を確かめずにそのまま使う（呼ぶたびにすべてのリソースの版を
+   * 確かめると、外部の API に置いたリソースでは通信が増えるため）。リソースを開いたときや統計を出すときの版の確認で読み直されたら、それに従う。
+   * 読めないリソースは、警告にして飛ばす（1 つのリソースが読めないために、ほかのリソースの表示や検証まで失敗させない）。
+   */
+  async glossary(opts: { unrestricted?: boolean } = {}): Promise<Glossary> {
+    const languages = this.project.languages.map((l) => l.id);
+    const scope = opts.unrestricted ? { ignoreVisibility: true } : {};
+    const parts: string[] = [];
+    const terms: GlossaryTerm[] = [];
+    for (const resource of await this.docs.allResources(scope)) {
+      let doc: DocState;
+      try {
+        doc = (resource.glossary === true ? undefined : this.docs.peek(resource.id)) ?? (await this.docs.get(resource.id, scope));
+      } catch (err) {
+        this.warn(`用語集を作るときに、リソース "${resource.id}" を読めなかったため、その用語は使いません: ${errorText(err)}`);
+        parts.push(`${resource.id}\u0000failed`);
+        continue;
+      }
+      const stamp = `${doc.version}:${this.drafts.version(resource.id)}:${this.configGen}`;
+      let cached = this.termsCache.get(resource.id);
+      if (!cached || cached.stamp !== stamp) {
+        cached = { stamp, terms: termsOfResource(doc.resource, doc.entries, languages, (data, language) => this.effectiveText(resource.id, data, language)) };
+        this.termsCache.set(resource.id, cached);
+      }
+      parts.push(`${resource.id}\u0000${stamp}`);
+      terms.push(...cached.terms);
+    }
+    const provided = await this.providerTerms();
+    parts.push(provided.stamp);
+    terms.push(...provided.terms);
+    const key = parts.join("\u0001");
+    let glossary = this.glossaryCache.get(key);
+    if (!glossary) {
+      glossary = createGlossary(terms);
+      this.glossaryCache.set(key, glossary);
+      // 古いものから捨てる（Map は入れた順）。
+      while (this.glossaryCache.size > 8) this.glossaryCache.delete(this.glossaryCache.keys().next().value!);
+    }
+    return glossary;
+  }
+
+  /**
+   * 設定の glossaries の用語ソースの用語。結果は、用語ソースの cacheSeconds（既定 300 秒）のあいだと、設定を読み直すまで覚えておく。
+   * 失敗したら警告にして、前に読めた結果があればそれを使う（なければ、その用語ソースの用語はなし）。
+   */
+  private async providerTerms(): Promise<{ terms: GlossaryTerm[]; stamp: string }> {
+    const providers = this.project.glossaryProviders();
+    const gen = this.configGen;
+    const terms: GlossaryTerm[] = [];
+    const parts: string[] = [];
+    for (let i = 0; i < providers.length; i++) {
+      const { provider, options } = providers[i]!;
+      const ttl = Math.max(0, provider.cacheSeconds ?? DEFAULT_GLOSSARY_CACHE_SECONDS) * 1000;
+      const cached = this.providerCache.get(i);
+      if (!cached || cached.gen !== gen || this.now() - cached.at >= ttl) {
+        // 同時に呼ばれても、用語ソースは 1 回だけ呼ぶ。
+        let loading = this.providerLoading.get(i);
+        if (!loading) {
+          loading = (async () => {
+            const at = this.now();
+            try {
+              const found = await loadProviderTerms(provider, this.project.glossaryContext(options), (m) => this.warn(m));
+              this.providerCache.set(i, { gen, at, seq: ++this.providerSeq, terms: found });
+            } catch (err) {
+              const prev = this.providerCache.get(i);
+              const keep = prev && prev.gen === gen;
+              this.warn(`${errorText(err)}（${keep ? "前に読めた用語を使います" : "この用語ソースの用語は使いません"}）`);
+              this.providerCache.set(i, keep ? { ...prev, at } : { gen, at, seq: ++this.providerSeq, terms: [] });
+            }
+          })().finally(() => this.providerLoading.delete(i));
+          this.providerLoading.set(i, loading);
+        }
+        await loading;
+      }
+      const entry = this.providerCache.get(i)!;
+      parts.push(`${provider.id}\u0000${entry.seq}`);
+      terms.push(...entry.terms);
+    }
+    return { terms, stamp: parts.join("\u0002") };
+  }
+
+  /** 用語集の中身の値（中身が同じなら同じ値）。検証の結果のキャッシュの鍵に使う。 */
+  glossaryHash(glossary: Glossary): string {
+    let h = this.glossaryHashes.get(glossary);
+    if (h === undefined) {
+      h = glossaryHash(glossary);
+      this.glossaryHashes.set(glossary, h);
+    }
+    return h;
   }
 
   /** 本文（ドラフトがあればドラフト）。 */

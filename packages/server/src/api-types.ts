@@ -7,6 +7,7 @@ import type {
   Action,
   ActionResult,
   ColumnDef,
+  GlossaryTerm,
   EntryData,
   Diagnostic,
   LanguageDef,
@@ -220,7 +221,26 @@ export interface RowInfo {
   line?: number;
   /** キーが変わっても同じ行だと分かる ID（フォーマットが EntryData.stableId で知らせたとき）。 */
   stableId?: string;
+  /** この行は用語（リソースが用語集か、フォーマットが EntryData.term を付けた）。 */
+  term?: boolean;
   cells: Record<string, CellInfo>;
+}
+
+/** 用語集の一覧の要求。 */
+export interface GlossaryRequest {
+  /** 返す表記の言語（省略時はすべての言語）。 */
+  languages?: LanguageId[];
+  /** 書くと、この本文の中に出てくる用語だけを、出てくる順に 1 回ずつ返す。language も書く。 */
+  text?: string;
+  /** text の言語。 */
+  language?: LanguageId;
+}
+
+export interface GlossaryResponse {
+  /** 用語（リソースの並び順、リソースの中の行の順）。text を書いたときは、本文に出てくる順。 */
+  terms: GlossaryTerm[];
+  /** text を書いたとき: 本文の中で見つけた位置（UTF-16 の添字。end は含まない）と、terms の中の添字。 */
+  matches?: { start: number; end: number; term: number }[];
 }
 
 /** 行の絞り込みの条件（rows と query で同じ）。条件どうしは「かつ」。「または」や否定は where に書く。 */
@@ -616,7 +636,12 @@ export interface WorkspaceApi {
    * 本文を、そのリソースの記法（TextSyntax）でトークンに分ける。texts と同じ順・同じ数で返す。
    * 画面が変数やタグを色分けしたり、原文の変数を訳文に差し込んだりするのに使う。
    */
-  tokens(params: { resourceId: string; texts: string[] }): Promise<TextToken[][]>;
+  tokens(params: { resourceId: string; texts: string[]; language?: LanguageId }): Promise<TextToken[][]>;
+  /**
+   * 用語集（用語集のリソースの行と、用語の印の付いた行）。本文は未保存の編集を含む。
+   * text と language を渡すと、その本文に出てくる用語だけを返す（探し方は Glossary.find と同じ）。
+   */
+  glossary(params?: GlossaryRequest): Promise<GlossaryResponse>;
   settings(params?: NoParams): Promise<{
     local: SettingInfo[];
     localFile: string;
@@ -759,6 +784,7 @@ export const WORKSPACE_METHODS = [
   "query",
   "exportQuery",
   "tokens",
+  "glossary",
   "settings",
   "plugins",
   "pluginSettings",

@@ -203,7 +203,7 @@ Web モードのサーバーは、画面の本番ビルド（Next.js の standal
 
 ステータスや判定の値ごとに、選べる役割を決めることもできます（[CONFIG.md の列挙の選択肢](CONFIG.md#列挙enumの選択肢)の `roles`）。
 
-`manage` の権限がある役割（同梱では manager）が変えられるプロジェクト設定の項目は、`name`、`languages`、`columns`、`validators`、`validation`、`languageSets`、`grid`、`editor`、`localSettings` です。`storage`、`pluginDirs`、`tree`、`formats`、`syntaxes`、`sources`、`generators`、`actions`、`hooks`、`review`、`roles` は、サーバーの管理者だけが変えられます。`roles` 以外は、サーバー上で動くコードや、ファイルと DB の場所を決める項目だからです。`roles` は、`manage` の権限がある人が自分の役割の絞り込みを外せないようにするためです。管理者でない人がこれらを含む変更を送ると、変更全体を断ります（`forbidden`、`data.keys` に該当する項目）。設定にない項目は `invalid` です。
+`manage` の権限がある役割（同梱では manager）が変えられるプロジェクト設定の項目は、`name`、`languages`、`columns`、`validators`、`validation`、`languageSets`、`grid`、`editor`、`localSettings` です。`storage`、`pluginDirs`、`tree`、`formats`、`syntaxes`、`sources`、`generators`、`actions`、`hooks`、`glossaries`、`review`、`roles` は、サーバーの管理者だけが変えられます。`roles` 以外は、サーバー上で動くコードや、ファイルと DB の場所を決める項目だからです。`roles` は、`manage` の権限がある人が自分の役割の絞り込みを外せないようにするためです。管理者でない人がこれらを含む変更を送ると、変更全体を断ります（`forbidden`、`data.keys` に該当する項目）。設定にない項目は `invalid` です。
 
 割り当てに言語の一覧を付けると、その利用者が編集とレビューをできるのは、その言語のセルだけになります。共通グループ（entry スコープ）の列は、言語の制限を受けません。
 

@@ -288,7 +288,7 @@ export function validateProjectConfig(config: unknown): string[] {
       problems.push("pluginDirs は文字列の配列にしてください。");
     }
   }
-  for (const key of ["formats", "syntaxes", "columns", "actions", "validators"]) {
+  for (const key of ["formats", "syntaxes", "columns", "actions", "validators", "hooks", "glossaries"]) {
     if (config[key] !== undefined && !Array.isArray(config[key])) problems.push(`${key} は配列にしてください。`);
   }
   return problems;

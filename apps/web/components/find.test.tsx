@@ -247,6 +247,19 @@ describe("列の表示", () => {
     expect(onChange).toHaveBeenLastCalledWith([]);
   });
 
+  it("「本文だけを表示」で、キーと本文のほかの列をすべて隠す。その表示のときは、押した状態に見える", () => {
+    const onChange = vi.fn();
+    const { rerender } = render(<ColumnsMenu columns={info.columns} hidden={[]} onChange={onChange} sets={{}} onSaveSet={vi.fn()} onDeleteSet={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: /表示する列を選ぶ/ }));
+    const button = screen.getByRole("button", { name: "本文だけを表示" });
+    expect(button.getAttribute("aria-pressed")).toBe("false");
+    fireEvent.click(button);
+    expect(onChange).toHaveBeenLastCalledWith(["note", "status", "review", "maxLen", "back", "tools"]);
+    rerender(<ColumnsMenu columns={info.columns} hidden={["note", "status", "review", "maxLen", "back", "tools"]} onChange={onChange} sets={{}} onSaveSet={vi.fn()} onDeleteSet={vi.fn()} />);
+    expect(screen.getByRole("button", { name: "本文だけを表示" }).getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByRole("button", { name: "表示する列を選ぶ（1 / 7）" })).toBeTruthy();
+  });
+
   it("いまの表示をプリセットに保存し、選ぶとその表示になる。プリセットは削除できる", () => {
     const onChange = vi.fn();
     const onSaveSet = vi.fn();

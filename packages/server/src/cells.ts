@@ -2,7 +2,7 @@
  * セルの値の読み出し: 列ソースの値をページ単位でまとめて読み、本文・ドラフト・生成結果・
  * 変更あり（stale）・要再確認（needsRecheck）・バリデーションの結果を CellInfo にまとめる。
  */
-import type { CellRef, CellValue, ColumnDef, ComputeContext, EntryData, GeneratorInput, LanguageDef, LanguageId, RowReader } from "@loc-studio/sdk";
+import type { CellRef, CellValue, ColumnDef, ComputeContext, EntryData, GeneratorInput, Glossary, LanguageDef, LanguageId, RowReader } from "@loc-studio/sdk";
 import type { CellInfo, IssueInfo } from "./api-types.js";
 import type { WsContext } from "./context.js";
 import { defaultValue, errorText, GENERATED_CELLS_NS, GENERATED_NS, isFileColumn, TEXT_BASIS_NS } from "./context.js";
@@ -173,6 +173,17 @@ async function loadGenerated(
     ctx.warn(`生成器 "${generator.id}" の cacheParams が失敗しました: ${errorText(err)}`);
     return out;
   }
+  // 用語集を使う生成器にだけ、用語集を渡す（作るには、すべてのリソースを読む）。
+  // 生成結果は利用者をまたいで共有するので、見えるリソースによらない用語集にする（見ている人で「変更あり」が変わらないように）。
+  let glossary: Glossary | undefined;
+  if (generator.usesGlossary === true) {
+    try {
+      glossary = await ctx.glossary({ unrestricted: true });
+    } catch (err) {
+      ctx.warn(`生成器 "${generator.id}" に渡す用語集を作れませんでした: ${errorText(err)}`);
+      return out;
+    }
+  }
   const cells: { k: string; ref: CellRef; key?: string }[] = [];
   let inputError: string | undefined;
   for (const data of entries) {
@@ -182,7 +193,7 @@ async function loadGenerated(
       const language = lang !== undefined ? ctx.language(lang) : undefined;
       let input: GeneratorInput | null = null;
       try {
-        input = generator.input({ entry: ctx.toEntry(doc, data), column, ...(language ? { language } : {}), row, options });
+        input = generator.input({ entry: ctx.toEntry(doc, data), column, ...(language ? { language } : {}), row, options, ...(glossary ? { glossary } : {}) });
       } catch (err) {
         inputError ??= errorText(err);
       }

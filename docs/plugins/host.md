@@ -11,6 +11,7 @@
 | generator | `run` にあり | `run` の `ctx` は `secrets` も直接持つ。`input` の `ctx` には `host` がない |
 | action | あり | `ActionContext` は `secrets` と `env` も直接持つ |
 | hook | あり | `WorkflowContext.host` |
+| glossary（用語ソース） | あり | `GlossaryProviderContext.host` |
 | validator、format、syntax | なし | 渡されるのは本文や `options` だけ |
 | column（計算列の `compute`） | なし | 渡されるのは行の値と `options` だけ |
 | renderer | なし | ブラウザで動くため。受け取るのは `CellRenderContext`（[renderer.md](renderer.md)） |
@@ -42,7 +43,8 @@
 | `languages` | プロジェクトの言語の定義 |
 | `columns` | 解決済みの列（設定の並び順） |
 | `resources()` | リソースの一覧。Web モードでは、いまの利用者に見えるものだけ |
-| `rows(resourceId, { keys?, columns? })` | リソースの行（リソースの中の並び順）。各要素は `{ entry, row }`。`row.text(言語 ID)` で本文（未保存の編集を含む）、`row.get(列 ID, 言語 ID?)` で列の値（列ソースの値を含む） |
+| `rows(resourceId, { keys?, columns? })` | リソースの行（リソースの中の並び順）。各要素は `{ entry, row }`。`row.text(言語 ID)` で本文（未保存の編集を含む）、`row.get(列 ID, 言語 ID?)` で列の値（列ソースの値を含む）。用語の行は `entry.term` が `true` |
+| `glossary()` | 用語集（用語集のリソースの行、用語の印の付いた行、用語ソースの用語）。`terms` ですべての用語を、`find(本文, 言語 ID)` で本文の中の用語を返す（[GLOSSARY.md](../GLOSSARY.md)）。Web モードでは、見えないリソースの用語は入らない（生成器の `input` に渡る `ctx.glossary` は、見えないリソースの用語も含む） |
 
 ```ts
 const rows = await ctx.host.project.rows(resourceId, { columns: ["textStatus"] });

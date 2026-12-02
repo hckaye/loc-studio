@@ -43,6 +43,8 @@ export interface EditModalProps {
   onNavigate(index: number): void;
   /** 本文やほかの列の値が変わった。 */
   onCellsChanged(key: string, cells: Record<string, CellInfo>, unsaved?: number): void;
+  /** 本文を確定した、または取り消した（元に戻すために、前と後の値を知らせる）。 */
+  onTextChanged?(key: string, before: string, after: string): void;
   /** 本文以外の列を変える（競合の扱いは呼び出し側）。 */
   onSetCell(row: RowInfo, gc: GridColumn, value: unknown): Promise<CellInfo | undefined>;
   onOpenReview(row: RowInfo, gc: GridColumn, verdict?: string): void;
@@ -53,14 +55,28 @@ function countLines(s: string): number {
 }
 
 type Token = Awaited<ReturnType<WorkspaceApi["tokens"]>>[number][number];
+type GlossaryTerm = Awaited<ReturnType<WorkspaceApi["glossary"]>>["terms"][number];
 
-/** 本文を、変数・タグ・制御コードに色を付けて出す（トークンがまだなければ、そのまま出す）。 */
-function TokenText({ text, tokens }: { text: string; tokens: Token[] | undefined }) {
+/** 用語を引く鍵（リソースの用語は resourceId とキー、用語ソースの用語は source とキー）。 */
+const termKey = (t: { resourceId?: string; source?: string; key: string }): string => `${t.resourceId ?? ""}\u0000${t.source ?? ""}\u0000${t.key}`;
+
+/** 参照の本文のトークンを覚える鍵（用語は言語ごとに違うので、言語を入れる）。 */
+const refKey = (language: string, text: string): string => `${language}\u0000${text}`;
+
+/**
+ * 本文を、変数・タグ・制御コード・用語に色を付けて出す（トークンがまだなければ、そのまま出す）。
+ * termTitle は、用語にマウスを置いたときに出す説明（訳語など）。
+ */
+function TokenText({ text, tokens, termTitle }: { text: string; tokens: Token[] | undefined; termTitle?: (t: Token) => string | undefined }) {
   if (!tokens) return <>{text}</>;
   return (
     <>
       {tokens.map((t, i) =>
-        t.kind === "text" ? (
+        t.term ? (
+          <span key={i} className="tok tok-term" data-token="term" title={termTitle?.(t) ?? "用語集の用語"}>
+            {t.value}
+          </span>
+        ) : t.kind === "text" ? (
           <span key={i}>{t.value}</span>
         ) : (
           <span key={i} className={`tok tok-${t.kind}`} data-token={t.kind}>
@@ -177,32 +193,69 @@ export function EditModal(props: EditModalProps) {
     return ids.flatMap((id) => info.columns.find((c) => c.id === id && (c.scope === "entry" || langCols.includes(c))) ?? []);
   }, [info.columns, editorConfig, langCols]);
 
-  // 参照の本文のトークン（変数・タグの色分けと、訳文への差し込み用）。本文 → トークン。
+  // 参照の本文のトークン（変数・タグ・用語の色分けと、訳文への差し込み用）。refKey(言語, 本文) → トークン。
+  // 用語は言語ごとに探すので、言語ごとに分けて頼む。
   const [refTokens, setRefTokens] = useState<Record<string, Token[]>>({});
-  const refTexts = useMemo(
-    () => (detail ? refLanguages.map((l) => textValue(detail.cells[cellIdOf(textColumn, l.id)])).filter((t) => t !== "") : []),
+  const refItems = useMemo(
+    () =>
+      detail
+        ? refLanguages.flatMap((l) => {
+            const text = textValue(detail.cells[cellIdOf(textColumn, l.id)]);
+            return text === "" ? [] : [{ language: l.id, text }];
+          })
+        : [],
     [detail, refLanguages, textColumn],
   );
-  const refTextsKey = refTexts.join("\u0000");
+  const refItemsKey = refItems.map((r) => refKey(r.language, r.text)).join("\u0001");
   useEffect(() => {
-    if (refTexts.length === 0) return;
+    if (refItems.length === 0) return;
     let cancelled = false;
-    api
-      .tokens({ resourceId, texts: refTexts })
+    Promise.all(refItems.map((r) => api.tokens({ resourceId, texts: [r.text], language: r.language })))
       .then((lists) => {
-        if (!cancelled) setRefTokens(Object.fromEntries(refTexts.map((t, i) => [t, lists[i] ?? []])));
+        if (!cancelled) setRefTokens(Object.fromEntries(refItems.map((r, i) => [refKey(r.language, r.text), lists[i]?.[0] ?? []])));
       })
-      .catch((err: unknown) => reportError(err, "変数・タグの読み込み"));
+      .catch((err: unknown) => reportError(err, "変数・タグ・用語の読み込み"));
     return () => {
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [api, resourceId, refTextsKey]);
+  }, [api, resourceId, refItemsKey]);
   // 基の本文にある変数・タグ・制御コード（重なりを除く）。押すと訳文のカーソルの位置に入れる。
   const insertable = useMemo(() => {
-    const tokens = baseText ? refTokens[baseText] : undefined;
+    const tokens = baseText && base ? refTokens[refKey(base.id, baseText)] : undefined;
     return [...new Set((tokens ?? []).filter((t) => t.kind !== "text").map((t) => t.value))];
-  }, [baseText, refTokens]);
+  }, [baseText, base, refTokens]);
+
+  // 基の本文の用語（記法が印を付けたもの。色分けと同じ）と、この言語の訳語。押すと訳語を本文のカーソルの位置に入れる。
+  // 用語の表記は、用語集を基の言語と編集中の言語に絞って読み、印の付いた用語を引く。
+  const baseTermRefs = useMemo(() => {
+    const tokens = baseText && base ? refTokens[refKey(base.id, baseText)] : undefined;
+    const seen = new Set<string>();
+    return (tokens ?? []).flatMap((t) => (t.term && !seen.has(termKey(t.term)) ? (seen.add(termKey(t.term)), [termKey(t.term)]) : []));
+  }, [baseText, base, refTokens]);
+  const [glossaryTerms, setGlossaryTerms] = useState<Map<string, GlossaryTerm> | null>(null);
+  const needsGlossary = baseTermRefs.length > 0;
+  useEffect(() => {
+    if (!base || !needsGlossary) return;
+    let cancelled = false;
+    api
+      .glossary({ languages: [base.id, language.id] })
+      .then((res) => {
+        if (!cancelled) setGlossaryTerms(new Map(res.terms.map((t) => [termKey(t), t])));
+      })
+      .catch((err: unknown) => reportError(err, "用語集の読み込み"));
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [api, base?.id, language.id, needsGlossary]);
+  const termByKey = glossaryTerms ?? new Map<string, GlossaryTerm>();
+  const terms = baseTermRefs.flatMap((k) => termByKey.get(k) ?? []);
+  const termTitle = (t: Token): string | undefined => {
+    const term = t.term ? termByKey.get(termKey(t.term)) : undefined;
+    const target = term?.text[language.id];
+    return target !== undefined ? `用語: ${language.label}では「${target}」` : "用語集の用語";
+  };
   const insertToken = (value: string) => {
     const ta = textareaRef.current;
     const start = ta?.selectionStart ?? draft.length;
@@ -266,6 +319,7 @@ export function EditModal(props: EditModalProps) {
           throw err;
         }
         props.onCellsChanged(row.key, { [cellId]: res.cell }, res.unsaved);
+        props.onTextChanged?.(row.key, base ?? initial, draft);
         const issues = res.cell.issues ?? [];
         validateSeq.current++;
         setIssues(issues);
@@ -346,6 +400,7 @@ export function EditModal(props: EditModalProps) {
       const saved = cellNow.saved ?? "";
       const res = await api.setText({ resourceId, key: row.key, language: language.id, value: saved });
       props.onCellsChanged(row.key, { [cellId]: res.cell }, res.unsaved);
+      props.onTextChanged?.(row.key, textValue(cellNow), saved);
       setRow({ ...row, cells: { ...row.cells, [cellId]: res.cell } });
       setDraft(saved);
       setInitial(saved);
@@ -433,7 +488,13 @@ export function EditModal(props: EditModalProps) {
                   {l.label} {l.id === base?.id && <span className="muted small">（基になる言語）</span>}
                 </div>
                 <div className="ref-text" {...(l.hint?.dir ? { dir: l.hint.dir } : {})} {...(l.hint?.lang ? { lang: l.hint.lang } : {})}>
-                  {text === undefined ? "読み込み中…" : text === "" ? <span className="muted">（空）</span> : <TokenText text={text} tokens={refTokens[text]} />}
+                  {text === undefined ? (
+                    "読み込み中…"
+                  ) : text === "" ? (
+                    <span className="muted">（空）</span>
+                  ) : (
+                    <TokenText text={text} tokens={refTokens[refKey(l.id, text)]} termTitle={termTitle} />
+                  )}
                 </div>
               </div>
             );
@@ -457,6 +518,42 @@ export function EditModal(props: EditModalProps) {
                   </button>
                 ))}
               </div>
+            </div>
+          )}
+          {terms.length > 0 && (
+            <div className="ref-block">
+              <div className="ref-label">
+                原文の用語 <span className="muted small">（用語集の{language.label}の訳語。押すと本文のカーソルの位置に入れます）</span>
+              </div>
+              <ul className="term-list">
+                {terms.map((t) => {
+                  const source = base ? t.text[base.id] : undefined;
+                  const target = t.text[language.id];
+                  return (
+                    <li key={termKey(t)} className="term-item">
+                      <span className="term-source">{source ?? t.key}</span>
+                      <span className="muted" aria-hidden="true">
+                        →
+                      </span>
+                      {target === undefined ? (
+                        <span className="muted small">訳語がありません</span>
+                      ) : readOnly ? (
+                        <span className="term-target">{target}</span>
+                      ) : (
+                        <button
+                          type="button"
+                          className={`tok-chip term-chip${draft.includes(target) ? "" : " missing"}`}
+                          aria-label={`訳語「${target}」を本文に入れる`}
+                          title={draft.includes(target) ? "本文にあります" : "本文にまだありません"}
+                          onClick={() => insertToken(target)}
+                        >
+                          {target}
+                        </button>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
             </div>
           )}
           {refColumns.map((c) => {

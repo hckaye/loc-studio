@@ -1,5 +1,5 @@
 /**
- * loc-studio の拡張ポイント（10 の interface。画面側の独自描画 CellRenderer を含む）と、設定の型。
+ * loc-studio の拡張ポイント（11 の interface。画面側の独自描画 CellRenderer を含む）と、設定の型。
  *
  * 方針:
  * - アプリ本体は固定値を持たない。言語の一覧、ステータスの選択肢、列の並びなどは、すべて設定から来る。
@@ -47,6 +47,11 @@ export interface ResourceRef {
   path: string;
   /** 表示名。 */
   name: string;
+  /**
+   * 用語集のリソース。true なら、このリソースのすべての行が用語になる（行ごとの EntryData.term がなくても）。
+   * ツリー（TreeProvider.list）が付ける。同梱の builtin.globTree は、設定の options.glossary の glob で付ける。
+   */
+  glossary?: boolean;
 }
 
 export interface Diagnostic {
@@ -141,6 +146,11 @@ export interface EntryData {
   languageMeta?: Partial<Record<LanguageId, Record<string, unknown>>>;
   /** 「エディタで開く」用。1 始まり。 */
   location?: { line: number };
+  /**
+   * この行は用語（用語集の 1 語）。フォーマット（parse）が付ける。同梱の CSV / TSV は、設定の options.term で付ける。
+   * リソースが用語集（ResourceRef.glossary）なら、付けなくても用語として扱う。ホストは apply の add に term を付けない。
+   */
+  term?: boolean;
 }
 
 export interface ParsedDocument {
@@ -182,13 +192,114 @@ export interface TextToken {
   value: string;
   /** 本文中の位置（UTF-16 の添字。end は含まない）。 */
   range: { start: number; end: number };
+  /**
+   * 用語集の用語に当たる部分（kind は "text" のまま）。どの用語かを示す。画面はこの部分を色分けする。
+   * term の付いたトークンは、後ろの記法には渡さない。
+   */
+  term?: TermRef;
+}
+
+/** 用語（用語集の 1 語）を指す値。リソースの用語は resourceId と行のキー、用語ソースの用語は source とその用語の ID。 */
+export interface TermRef {
+  resourceId?: string;
+  source?: string;
+  key: string;
+}
+
+/** tokenize が受け取る値。 */
+export interface SyntaxContext {
+  /** 本文の言語。言語の分からない本文（言語を指定しない tokens の呼び出しなど）では undefined。 */
+  language?: LanguageDef;
+  /**
+   * プロジェクトの用語集。記法が usesGlossary: true のときだけ、ホストが用意して渡す（言語の分からない本文では渡さない）。
+   */
+  glossary?: Glossary;
 }
 
 /** 本文中の変数・タグ・制御コードの見つけ方。検証と色分け表示に使う。 */
 export interface TextSyntax {
   id: string;
   /** 本文を、途切れなく並ぶトークンに分ける。range をつなげると本文全体になること。 */
-  tokenize(text: string): TextToken[];
+  tokenize(text: string, ctx?: SyntaxContext): TextToken[];
+  /**
+   * true なら、ホストは用語集を作って ctx.glossary に渡す（用語集を作るには、すべてのリソースを読む）。
+   * 用語集を使わない記法は書かない。true の記法は、設定の syntaxes に書いたときだけ使う（syntaxes を省いても自動では使わない）。
+   */
+  usesGlossary?: boolean;
+}
+
+// ---------------------------------------------------------------------------
+// 用語集
+// ---------------------------------------------------------------------------
+
+/**
+ * 用語（用語集の 1 語）。用語は 2 か所から来る。
+ * - リソースの用語: 用語集のリソース（ResourceRef.glossary）の行と、用語の印の付いた行（EntryData.term）。
+ *   resourceId と、行のキー（key）を持つ。言語ごとの表記は、その行の本文（未保存の編集を含む）。
+ * - 用語ソースの用語: 設定の glossaries で選んだ用語ソース（GlossaryProvider）が返したもの。source（用語ソースの ID）と、
+ *   用語ソースが付けた ID（key）を持つ。
+ */
+export interface GlossaryTerm {
+  /** リソースの用語: 行のあるリソース。用語ソースの用語では undefined。 */
+  resourceId?: string;
+  /** 用語ソースの用語: 用語ソースの ID。リソースの用語では undefined。 */
+  source?: string;
+  key: string;
+  /** 言語ごとの表記（前後の空白は除く）。表記のない言語は入れない。 */
+  text: Partial<Record<LanguageId, string>>;
+}
+
+/** 用語ソースが返す 1 語。 */
+export interface GlossaryEntry {
+  /** 用語ソースの中で一意の ID（用語の行のキーにあたる）。 */
+  key: string;
+  /** 言語ごとの表記。プロジェクトにない言語と、空の表記は捨てる。 */
+  text: Partial<Record<LanguageId, string>>;
+}
+
+export interface GlossaryProviderContext {
+  projectRoot: string;
+  /** 設定の glossaries で渡された値。 */
+  options: Options;
+  /** プロジェクトの言語の定義。 */
+  languages: LanguageDef[];
+  /** ホストの機能。外部の API から読む実装は、ここの fetch と secrets を使う。 */
+  host: PluginHost;
+}
+
+/**
+ * 用語ソース。リソース（ツリーとフォーマットで読む行）とは別の場所（外部の API、ほかの形式のファイルなど）から、
+ * 用語を読んで返す。設定の glossaries で選ぶ。返した用語は読み取り専用で、リソースの用語と合わせて 1 つの用語集になる。
+ */
+export interface GlossaryProvider {
+  id: string;
+  /** 用語の一覧。 */
+  terms(ctx: GlossaryProviderContext): Promise<GlossaryEntry[]>;
+  /** 結果を覚えておく秒数（既定は 300）。0 で毎回呼ぶ。設定やプラグインを読み直すと、覚えていた結果は捨てる。 */
+  cacheSeconds?: number;
+}
+
+/** 本文の中に見つけた用語。 */
+export interface GlossaryMatch {
+  term: GlossaryTerm;
+  /** 本文の中の位置（UTF-16 の添字。end は含まない）。 */
+  range: { start: number; end: number };
+}
+
+/** プロジェクトの用語集。ホストが作る（host.project.glossary()、SyntaxContext.glossary、GeneratorCellContext.glossary）。 */
+export interface Glossary {
+  /**
+   * すべての用語。リソースの用語（リソースの並び順、リソースの中の行の順）のあとに、用語ソースの用語（設定の glossaries の順）。
+   * Web モードでは、リソースの用語は、いまの利用者に見えるリソースのものだけ。
+   */
+  readonly terms: readonly GlossaryTerm[];
+  /**
+   * 本文の中から、その言語の表記で用語を探す。前から順に、長い表記を優先して、重ならないように選ぶ。
+   * 大文字と小文字は区別しない。ラテン文字・ギリシャ文字・キリル文字・数字で始まる表記は、
+   * 直前がラテン文字・ギリシャ文字・キリル文字・数字でない位置（語の頭）でだけ見つける（"art" は "start" の中では見つけない）。
+   * 語の終わりは確かめない（"Potion" は "Potions" の中でも見つける）。
+   */
+  find(text: string, language: LanguageId): GlossaryMatch[];
 }
 
 // ---------------------------------------------------------------------------
@@ -416,6 +527,8 @@ export interface ProjectReader {
    * keys で行を、columns で読み込む列ソースの列（省略時はすべて）を絞れる。大きなリソースでは絞ること。
    */
   rows(resourceId: string, opts?: { keys?: string[]; columns?: string[] }): Promise<RowSnapshot[]>;
+  /** プロジェクトの用語集（すべてのリソースを読んで作る。本文は未保存の編集を含む）。 */
+  glossary(): Promise<Glossary>;
 }
 
 export interface PluginHost {
@@ -441,6 +554,8 @@ export interface Entry {
   stableId?: string;
   resource: ResourceRef;
   meta?: Record<string, unknown>;
+  /** この行は用語（リソースが用語集か、フォーマットが EntryData.term を付けた）。 */
+  term?: boolean;
 }
 
 /** 同じ行のほかの列、ほかの言語の値を読む。 */
@@ -461,6 +576,13 @@ export interface GeneratorCellContext {
   language?: LanguageDef;
   row: RowReader;
   options: Options;
+  /**
+   * プロジェクトの用語集。生成器が usesGlossary: true のときだけ渡す。生成結果は利用者をまたいで共有するので、
+   * Web モードでも、役割の resources で見えないリソースの用語を含む（どの利用者が見ても、生成しても、同じ入力になるように）。
+   * 結果に影響する用語（本文に出てくる用語と、その訳語）は、
+   * 入力（GeneratorInput.extra など）に入れて、キャッシュの鍵に含める。
+   */
+  glossary?: Glossary;
 }
 
 export interface GeneratorInput {
@@ -497,6 +619,11 @@ export interface Generator {
   batchSize?: number;
   concurrency?: number;
   retries?: number;
+  /**
+   * true なら、ホストは用語集を作って input の ctx.glossary に渡す（用語集を作るには、すべてのリソースを読む）。
+   * 用語集を使わない生成器は書かない。
+   */
+  usesGlossary?: boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -798,6 +925,7 @@ export interface Plugin {
   validators?: Validator[];
   hooks?: WorkflowHook[];
   renderers?: CellRenderer[];
+  glossaries?: GlossaryProvider[];
   /**
    * このプラグインの設定の宣言。宣言すると、設定の画面の「プラグインの設定」に入力欄が出て、
    * 値はプロジェクトの `loc-studio-plugin-settings/<プラグインの名前>.json` に保存される。
@@ -985,6 +1113,8 @@ export interface ProjectConfig {
   actions?: UseRef[];
   /** 書き込みの前後に呼ぶフック。書いた順に呼ぶ。 */
   hooks?: UseRef[];
+  /** 用語ソース（リソースとは別の場所から用語を読む実装）。書いた順に、リソースの用語のあとに足す。 */
+  glossaries?: UseRef[];
   validators?: (string | ValidatorUse)[];
   validation?: {
     blockComplete?: Severity | false;

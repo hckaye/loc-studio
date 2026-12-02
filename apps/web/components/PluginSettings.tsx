@@ -1,5 +1,6 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
+import { useUnsaved } from "@/components/unsaved";
 import type { PluginSettingsInfo } from "@loc-studio/server";
 import { useStudio, useToasts } from "@/components/context";
 import { canManage } from "@/lib/client/permissions";
@@ -71,6 +72,7 @@ function PluginForm({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const changed = plugin.items.filter((i) => drafts[i.key] !== savedDraft(i));
+  useUnsaved(`プラグインの設定（${plugin.plugin}）`, changed.length > 0);
   const id = (key: string) => `plugin-setting-${plugin.plugin}-${key}`;
 
   /** 値を、その場所に書く。projectLocal は、loc-studio.local.json に書いてから、一覧を読み直す。 */

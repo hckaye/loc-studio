@@ -5,6 +5,7 @@ import type {
   ColumnSource,
   Format,
   Generator,
+  GlossaryProvider,
   Plugin,
   TextSyntax,
   TreeProvider,
@@ -25,6 +26,7 @@ export interface ExtensionTypeMap {
   validator: Validator;
   hook: WorkflowHook;
   renderer: CellRenderer;
+  glossary: GlossaryProvider;
 }
 
 /** 種類と、Plugin のどの欄に並ぶかの対応。 */
@@ -39,6 +41,7 @@ export const EXTENSION_FIELDS = {
   validator: "validators",
   hook: "hooks",
   renderer: "renderers",
+  glossary: "glossaries",
 } as const satisfies Record<ExtensionKind, keyof Plugin>;
 
 export const EXTENSION_KINDS = Object.keys(EXTENSION_FIELDS) as ExtensionKind[];

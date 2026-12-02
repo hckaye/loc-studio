@@ -561,6 +561,31 @@ async function cmdResource(ws: Workspace, opts: CliOptions, io: CliIO): Promise<
   return 0;
 }
 
+/**
+ * 用語集を出す（用語集のリソースの行、用語の印の付いた行、用語ソースの用語）。
+ * --find と --language を付けると、その本文に出てくる用語だけを、出てくる順に出す。
+ */
+async function cmdGlossary(ws: Workspace, opts: CliOptions, io: CliIO): Promise<number> {
+  const info = await ws.info();
+  checkLanguages(info, opts.languages);
+  if (opts.language !== undefined) checkLanguages(info, [opts.language]);
+  const res = await ws.glossary({
+    ...(opts.languages ? { languages: opts.languages } : {}),
+    ...(opts.find !== undefined && opts.language !== undefined ? { text: opts.find, language: opts.language } : {}),
+  });
+  if (opts.json) {
+    json(io, res);
+    return 0;
+  }
+  const where = (t: (typeof res.terms)[number]): string => (t.resourceId !== undefined ? t.resourceId : `用語ソース ${t.source ?? ""}`);
+  io.stdout(`用語: ${res.terms.length} 件\n`);
+  for (const t of res.terms) {
+    const forms = Object.entries(t.text).map(([l, v]) => `${l}: ${v}`);
+    io.stdout(`  ${t.key}  ${forms.join("  ")}  （${where(t)}）\n`);
+  }
+  return 0;
+}
+
 /** サービス層を通すコマンドを実行する。ワークスペースは必ず閉じる。 */
 export async function runBatchCommand(opts: CliOptions, io: CliIO): Promise<number> {
   const dir = path.resolve(io.cwd, opts.project ?? ".");
@@ -580,6 +605,8 @@ export async function runBatchCommand(opts: CliOptions, io: CliIO): Promise<numb
         return await cmdStatus(ws, opts, io);
       case "query":
         return await cmdQuery(ws, opts, io);
+      case "glossary":
+        return await cmdGlossary(ws, opts, io);
       case "save":
         return await cmdSave(ws, opts, io);
       case "set":

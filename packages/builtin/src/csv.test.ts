@@ -872,3 +872,42 @@ describe("大きなファイル", () => {
     expect(dec(out).split("\n")[3]).toBe(src.split("\n")[3] + ",");
   });
 });
+
+describe("用語の印（options.term）", () => {
+  const src = "ID,ja,en,IsTerm\nA,剣,sword,1\nB,盾,shield,\nC,鎧,armor,FALSE\nD,兜,helm,no\nE,杖,staff,はい\nTERM_X,弓,bow,0\n";
+  const terms = (options: Options) =>
+    csvFormat
+      .parse(enc(src), ctx({ key: "ID", ...options }))
+      .entries.filter((e) => e.term)
+      .map((e) => e.key);
+
+  it("column: 値が空・0・false・no・off（大文字小文字を問わない）でない行を用語にする", () => {
+    expect(terms({ term: { column: "IsTerm" } })).toEqual(["A", "E"]);
+  });
+
+  it("keys: キーがどれかの glob に合う行を用語にする。column と両方書いたら、どちらかに合う行", () => {
+    expect(terms({ term: { keys: ["TERM_*"] } })).toEqual(["TERM_X"]);
+    expect(terms({ term: { column: "IsTerm", keys: ["TERM_*", "D"] } })).toEqual(["A", "D", "E", "TERM_X"]);
+  });
+
+  it("term を書かなければ、どの行も用語にしない", () => {
+    expect(terms({})).toEqual([]);
+  });
+
+  it("印の列が見出しになければ、警告を出して、どの行も column では用語にしない", () => {
+    const doc = csvFormat.parse(enc(src), ctx({ key: "ID", term: { column: "Glossary" } }));
+    expect(doc.entries.some((e) => e.term)).toBe(false);
+    expect(doc.diagnostics?.map((d) => d.message)).toContain("設定にある列「Glossary」が見出しにありません。");
+  });
+
+  it("書き方の誤りは、直し方の分かる例外にする", () => {
+    expect(() => terms({ term: "IsTerm" })).toThrow('設定の term はオブジェクト（{ "column": "見出し", "keys": ["TERM_*"] }）で指定してください');
+    expect(() => terms({ term: { col: "IsTerm" } })).toThrow('設定の term に知らない項目 "col" があります');
+    expect(() => terms({ term: { keys: "TERM_*" } })).toThrow("設定の term.keys は、空でない文字列（glob）の配列で指定してください");
+  });
+
+  it("新しいリソースには、印の列の見出しも入れる（ファイル内の列と同じ見出しなら重ねない）", () => {
+    expect(dec(csvFormat.create!([], ctx({ key: "ID", term: { column: "IsTerm" } })))).toBe("ID,ja,en,IsTerm\n");
+    expect(dec(csvFormat.create!([], ctx({ key: "ID", columns: { isTerm: "IsTerm" }, term: { column: "IsTerm" } })))).toBe("ID,ja,en,IsTerm\n");
+  });
+});

@@ -32,6 +32,8 @@ export interface ToolbarProps {
   /** 絞り込みに合う行すべてにアクションを実行する操作（「一括アクション」）。 */
   matchActions?: React.ReactNode;
   onReload(): void;
+  /** 元に戻す・やり直す。label は、戻す（やり直す）変更の説明。ないときは、ボタンを押せない。 */
+  undo?: { undoLabel?: string; redoLabel?: string; onUndo(): void; onRedo(): void };
   onDiscardAll(): void;
   /** 行の追加・削除を始める（対象の行は呼び出し側が選択から決める）。キーの変更は、キーのセルのダブルクリックか、右クリックのメニューから。 */
   onStructure?(kind: "add" | "remove"): void;
@@ -373,6 +375,28 @@ export function Toolbar(props: ToolbarProps) {
           )}
           {props.matchActions}
           {props.fileActions.length > 0 && <ActionsMenu actions={props.fileActions} onRun={props.onFileAction} disabledReason={props.runDisabledReason} />}
+          {props.undo && (
+            <>
+              <button
+                type="button"
+                className="btn small"
+                disabled={props.undo.undoLabel === undefined}
+                title={props.undo.undoLabel !== undefined ? `直前の変更を元に戻す（Ctrl+Z）: ${props.undo.undoLabel}` : "元に戻せる変更はありません（この画面で変えた列の値と、確定した本文を戻せます）"}
+                onClick={props.undo.onUndo}
+              >
+                元に戻す
+              </button>
+              <button
+                type="button"
+                className="btn small"
+                disabled={props.undo.redoLabel === undefined}
+                title={props.undo.redoLabel !== undefined ? `元に戻した変更をやり直す（Ctrl+Y）: ${props.undo.redoLabel}` : "やり直せる変更はありません"}
+                onClick={props.undo.onRedo}
+              >
+                やり直す
+              </button>
+            </>
+          )}
           <button type="button" className="btn small" onClick={props.onReload} title="このリソースをファイルから読み直す（アプリの外で書き換えたとき）">
             再読み込み
           </button>

@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
+import { useDraft, useUnsaved } from "@/components/unsaved";
 import type { ColumnDef, FormatUse, LanguageDef, ValidatorUse } from "@loc-studio/sdk";
 import type { AvailableExtensions } from "@loc-studio/server";
 import { postJson } from "@/lib/client/api";
@@ -61,9 +62,9 @@ function Problems({ problems }: { problems: string[] }) {
 /** 1 つの項目を JSON のまま書き換える欄。 */
 function JsonDetail({ label, value, allowString, disabled, onApply }: { label: string; value: unknown; allowString: boolean; disabled: boolean; onApply(value: unknown): void }) {
   const initial = JSON.stringify(value, null, 2);
-  const [text, setText] = useState(initial);
+  const [text, setText] = useDraft(initial);
   const [error, setError] = useState<string | null>(null);
-  useEffect(() => setText(initial), [initial]);
+  useUnsaved(label, text !== initial);
   return (
     <div className="config-detail">
       <textarea className="input mono" rows={Math.min(14, Math.max(3, text.split("\n").length))} aria-label={label} value={text} disabled={disabled} onChange={(e) => setText(e.target.value)} />
@@ -93,6 +94,7 @@ export function LanguagesEditor({ languages, locked, busy, onSave }: EditorProps
   const [draft, setDraft] = useState<LanguageDef[]>(languages);
   const [newId, setNewId] = useState("");
   const [newLabel, setNewLabel] = useState("");
+  useUnsaved("言語", !same(draft, languages) || newId.trim() !== "" || newLabel.trim() !== "");
   const original = useMemo(() => languages.map((l) => l.id), [languages]);
   const problems = languageProblems(draft, original);
   const off = locked || busy;
@@ -234,6 +236,7 @@ export function ColumnsEditor({
   const [detail, setDetail] = useState<number | null>(null);
   const [addUse, setAddUse] = useState("");
   const [addId, setAddId] = useState("");
+  useUnsaved("列", !same(draft, initial));
   const problems = columnProblems(draft, available);
   const off = locked || busy;
   const ids = draft.map(columnIdOf);
@@ -386,6 +389,7 @@ export function ValidatorsEditor({
   const [draft, setDraft] = useState<ValidatorEntry[]>(initial);
   const [detail, setDetail] = useState<number | null>(null);
   const [addUse, setAddUse] = useState("");
+  useUnsaved("検証", !same(draft, initial));
   const off = locked || busy;
 
   return (
@@ -551,6 +555,7 @@ export function MappingEditor({
   const problems = mappingProblems(draft, ids);
   const next = writeMapping(formats, draft, ids);
   const dirty = !same(next, formats ?? null);
+  useUnsaved("CSV / TSV の列の対応", dirty);
 
   return (
     <>

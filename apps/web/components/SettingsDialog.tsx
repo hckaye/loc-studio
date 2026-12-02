@@ -7,6 +7,7 @@ import { useStudio, useToasts } from "@/components/context";
 import { canManage } from "@/lib/client/permissions";
 import { ColumnsEditor, LanguagesEditor, MappingEditor, ValidatorsEditor } from "@/components/ProjectConfigEditors";
 import { PluginSettingsPanel } from "@/components/PluginSettings";
+import { useDraft, useUnsaved, useUnsavedRegistry } from "@/components/unsaved";
 
 /*
  * 設定の画面。上で「設定する場所」を選び、左で項目の種類を選ぶ。
@@ -88,6 +89,13 @@ export function SettingsDialog({ onClose, onThemeChange, infrastructure = true }
   const [scope, setScope] = useState<SettingsScope>("project");
   const [category, setCategory] = useState<Category>("project");
   const [data, setData] = useState<SettingsData | null>(null);
+  // 保存していない編集のある欄。閉じる前と、設定する場所や種類を移る前に確かめる（移ると欄が作り直され、編集が消えるため）。
+  const unsaved = useUnsavedRegistry();
+  const [pending, setPending] = useState<{ action: "close" | "move"; run(): void } | null>(null);
+  const guard = (action: "close" | "move", run: () => void) => {
+    if (unsaved.current().length === 0) return run();
+    setPending({ action, run });
+  };
 
   const load = useCallback(() => {
     api
@@ -114,7 +122,34 @@ export function SettingsDialog({ onClose, onThemeChange, infrastructure = true }
   };
 
   return (
-    <Dialog title="設定" className="settings-dialog" onClose={onClose}>
+    <Dialog
+      title="設定"
+      className="settings-dialog"
+      onClose={() => guard("close", onClose)}
+      footer={
+        pending ? (
+          <div className="confirm-bar" role="alertdialog" aria-label="保存していない変更の確認">
+            <span>
+              保存していない変更があります（{unsaved.labels.join("、")}）。{pending.action === "close" ? "破棄して閉じますか？" : "破棄して移りますか？"}
+            </span>
+            <button type="button" className="btn" onClick={() => setPending(null)}>
+              編集に戻る
+            </button>
+            <button
+              type="button"
+              className="btn danger"
+              onClick={() => {
+                setPending(null);
+                pending.run();
+              }}
+            >
+              {pending.action === "close" ? "破棄して閉じる" : "破棄して移る"}
+            </button>
+          </div>
+        ) : undefined
+      }
+    >
+      <unsaved.Provider>
       <div className="settings-layout">
         <div className="settings-scopes">
           <span id="settings-scope-label" className="settings-scopes-label">
@@ -122,7 +157,7 @@ export function SettingsDialog({ onClose, onThemeChange, infrastructure = true }
           </span>
           <div className="tabs" role="tablist" aria-labelledby="settings-scope-label">
             {scopes.map((s) => (
-              <button key={s.id} type="button" role="tab" id={`tab-scope-${s.id}`} aria-selected={scope === s.id} className={`tab${scope === s.id ? " on" : ""}`} title={s.title} onClick={() => setScope(s.id)}>
+              <button key={s.id} type="button" role="tab" id={`tab-scope-${s.id}`} aria-selected={scope === s.id} className={`tab${scope === s.id ? " on" : ""}`} title={s.title} onClick={() => scope !== s.id && guard("move", () => setScope(s.id))}>
                 {s.label}
               </button>
             ))}
@@ -133,7 +168,7 @@ export function SettingsDialog({ onClose, onThemeChange, infrastructure = true }
           <nav className="settings-nav" role="tablist" aria-label="設定の種類" aria-orientation="vertical">
             {categories.map((c) => (
               <div key={c.id} className="settings-nav-group">
-                <button type="button" role="tab" id={`tab-cat-${c.id}`} aria-selected={current === c.id} aria-controls="settings-panel" className={`settings-nav-item${current === c.id ? " on" : ""}`} onClick={() => setCategory(c.id)}>
+                <button type="button" role="tab" id={`tab-cat-${c.id}`} aria-selected={current === c.id} aria-controls="settings-panel" className={`settings-nav-item${current === c.id ? " on" : ""}`} onClick={() => current !== c.id && guard("move", () => setCategory(c.id))}>
                   {c.label}
                 </button>
                 {c.id === "project" &&
@@ -179,6 +214,7 @@ export function SettingsDialog({ onClose, onThemeChange, infrastructure = true }
           </div>
         </div>
       </div>
+      </unsaved.Provider>
     </Dialog>
   );
 }
@@ -236,11 +272,12 @@ type EditorKey = "name" | "languages" | "columns" | "validators" | "pluginDirs";
 const JSON_KEYS: Record<Exclude<keyof ProjectConfig, EditorKey>, { label: string; admin: boolean; hint: string }> = {
   tree: { label: "ツリー", admin: true, hint: "リソースの一覧と読み書きをする実装と、その options です。省略すると、フォルダの .csv と .tsv を読みます。" },
   formats: { label: "ファイル形式の割り当て", admin: true, hint: "場所ごとに使うフォーマットと、その options の配列です。上の「CSV / TSV の列の対応」で書けない割り当ては、ここで書きます。" },
-  syntaxes: { label: "本文の記法", admin: true, hint: "本文に適用する記法の ID の配列です（前から順に適用します）。省略すると、登録されたすべての記法を使います。" },
+  syntaxes: { label: "本文の記法", admin: true, hint: "本文に適用する記法の ID の配列です（前から順に適用します）。省略すると、登録されたすべての記法を使います（用語集を使う記法は、書いたときだけ使います）。" },
   sources: { label: "列ソース", admin: true, hint: "列の値の置き場に、名前と options を付けます。" },
   generators: { label: "生成器", admin: true, hint: "生成器に、名前と options（接続先など）を付けます。" },
   actions: { label: "アクション", admin: true, hint: "使うアクションの配列です。" },
   hooks: { label: "フック", admin: true, hint: "書き込みの前後に呼ぶフックの配列です（書いた順に呼びます）。" },
+  glossaries: { label: "用語ソース", admin: true, hint: "リソースとは別の場所（外部の API、ほかの形式のファイルなど）から用語を読む実装と、その options の配列です。" },
   review: { label: "レビューの転載先", admin: true, hint: "レビューの投稿を転載する先（targets）です。" },
   storage: { label: "共有 DB", admin: true, hint: "共有 DB の設定です。上の「共有 DB の場所」にない項目（driver、url、schema）は、ここで書きます。" },
   roles: { label: "役割", admin: true, hint: "役割の定義です（Web モード）。同梱の役割に足すか、同じ ID で置き換えます。" },
@@ -254,9 +291,9 @@ const JSON_KEYS: Record<Exclude<keyof ProjectConfig, EditorKey>, { label: string
 /** 1 つの項目を、JSON のまま編集する欄。空の欄は保存できない（消すときは、消すためのボタンを使う）。 */
 function JsonKeyEditor({ label, value, disabled, onSave }: { label: string; value: unknown; disabled: boolean; onSave(value: unknown): void }) {
   const initial = value === undefined ? "" : JSON.stringify(value, null, 2);
-  const [text, setText] = useState(initial);
+  const [text, setText] = useDraft(initial);
   const [error, setError] = useState<string | null>(null);
-  useEffect(() => setText(initial), [initial]);
+  useUnsaved(label, text !== initial);
   return (
     <div className="config-detail">
       <textarea className="input mono" rows={Math.min(14, Math.max(3, text.split("\n").length))} aria-label={label} value={text} disabled={disabled} onChange={(e) => (setError(null), setText(e.target.value))} />
@@ -309,11 +346,15 @@ function ProjectSettings({
   const overridden = (k: string) => (data.projectFromLocal ?? []).includes(k);
   /** 「プロジェクト」で変えられない項目（コードの設定にある、権限がない）。「このプロジェクトだけ」の上書きは、どの項目にも書ける。 */
   const locked = (k: string) => !local && (data.projectFromCode.includes(k) || !manage.ok);
-  const [name, setName] = useState(p.name ?? "");
-  const [storagePath, setStoragePath] = useState(p.storage?.path ?? "");
-  const [sharing, setSharing] = useState(p.storage?.sharing?.mode ?? "");
-  const [pluginDirs, setPluginDirs] = useState((p.pluginDirs ?? []).join("\n"));
+  // 設定を読み直したら（保存したあと、上書きをやめたあとなど）、欄は読み直した値になる（useDraft）。
+  const [name, setName] = useDraft(p.name ?? "");
+  const [storagePath, setStoragePath] = useDraft(p.storage?.path ?? "");
+  const [sharing, setSharing] = useDraft(p.storage?.sharing?.mode ?? "");
+  const [pluginDirs, setPluginDirs] = useDraft((p.pluginDirs ?? []).join("\n"));
   const [busy, setBusy] = useState(false);
+  useUnsaved("プロジェクト名", name !== (p.name ?? ""));
+  useUnsaved("共有 DB の場所", storagePath !== (p.storage?.path ?? "") || sharing !== (p.storage?.sharing?.mode ?? ""));
+  useUnsaved("プラグインフォルダ", pluginDirs !== (p.pluginDirs ?? []).join("\n"));
 
   const run = async (call: () => Promise<ProjectInfo>, done: string) => {
     setBusy(true);
@@ -540,6 +581,7 @@ function parseLoose(text: string): unknown {
 function AddSettingForm({ disabled, title, extra, onAdd }: { disabled: boolean; title?: string | undefined; extra?: React.ReactNode; onAdd(key: string, value: unknown): void }) {
   const [key, setKey] = useState("");
   const [value, setValue] = useState("");
+  useUnsaved("足す項目", key.trim() !== "" || value !== "");
   const trimmed = key.trim();
   const problem = trimmed.startsWith("secrets.")
     ? "秘密情報は、左の「秘密情報」で設定します。"
@@ -651,8 +693,8 @@ function SourceMark({ s }: { s: SettingInfo }) {
 }
 
 function UserNameRow({ setting, onSet }: { setting: SettingInfo; onSet(key: string, v: unknown): Promise<void> }) {
-  const [value, setValue] = useState(String(setting.value ?? ""));
-  useEffect(() => setValue(String(setting.value ?? "")), [setting.value]);
+  const [value, setValue] = useDraft(String(setting.value ?? ""));
+  useUnsaved("ユーザー名", value !== String(setting.value ?? ""));
   return (
     <div className="setting-row">
       <label htmlFor="ls-user">ユーザー名</label>
@@ -676,9 +718,9 @@ function GenericRow({ setting, onSet }: { setting: SettingInfo; onSet(key: strin
   const v = setting.value;
   const kind = typeof v === "boolean" ? "boolean" : typeof v === "number" ? "number" : typeof v === "string" || v === undefined || v === null ? "string" : "json";
   const initial = kind === "json" ? JSON.stringify(v, null, 2) : v === undefined || v === null ? "" : String(v);
-  const [text, setText] = useState(initial);
+  const [text, setText] = useDraft(initial);
   const [error, setError] = useState<string | null>(null);
-  useEffect(() => setText(initial), [initial]);
+  useUnsaved(setting.key, kind !== "boolean" && text !== initial);
   const id = `ls-${setting.key}`;
   const commit = () => {
     let value: unknown = text;
@@ -756,9 +798,9 @@ function ScopedRow({
 }) {
   const json = !options && value !== undefined && typeof value !== "string";
   const initial = value === undefined ? "" : json ? JSON.stringify(value, null, 2) : String(value);
-  const [text, setText] = useState(initial);
+  const [text, setText] = useDraft(initial);
   const [error, setError] = useState<string | null>(null);
-  useEffect(() => setText(initial), [initial]);
+  useUnsaved(label, !options && text !== initial);
   const commit = () => {
     if (!json) return onSave(text, fixed);
     try {
@@ -937,6 +979,7 @@ function SecretSettings({ scope, data, onSaved, reload }: { scope: SettingsScope
   const [busy, setBusy] = useState(false);
   const [name, setName] = useState("");
   const [value, setValue] = useState("");
+  useUnsaved("足す秘密情報", name.trim() !== "" || value !== "");
   const secrets = data.secrets ?? [];
 
   if (mode === "web") {
@@ -1040,6 +1083,7 @@ function SecretHead({ secret }: { secret: SecretInfo }) {
 
 function SecretRow({ secret, here, scope, busy, onSet }: { secret: SecretInfo; here: boolean; scope: SettingsScope; busy: boolean; onSet(name: string, value: string | null): Promise<boolean> }) {
   const [value, setValue] = useState("");
+  useUnsaved(`秘密情報 ${secret.label ?? secret.name}`, value !== "");
   const id = `secret-${scope}-${secret.name}`;
   const label = secret.label ?? secret.name;
   return (

@@ -6,6 +6,9 @@ import type {
   ColumnDef,
   ColumnSourceContext,
   Format,
+  Glossary,
+  GlossaryProvider,
+  GlossaryProviderContext,
   FormatContext,
   LanguageDef,
   LanguageId,
@@ -17,6 +20,7 @@ import type {
   ProjectConfig,
   ResourceRef,
   RoleDef,
+  SyntaxContext,
   TextSyntax,
   TextToken,
   TreeContext,
@@ -28,6 +32,7 @@ import type {
 import { cloneColumn, DEFAULT_COLUMNS, resolveColumns, resolveColumnSource } from "./columns.js";
 import type { ResolvedColumnSource } from "./columns.js";
 import { loadProjectConfig } from "./config.js";
+import { collectGlossary, loadProviderTerms } from "./glossary.js";
 import { createPluginHost, envSecrets } from "./host.js";
 import { createProjectReader } from "./project-reader.js";
 import { resolveRoles } from "./roles.js";
@@ -150,12 +155,27 @@ export interface Project {
    * ツリーが監視に対応していなければ undefined。
    */
   watchResources(onChange: (resource: ResourceRef) => void): (() => void) | undefined;
-  tokenizer(format?: Format): (text: string) => TextToken[];
+  /** そのフォーマットのリソースの本文を分ける関数（設定の syntaxes か、フォーマットの記法）。 */
+  tokenizer(format?: Format): Tokenizer;
+  /**
+   * すべてのリソースを読んで、用語集を作る（本文はリソースの本文。未保存の編集は含まない）。
+   * 設定の glossaries の用語ソースも毎回呼ぶ（読めないリソースと失敗した用語ソースは、host.log に理由を書いて飛ばす）。
+   */
+  glossary(): Promise<Glossary>;
+  /** 設定の glossaries で選んだ用語ソース（登録されていないものは除く。警告は開いたときに出している）。 */
+  glossaryProviders(): { provider: GlossaryProvider; options: Options }[];
+  /** 用語ソースを呼ぶときに渡す文脈。 */
+  glossaryContext(options: Options): GlossaryProviderContext;
   resolveValidators(): ResolvedValidator[];
   /** 役割の定義（同梱の役割に設定の `roles` を重ねたもの）。 */
   roles(): Record<string, RoleDef>;
   reload(): Promise<void>;
 }
+
+/**
+ * 本文をトークンに分ける関数。usesGlossary は、使う記法のどれかが用語集を使うか（true なら、呼ぶ側が ctx.glossary を用意する）。
+ */
+export type Tokenizer = ((text: string, ctx?: SyntaxContext) => TextToken[]) & { readonly usesGlossary: boolean };
 
 /** 設定の `tree` を省略したときに使うツリー。 */
 export const DEFAULT_TREE: UseRef = { use: "builtin.globTree" };
@@ -177,22 +197,29 @@ export function localDenyKinds(config: ProjectConfig): ExtensionKind[] {
 }
 
 /**
- * 複数の記法を前から順に適用する。前の記法が "text" とした部分だけを次の記法で分ける。
- * 結果は途切れなく並び、つなげると本文全体になる。
+ * 複数の記法を前から順に適用する。前の記法が "text" とした部分（用語の印 term の付いたものを除く）だけを次の記法で分ける。
+ * 結果は途切れなく並び、つなげると本文全体になる。ctx は各記法の tokenize にそのまま渡す
+ * （用語集は、usesGlossary: true の記法にだけ渡す）。
  */
-export function combineSyntaxes(syntaxes: TextSyntax[]): (text: string) => TextToken[] {
-  return (text) => {
+export function combineSyntaxes(syntaxes: TextSyntax[]): Tokenizer {
+  const usesGlossary = syntaxes.some((s) => s.usesGlossary === true);
+  const tokenize = (text: string, ctx?: SyntaxContext): TextToken[] => {
     if (text === "") return [];
     let tokens: TextToken[] = [{ kind: "text", value: text, range: { start: 0, end: text.length } }];
+    const withGlossary: SyntaxContext = {};
+    if (ctx?.language) withGlossary.language = ctx.language;
+    const withoutGlossary: SyntaxContext = { ...withGlossary };
+    if (ctx?.language && ctx.glossary) withGlossary.glossary = ctx.glossary;
     for (const syntax of syntaxes) {
+      const sctx = syntax.usesGlossary === true ? withGlossary : withoutGlossary;
       const next: TextToken[] = [];
       for (const token of tokens) {
-        if (token.kind !== "text") {
+        if (token.kind !== "text" || token.term) {
           next.push(token);
           continue;
         }
         const offset = token.range.start;
-        for (const t of normalizeTokens(syntax.tokenize(token.value), token.value, syntax.id)) {
+        for (const t of normalizeTokens(syntax.tokenize(token.value, sctx), token.value, syntax.id)) {
           next.push({ ...t, range: { start: t.range.start + offset, end: t.range.end + offset } });
         }
       }
@@ -200,6 +227,7 @@ export function combineSyntaxes(syntaxes: TextSyntax[]): (text: string) => TextT
     }
     return tokens;
   };
+  return Object.assign(tokenize, { usesGlossary });
 }
 
 /** 記法の結果の隙間を "text" で埋め、範囲の壊れたものは記法の不具合として例外にする。 */
@@ -358,6 +386,7 @@ function checkConfigRefs(config: ProjectConfig, registry: PluginRegistry): strin
   config.syntaxes?.forEach((s, i) => missing("syntax", s, `syntaxes[${i}]`));
   config.validators?.forEach((v, i) => missing("validator", typeof v === "string" ? v : v.use, `validators[${i}]`));
   config.hooks?.forEach((h, i) => missing("hook", normalizeUse(h).use, `hooks[${i}]`));
+  config.glossaries?.forEach((g, i) => missing("glossary", normalizeUse(g).use, `glossaries[${i}]`));
   for (const [name, ref] of Object.entries(config.sources ?? {})) missing("source", normalizeUse(ref).use, `sources.${name}`);
   return warnings;
 }
@@ -572,7 +601,42 @@ class ProjectImpl implements Project {
     await this.writeBytes(resource, out, opts);
   }
 
-  tokenizer(format?: Format): (text: string) => TextToken[] {
+  async glossary(): Promise<Glossary> {
+    return collectGlossary({
+      resources: () => this.resources(),
+      entries: async (resource) => (await this.readDocument(resource)).document.entries,
+      onResourceError: (resource, err) =>
+        this.host.log(`用語集を作るときに、リソース "${resource.id}" を読めなかったため、その用語は使いません: ${err instanceof Error ? err.message : String(err)}`),
+      languages: this.languages.map((l) => l.id),
+      extraTerms: async () => {
+        const out = [];
+        for (const { provider, options } of this.glossaryProviders()) {
+          try {
+            out.push(...(await loadProviderTerms(provider, this.glossaryContext(options), (m) => this.host.log(m))));
+          } catch (err) {
+            this.host.log(`${err instanceof Error ? err.message : String(err)}（この用語ソースの用語は使いません）`);
+          }
+        }
+        return out;
+      },
+    });
+  }
+
+  glossaryProviders(): { provider: GlossaryProvider; options: Options }[] {
+    const out: { provider: GlossaryProvider; options: Options }[] = [];
+    for (const ref of this.config.glossaries ?? []) {
+      const { use, options } = normalizeUse(ref);
+      const provider = this.registry.get("glossary", use);
+      if (provider) out.push({ provider, options });
+    }
+    return out;
+  }
+
+  glossaryContext(options: Options): GlossaryProviderContext {
+    return { projectRoot: this.root, options, languages: this.languages, host: this.host };
+  }
+
+  tokenizer(format?: Format): Tokenizer {
     let ids: string[] | undefined;
     if (format?.syntax) {
       if (this.registry.get("syntax", format.syntax)) {
@@ -584,8 +648,17 @@ class ProjectImpl implements Project {
         );
       }
     }
-    ids ??= this.config.syntaxes ?? this.registry.list("syntax").map((e) => e.id);
-    const syntaxes = ids.map((id) => this.registry.get("syntax", id)).filter((s): s is TextSyntax => s !== undefined);
+    let syntaxes: TextSyntax[];
+    if (ids === undefined && this.config.syntaxes === undefined) {
+      // 設定に syntaxes がなければ、登録された記法のうち、用語集を使わないものすべて。用語集を使う記法は、syntaxes に書いたときだけ使う
+      // （用語集を作るにはすべてのリソースを読むので、用語集を使わないプロジェクトに、その手間をかけない）。
+      syntaxes = this.registry
+        .list("syntax")
+        .map((e) => e.value)
+        .filter((s) => s.usesGlossary !== true);
+    } else {
+      syntaxes = (ids ?? this.config.syntaxes ?? []).map((id) => this.registry.get("syntax", id)).filter((s): s is TextSyntax => s !== undefined);
+    }
     return combineSyntaxes(syntaxes);
   }
 

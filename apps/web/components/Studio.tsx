@@ -47,6 +47,7 @@ import { UserMenu } from "@/components/web/UserMenu";
 import { canEdit, canRun, canStructure, roleLabel } from "@/lib/client/permissions";
 import { StructureDialog, type StructureRequest } from "@/components/StructureDialog";
 import { openExternal } from "@/lib/client/url";
+import { applyUndo, moveUndo, pushUndo, type UndoEntry, type UndoStacks } from "@/lib/client/undo";
 
 /* メイン画面: 上のバー、左のツリー、右のツールバーと表、下のステータスバー、各種ダイアログ。 */
 
@@ -424,6 +425,24 @@ function StudioInner({
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [pluginsOpen, setPluginsOpen] = useState(false);
   const [problemsOpen, setProblemsOpen] = useState(false);
+  // 開いているファイルの検証の結果の数（下のバーに出す）。統計を読み直すときに、合わせて読み直す。
+  const [resourceIssues, setResourceIssues] = useState<{ resourceId: string; error: number; warning: number; info: number } | null>(null);
+  useEffect(() => {
+    if (!resourceId) return;
+    let cancelled = false;
+    api
+      .stats({ resourceIds: [resourceId] })
+      .then(([s]) => {
+        if (!cancelled && s) setResourceIssues({ resourceId, ...s.issues });
+      })
+      .catch(() => {
+        // 数を出せないだけで、ほかの操作には響かない（ツリーの統計の失敗は、ツリーが知らせる）。
+        if (!cancelled) setResourceIssues(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [api, resourceId, statsToken]);
   const [generate, setGenerate] = useState<GenerateRequest | null>(null);
   const [saveConflicts, setSaveConflicts] = useState<SaveConflict[] | null>(null);
   const [confirmDiscardAll, setConfirmDiscardAll] = useState(false);
@@ -446,6 +465,41 @@ function StudioInner({
   );
   const jobs = useJobs(onJobFinished);
 
+  // ---- 元に戻す・やり直す（自分が画面で変えた列の値と、確定した本文）
+  const [undoStacks, setUndoStacks] = useState<UndoStacks>({ undo: [], redo: [] });
+  const undoBusy = useRef(false);
+  const recordUndo = useCallback((entry: UndoEntry) => setUndoStacks((s) => pushUndo(s, entry)), []);
+  const languageLabel = useCallback((id: string | undefined) => (id === undefined ? "" : (info.languages.find((l) => l.id === id)?.label ?? id)), [info.languages]);
+  /** 記録の説明（「UI_OK の テキスト（日本語）」など）。 */
+  const cellLabel = useCallback(
+    (key: string, gc: GridColumn) => `${key} の ${columnLabel(gc.col)}${gc.language ? `（${languageLabel(gc.language)}）` : ""}`,
+    [languageLabel],
+  );
+  const runUndo = useCallback(
+    async (direction: "undo" | "redo") => {
+      const stack = direction === "undo" ? undoStacks.undo : undoStacks.redo;
+      const entry = stack[stack.length - 1];
+      if (!entry || undoBusy.current) return;
+      undoBusy.current = true;
+      try {
+        const r = await applyUndo(api, entry, direction);
+        setUndoStacks((s) => moveUndo(s, direction));
+        refreshAll();
+        const verb = direction === "undo" ? "元に戻しました" : "やり直しました";
+        if (r.errors.length > 0) {
+          push("error", `${entry.label}: ${r.errors.length} 件を${direction === "undo" ? "元に戻せませんでした" : "やり直せませんでした"}（${r.errors[0]}）`);
+        } else if (r.skipped.length > 0) {
+          push("warning", `${entry.label}: ${r.applied} 件を${verb}。${r.skipped.length} 件は、あとでほかの変更があったため変えていません（${r.skipped.slice(0, 3).join("、")}${r.skipped.length > 3 ? " など" : ""}）`);
+        } else {
+          push("success", `${verb}: ${entry.label}`);
+        }
+      } finally {
+        undoBusy.current = false;
+      }
+    },
+    [api, undoStacks, refreshAll, push],
+  );
+
   // ---- 書き込み
   const patchRow = rows.patchRow;
   const patchCells = useCallback(
@@ -462,6 +516,7 @@ function StudioInner({
       const version = expectedVersion ?? row.cells[gc.cellId]?.version;
       try {
         const cell = await api.setCell({ resourceId, key: row.key, cellId: gc.cellId, value, ...(version !== undefined ? { expectedVersion: version } : {}) });
+        recordUndo({ resourceId, label: cellLabel(row.key, gc), changes: [{ kind: "cell", key: row.key, cellId: gc.cellId, before: row.cells[gc.cellId]?.value ?? null, after: cell.value ?? null }] });
         patchCells(row.key, { [gc.cellId]: cell });
         setStatsToken((t) => t + 1);
         return cell;
@@ -474,7 +529,7 @@ function StudioInner({
         return undefined;
       }
     },
-    [api, resourceId, patchCells, reportError],
+    [api, resourceId, patchCells, reportError, recordUndo, cellLabel],
   );
 
   const onEnumChoose = useCallback((row: RowInfo, gc: GridColumn, value: string) => void setCellValue(row, gc, value), [setCellValue]);
@@ -491,6 +546,16 @@ function StudioInner({
     },
     [resourceId, info, push],
   );
+
+  /** 選んでいるセルのある行（行番号の小さい順）。まだ読み込んでいない行は、読み込む。 */
+  const selectedRowInfos = useCallback(async (): Promise<RowInfo[]> => {
+    const out: RowInfo[] = [];
+    for (const i of selectedRows(selection)) {
+      const r = rowsRef.current.getRow(i) ?? (await rowsRef.current.loadRow(i));
+      if (r) out.push(r);
+    }
+    return out;
+  }, [selection]);
 
   /** 選んでいるセルのある行のキー（行番号の小さい順）。まだ読み込んでいない行は、読み込む。 */
   const selectedKeys = useCallback(async (): Promise<string[]> => {
@@ -606,6 +671,14 @@ function StudioInner({
       const mod = e.ctrlKey || e.metaKey;
       if (!mod) return;
       const k = e.key.toLowerCase();
+      // 元に戻す（Ctrl+Z）・やり直す（Ctrl+Y、Ctrl+Shift+Z）。入力欄の中では、入力欄の元に戻すに任せる。
+      if (k === "z" || k === "y") {
+        const target = e.target as HTMLElement | null;
+        if (anyDialog || target?.closest?.("input, textarea, select, [contenteditable='true']")) return;
+        e.preventDefault();
+        void runUndo(k === "y" || e.shiftKey ? "redo" : "undo");
+        return;
+      }
       if (k === "f" && e.shiftKey) {
         e.preventDefault();
         // プロジェクト全体から探す: 検索の範囲を「全体」にして、検索欄に入る（専用の窓は開かない）。
@@ -633,7 +706,7 @@ function StudioInner({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [save, saveAll, anyDialog, edit, push]);
+  }, [save, saveAll, anyDialog, edit, push, runUndo]);
 
   // 絞り込みで行が減ったら、選択を範囲の中に戻す
   useEffect(() => {
@@ -912,6 +985,12 @@ function StudioInner({
               ) : undefined
             }
             onReload={() => void reload()}
+            undo={{
+              ...(undoStacks.undo.length > 0 ? { undoLabel: undoStacks.undo[undoStacks.undo.length - 1]!.label } : {}),
+              ...(undoStacks.redo.length > 0 ? { redoLabel: undoStacks.redo[undoStacks.redo.length - 1]!.label } : {}),
+              onUndo: () => void runUndo("undo"),
+              onRedo: () => void runUndo("redo"),
+            }}
             onDiscardAll={() => setConfirmDiscardAll(true)}
             {...(resourceId
               ? {
@@ -964,9 +1043,16 @@ function StudioInner({
               layout={layout.all}
               actions={info.actions.filter((a) => a.target === "row" || a.target === "selection" || a.target === "cell")}
               onSetEnum={async (gc, value) => {
-                const keys = await selectedKeys();
+                const targets = await selectedRowInfos();
+                const keys = targets.map((r) => r.key);
                 try {
                   const res = await api.setCells({ resourceId, keys, cellId: gc.cellId, value });
+                  const blocked = new Set(res.blocked);
+                  recordUndo({
+                    resourceId,
+                    label: `${keys.length - blocked.size} 行の ${columnLabel(gc.col)}${gc.language ? `（${languageLabel(gc.language)}）` : ""}`,
+                    changes: targets.filter((r) => !blocked.has(r.key)).map((r) => ({ kind: "cell" as const, key: r.key, cellId: gc.cellId, before: r.cells[gc.cellId]?.value ?? null, after: value })),
+                  });
                   push(res.blocked.length ? "warning" : "success", `${res.updated} 行の「${columnLabel(gc.col)}」を変更しました${res.blocked.length ? `（${res.blocked.length} 行は問題があるため変更していません）` : ""}`);
                   refreshAll();
                 } catch (err) {
@@ -1079,9 +1165,34 @@ function StudioInner({
         <span title={info.storage.path} className={info.storage.shared ? "badge warn" : "badge"}>
           {info.storage.shared ? "共有 DB" : "ローカル DB"}
         </span>
-        <button type="button" className={`btn small ghost${errorCount ? " err" : problemCount ? " warn" : ""}`} onClick={() => setProblemsOpen(true)}>
-          {errorCount > 0 ? `エラー ${errorCount}` : ""} {problemCount - errorCount > 0 ? `警告 ${problemCount - errorCount}` : ""}
-          {problemCount === 0 ? "問題なし" : ""}
+        {resourceId && resourceIssues?.resourceId === resourceId && (
+          <button
+            type="button"
+            className={`btn small ghost${resourceIssues.error ? " err" : resourceIssues.warning ? " warn" : ""}`}
+            aria-pressed={filters.onlyIssues}
+            title="開いているファイルの本文と列を、設定の検証で確かめた結果です。押すと「問題あり」で絞り込みます（もう一度押すと外します）。"
+            onClick={() => setFilters((f) => ({ ...f, onlyIssues: !f.onlyIssues }))}
+          >
+            {resourceIssues.error + resourceIssues.warning + resourceIssues.info === 0
+              ? "このファイルの検証: 問題なし"
+              : `このファイルの検証: ${[
+                  resourceIssues.error > 0 ? `エラー ${resourceIssues.error}` : "",
+                  resourceIssues.warning > 0 ? `警告 ${resourceIssues.warning}` : "",
+                  resourceIssues.info > 0 ? `情報 ${resourceIssues.info}` : "",
+                ]
+                  .filter(Boolean)
+                  .join("・")}`}
+          </button>
+        )}
+        <button
+          type="button"
+          className={`btn small ghost${errorCount ? " err" : problemCount ? " warn" : ""}`}
+          title="設定、プラグインの読み込み、ファイルの形式（読めない行など）の警告とエラーです。本文の検証の結果は含みません。押すと一覧を出します。"
+          onClick={() => setProblemsOpen(true)}
+        >
+          {problemCount === 0
+            ? "設定とファイルの警告: なし"
+            : `設定とファイルの警告: ${[errorCount > 0 ? `エラー ${errorCount}` : "", problemCount - errorCount > 0 ? `警告 ${problemCount - errorCount}` : ""].filter(Boolean).join("・")}`}
         </button>
       </footer>
 
@@ -1105,6 +1216,9 @@ function StudioInner({
             patchCells(key, cells);
             void loadTree();
           }}
+          onTextChanged={(key, before, after) =>
+            recordUndo({ resourceId, label: `${key} の本文（${edit.gc.language ? languageLabel(edit.gc.language) : ""}）`, changes: [{ kind: "text", key, language: edit.gc.language!, before, after }] })
+          }
           onSetCell={(row, gc, value) => setCellValue(row, gc, value)}
           onOpenReview={(row, gc) => setReview({ rowKey: row.key, gc })}
         />

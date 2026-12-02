@@ -1,5 +1,5 @@
 import { vi } from "vitest";
-import type { CellInfo, ExportQueryRequest, ProjectInfo, QueryRequest, RowInfo, RowsRequest, WorkspaceApi } from "@loc-studio/server";
+import type { CellInfo, ExportQueryRequest, GlossaryRequest, ProjectInfo, QueryRequest, RowInfo, RowsRequest, WorkspaceApi } from "@loc-studio/server";
 
 type R<K extends keyof WorkspaceApi> = Awaited<ReturnType<WorkspaceApi[K]>>;
 import type { ClientApi } from "@/lib/client/api";
@@ -130,7 +130,7 @@ export function mockApi(info: ProjectInfo, rowCount = 3) {
     uiState: vi.fn(async (): Promise<R<"uiState">> => ({ state: null })),
     setUiState: vi.fn(async (_params: { state: Record<string, unknown> | null }): Promise<R<"setUiState">> => ({ saved: true })),
     // {name} の形を変数として分ける、簡単な記法。
-    tokens: vi.fn(async ({ texts }: { texts: string[] }): Promise<R<"tokens">> =>
+    tokens: vi.fn(async ({ texts }: { texts: string[]; language?: string }): Promise<R<"tokens">> =>
       texts.map((text) => {
         const out: R<"tokens">[number] = [];
         let pos = 0;
@@ -143,6 +143,8 @@ export function mockApi(info: ProjectInfo, rowCount = 3) {
         return out;
       }),
     ),
+    // 用語集は空（用語を確かめるテストが、戻り値を決める）。
+    glossary: vi.fn(async (_params?: GlossaryRequest): Promise<R<"glossary">> => ({ terms: [] })),
   };
   // モックの形がサービス層（WorkspaceApi）とずれたら、ここで型のエラーになる（メソッドの過不足と、戻り値の形）。
   // 中身のない vi.fn() は、テストが自分で戻り値を決めるメソッド。

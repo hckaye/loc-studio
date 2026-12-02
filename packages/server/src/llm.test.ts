@@ -365,12 +365,18 @@ describe("プラグインの設定（プロンプト、訳し先、比べる原�
     expect(llmSettings.items.map((i) => [i.key, i.type, i.multiline === true, i.stored])).toEqual([
       ["translateTo", "string", false, false],
       ["translatePrompt", "string", true, false],
+      ["translateGlossary", "boolean", false, false],
+      ["translateToLanguage", "string", false, false],
+      ["translateGlossaryPrompt", "string", true, false],
       ["evaluateSource", "string", false, false],
       ["evaluatePrompt", "string", true, false],
     ]);
     expect(llmSettings.items[0]?.value).toBe("日本語");
     expect(String(llmSettings.items[1]?.value)).toContain("ユーザーが送る文章を{to}に翻訳してください。");
-    expect(llmSettings.items[2]?.value).toBeUndefined();
+    expect(llmSettings.items[2]?.value).toBe(true);
+    expect(llmSettings.items[3]?.value).toBeUndefined();
+    expect(llmSettings.items[4]?.value).toBe("次の用語は、用語集の訳語を使って翻訳してください。");
+    expect(llmSettings.items[5]?.value).toBeUndefined();
   });
 
   it("プロンプトと訳し先を変えると、次の生成からその値を送り、生成済みの結果は「変更あり」になる", async () => {

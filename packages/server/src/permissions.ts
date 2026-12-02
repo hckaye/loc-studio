@@ -36,6 +36,7 @@ export const METHOD_CAPABILITIES = {
   query: "view",
   exportQuery: "view",
   tokens: "view",
+  glossary: "view",
   settings: "view",
   plugins: "view",
   pluginSettings: "view",

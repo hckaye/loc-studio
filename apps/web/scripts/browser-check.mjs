@@ -71,6 +71,12 @@ const UI_FILE = path.join(project, "Assets", "Text", "system", "ui.csv");
       : c,
   );
   config.editor = { count: { unit: "width" } };
+  // 用語集: UI_GOLD の行に用語の印を付け、ツリーの外の CSV（用語ソース builtin.csvGlossary）から「所持金」を読む。用語の記法で色分けする。
+  config.syntaxes = [...config.syntaxes, "builtin.glossary"];
+  config.formats = config.formats.map((fm, i) => (i === 0 ? { ...fm, options: { ...fm.options, term: { keys: ["UI_GOLD"] } } } : fm));
+  config.glossaries = [{ use: "builtin.csvGlossary", options: { path: "glossary/terms.csv", key: "ID", text: { ja: "JP", JaEnglish: "EN" } } }];
+  mkdirSync(path.join(project, "glossary"), { recursive: true });
+  writeFileSync(path.join(project, "glossary", "terms.csv"), "ID,JP,EN\nTERM_GOLD,所持金,Gold\n");
   // 日付の列（共有 DB に持つ、行に 1 つの列）。進捗は、原文の文字数で数える。
   config.columns.push({ id: "due", kind: "meta", scope: "entry", type: "date", source: "builtin.db", label: "期日" });
   config.grid = { progressUnit: "characters" };
@@ -206,7 +212,8 @@ window.__t = {
     el.dispatchEvent(new Event("change", { bubbles: true }));
   },
   labeled: (label, root) => (root ?? document).querySelector('[aria-label="' + label + '"]'),
-  keys: () => __t.all("[data-row] .k-key").map((c) => c.textContent.trim()),
+  // キーのセルには、用語の印（「用語」）が並ぶことがあるので、キーの部分だけを読む。
+  keys: () => __t.all("[data-row] .k-key").map((c) => (c.querySelector(".cell-key") ?? c).textContent.trim()),
   toasts: () => __t.all(".toast-msg").map((t) => t.textContent),
 };
 true`;
@@ -371,6 +378,15 @@ try {
   await until(`__t.keys().join(",") === "UI_OK,UI_CANCEL,UI_SAVE_CONFIRM,UI_GOLD"`, "表から行が消える");
   check(true, "行を消すと、リソースと表の両方から消える");
 
+  console.log("== 下のバーの、検証の結果と、設定とファイルの警告 ==");
+  {
+    const footerButtons = () => evaluate(`__t.all("footer button").map((b) => b.textContent.trim())`);
+    await until(`__t.all("footer button").some((b) => b.textContent.trim().startsWith("このファイルの検証:"))`, "下のバーに、このファイルの検証の結果が出る");
+    const labels = await footerButtons();
+    check(labels.some((t) => /^このファイルの検証: (問題なし|.*(エラー|警告|情報) \d)/.test(t)), "このファイルの検証の結果を、重さごとの数で出す", labels);
+    check(labels.some((t) => t.startsWith("設定とファイルの警告:")) && !labels.includes("問題なし"), "設定とファイルの警告は、検証の結果と別の名前で出す（「問題なし」だけの表示はない）", labels);
+  }
+
   console.log("== 絞り込み ==");
   check((await evaluate(`!document.querySelector('select[aria-label="問題の重さ"]')`)) === true, "「問題あり」を押すまで、重さの選択は出ない");
   await click(`__t.button(/^問題あり$/)`, "問題あり");
@@ -395,6 +411,22 @@ try {
   await until(`__t.all('[data-row="0"] .k-enum button')[0].textContent.trim().startsWith("作業中")`, "作業中に変わる");
   check(true, "選べる選択肢は、押すと変わる");
 
+  console.log("== 元に戻す・やり直す ==");
+  await until(`!__t.button(/^元に戻す$/).disabled`, "「元に戻す」が押せるようになる");
+  check((await evaluate(`__t.button(/^元に戻す$/).title`)) === "直前の変更を元に戻す（Ctrl+Z）: UI_OK の テキスト（日本語）", "「元に戻す」の説明に、戻す変更が出る", await evaluate(`__t.button(/^元に戻す$/).title`));
+  await click(`__t.button(/^元に戻す$/)`, "元に戻す");
+  await until(`__t.all('[data-row="0"] .k-enum button')[0].textContent.trim().startsWith("未着手")`, "未着手に戻る");
+  check(true, "「元に戻す」で、ステータスが前の値に戻る");
+  await evaluate(`document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "y", ctrlKey: true, bubbles: true })), true`);
+  await until(`__t.all('[data-row="0"] .k-enum button')[0].textContent.trim().startsWith("作業中")`, "作業中に戻る");
+  check(true, "Ctrl+Y で、元に戻した変更をやり直せる");
+  await evaluate(`document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true })), true`);
+  await until(`__t.all('[data-row="0"] .k-enum button')[0].textContent.trim().startsWith("未着手")`, "Ctrl+Z で未着手に戻る");
+  check(true, "Ctrl+Z で元に戻せる");
+  // あとの確認のために、作業中にしておく。
+  await evaluate(`document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "y", ctrlKey: true, bubbles: true })), true`);
+  await until(`__t.all('[data-row="0"] .k-enum button')[0].textContent.trim().startsWith("作業中")`, "作業中に戻す");
+
   console.log("== 日付の列 ==");
   const dueCell = `document.querySelector('[data-row="0"] .k-string')`;
   await evaluate(`${dueCell}.dispatchEvent(new MouseEvent("dblclick", { bubbles: true })), true`);
@@ -410,12 +442,24 @@ try {
   await until(`__t.keys()[0] === "UI_OK"`, "ui.csv の行が出る");
   check((await evaluate(`${dueCell}.textContent.trim()`)) === "2026-11-15", "リソースを開き直しても、日付が残っている", await evaluate(`${dueCell}.textContent.trim()`));
 
-  console.log("== 編集モーダル（参照の変数、長さの数え方） ==");
+  console.log("== 用語集（行の印） ==");
+  check((await evaluate(`__t.all('[data-row="3"] .k-key .term-badge').map((e) => e.textContent).join(",")`)) === "用語", "用語の印を付けた行のキーに「用語」と出る");
+  check((await evaluate(`__t.all('[data-row="0"] .k-key .term-badge').length`)) === 0, "ほかの行には出ない");
+
+  console.log("== 編集モーダル（参照の変数と用語、長さの数え方） ==");
   // UI_GOLD（4 行目）の、2 つ目の言語（日本語を基にする言語）の本文を開く。
   await evaluate(`__t.all('[data-row="3"] .k-text')[1].dispatchEvent(new MouseEvent("dblclick", { bubbles: true })), true`);
   await until(`!!document.querySelector("#edit-textarea")`, "編集モーダルが開く");
   await until(`!!__t.button(/^\\{gold\\} を本文に入れる$/)`, "原文の変数のボタンが出る");
-  check((await evaluate(`__t.all('[aria-label="参照"] [data-token]').map((e) => e.getAttribute("data-token") + ":" + e.textContent).join(",")`)) === "variable:{gold}", "参照の本文の変数に、種類の印が付く");
+  await until(`!!document.querySelector('[aria-label="参照"] [data-token="term"]')`, "参照の本文の用語に印が付く");
+  check((await evaluate(`__t.all('[aria-label="参照"] [data-token]').map((e) => e.getAttribute("data-token") + ":" + e.textContent).join(",")`)) === "term:所持金,variable:{gold}", "参照の本文の用語と変数に、種類の印が付く");
+  check(
+    (await evaluate(`document.querySelector('[aria-label="参照"] [data-token="term"]').getAttribute("title")`)) === "用語: 英語（日本語から翻訳）では「Gold」",
+    "用語にマウスを置くと、編集中の言語の訳語が出る",
+    await evaluate(`document.querySelector('[aria-label="参照"] [data-token="term"]').getAttribute("title")`),
+  );
+  await until(`!!__t.button(/^訳語「Gold」を本文に入れる$/)`, "「原文の用語」に訳語のボタンが出る");
+  check(true, "用語ソース（ツリーの外の CSV）の用語の訳語が、「原文の用語」に出る");
   await evaluate(`__t.setValue(document.querySelector("#edit-textarea"), "Gold: "), true`);
   await until(`__t.button(/^\\{gold\\} を本文に入れる$/).className.includes("missing")`, "本文にない変数が目立つ");
   check(true, "本文から変数を消すと、ボタンが「まだない」の見た目になる");
@@ -424,6 +468,12 @@ try {
   await click(`__t.button(/^\\{gold\\} を本文に入れる$/)`, "変数のボタン");
   await until(`document.querySelector("#edit-textarea").value === "Gold: {gold}"`, "変数が本文に入る");
   check(true, "ボタンを押すと、変数がカーソルの位置に入る");
+  await evaluate(`__t.setValue(document.querySelector("#edit-textarea"), ": {gold}"), true`);
+  await until(`__t.button(/^訳語「Gold」を本文に入れる$/).className.includes("missing")`, "本文にない訳語が目立つ");
+  await evaluate(`(() => { const ta = document.querySelector("#edit-textarea"); ta.focus(); ta.setSelectionRange(0, 0); return true; })()`);
+  await click(`__t.button(/^訳語「Gold」を本文に入れる$/)`, "訳語のボタン");
+  await until(`document.querySelector("#edit-textarea").value === "Gold: {gold}"`, "訳語が本文に入る");
+  check(true, "訳語のボタンを押すと、訳語がカーソルの位置に入る");
   await click(`__t.button(/^キャンセル/)`, "キャンセル");
   await click(`__t.button(/^破棄して閉じる$/)`, "破棄して閉じる");
   await until(`!document.querySelector("#edit-textarea")`, "編集モーダルが閉じる");
@@ -614,8 +664,12 @@ try {
   await click(`__t.all('[role="dialog"][aria-label="お気に入りの条件"] .menu-item').find((b) => b.textContent.trim() === "韓国語の残り")`, "お気に入りの項目");
   await until(`__t.keys().length === 2`, "お気に入りの条件になる");
   check(true, "お気に入りを選ぶと、保存した条件で絞り込まれる");
-  // あとの確認のために、列の表示を戻す。
+  // 本文だけを表示する。
   await click(`__t.button(/^表示する列を選ぶ/)`, "列");
+  await click(`__t.button(/^本文だけを表示$/)`, "本文だけを表示");
+  await until(`${enumCells} === 0 && document.querySelectorAll('[data-row="0"] .k-review').length === 0`, "ステータスとレビューの列が消える");
+  check((await evaluate(`document.querySelectorAll('[data-row="0"] .k-text').length`)) > 0 && (await evaluate(`__t.button(/^本文だけを表示$/).getAttribute("aria-pressed")`)) === "true", "「本文だけを表示」で、キーと本文の列だけが残る");
+  // あとの確認のために、列の表示を戻す。
   await click(`__t.button(/^すべて表示$/)`, "すべて表示");
   await until(`${enumCells} > 0`, "列が戻る");
   await evaluate(`document.body.dispatchEvent(new MouseEvent("mousedown", { bubbles: true })), true`);
@@ -688,8 +742,17 @@ try {
     await saved("列（戻す）");
     const restored = readConfig();
     check(JSON.stringify(restored.languages) === JSON.stringify(original.languages) && JSON.stringify(restored.formats) === JSON.stringify(original.formats) && JSON.stringify(restored.columns) === JSON.stringify(original.columns), "言語を消し、列の対応と表示名を戻すと、設定ファイルの languages / formats / columns が元の内容に戻る", { languages: restored.languages, formats: restored.formats });
-    await click(`__t.all("button", ${settings}).find((b) => __t.name(b) === "閉じる")`, "設定を閉じる");
+    // 保存していない変更があるまま閉じると、確かめる。
+    await evaluate(`__t.setValue(__t.labeled("ko の表示名", ${settings}), "韓国語（変更）"), true`);
+    await click(`__t.all("button", ${settings}).find((b) => __t.name(b) === "閉じる")`, "設定を閉じる（保存していない変更あり）");
+    await until(`!!document.querySelector('[role="alertdialog"][aria-label="保存していない変更の確認"]')`, "確認が出る");
+    check((await evaluate(`document.querySelector('[role="alertdialog"][aria-label="保存していない変更の確認"]').textContent`)).includes("保存していない変更があります（言語）。破棄して閉じますか？"), "保存していない変更があるまま閉じると、欄の名前を添えて確かめる");
+    await click(`__t.button(/^編集に戻る$/)`, "編集に戻る");
+    check((await evaluate(`__t.labeled("ko の表示名", ${settings}).value`)) === "韓国語（変更）", "「編集に戻る」で、編集が残る");
+    await click(`__t.all("button", ${settings}).find((b) => __t.name(b) === "閉じる")`, "設定を閉じる（もう一度）");
+    await click(`__t.button(/^破棄して閉じる$/)`, "破棄して閉じる");
     await until(`document.querySelectorAll('[role="dialog"]').length === 0 && __t.keys().length === 2`, "設定を閉じると、表に戻る");
+    check(JSON.stringify(readConfig().languages) === JSON.stringify(original.languages), "破棄して閉じると、設定ファイルは変わらない");
     check(true, "設定を変えたあとも、表はそのまま使える（絞り込みも残る）");
   }
 
@@ -1404,8 +1467,16 @@ try {
     check((await evaluate(`${promptField}?.tagName`)) === "TEXTAREA", "プロンプトは、複数行の入力欄で編集できる");
     check(
       JSON.stringify(await evaluate(`[...${llmForm}.querySelectorAll("label")].map((l) => l.textContent.trim())`)) ===
-        JSON.stringify(["機械翻訳: 訳し先の言語", "機械翻訳: プロンプト", "翻訳の評価: 比べる原文の言語", "翻訳の評価: プロンプト"]),
-      "訳し先、機械翻訳のプロンプト、比べる原文の言語、評価のプロンプトの欄が出る",
+        JSON.stringify([
+          "機械翻訳: 訳し先の言語",
+          "機械翻訳: プロンプト",
+          "機械翻訳: 用語集を使う",
+          "機械翻訳: 用語集の訳語の言語",
+          "機械翻訳: 用語集の指示",
+          "翻訳の評価: 比べる原文の言語",
+          "翻訳の評価: プロンプト",
+        ]),
+      "訳し先、機械翻訳のプロンプト、用語集の 3 つ、比べる原文の言語、評価のプロンプトの欄が出る",
     );
     await click(`__t.button(/^既定の文章を入力欄に入れる$/, ${llmForm})`, "既定の文章を入力欄に入れる");
     await until(`${promptField}.value.startsWith("ユーザーが送る文章を{to}に翻訳してください。")`, "既定のプロンプトが入力欄に入る");

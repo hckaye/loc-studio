@@ -12,6 +12,7 @@ async function open(rowIndex = 0, lang = "en", prepare?: (api: ReturnType<typeof
   const onClose = vi.fn();
   const onNavigate = vi.fn();
   const onCellsChanged = vi.fn();
+  const onTextChanged = vi.fn();
   renderWithStudio(
     <EditModal
       resourceId="res.csv"
@@ -23,6 +24,7 @@ async function open(rowIndex = 0, lang = "en", prepare?: (api: ReturnType<typeof
       onClose={onClose}
       onNavigate={onNavigate}
       onCellsChanged={onCellsChanged}
+      onTextChanged={onTextChanged}
       onSetCell={vi.fn(async () => undefined)}
       onOpenReview={vi.fn()}
     />,
@@ -31,7 +33,7 @@ async function open(rowIndex = 0, lang = "en", prepare?: (api: ReturnType<typeof
   );
   const textarea = (await screen.findByRole("textbox", { name: /本文/ })) as HTMLTextAreaElement;
   await waitFor(() => expect(textarea.value).toBe(makeRow(rowIndex).cells[`text@${lang}`]!.value));
-  return { api, onClose, onNavigate, onCellsChanged, textarea };
+  return { api, onClose, onNavigate, onCellsChanged, onTextChanged, textarea };
 }
 
 describe("編集モーダル", () => {
@@ -51,6 +53,24 @@ describe("編集モーダル", () => {
     await waitFor(() => expect(api.setText).toHaveBeenCalledWith({ resourceId: "res.csv", key: "KEY_0", language: "en", value: "Hello", baseValue: "English 0" }));
     await waitFor(() => expect(onClose).toHaveBeenCalled());
     expect(onCellsChanged).toHaveBeenCalledWith("KEY_0", { "text@en": expect.objectContaining({ value: "Hello", draft: true }) }, 1);
+  });
+
+  it("確定すると、元に戻すために、編集を始めたときの本文と確定した本文を知らせる（確定しなければ知らせない）", async () => {
+    const { api, onTextChanged, textarea } = await open();
+    fireEvent.change(textarea, { target: { value: "Hello" } });
+    fireEvent.keyDown(textarea, { key: "Enter", ctrlKey: true });
+    await waitFor(() => expect(api.setText).toHaveBeenCalled());
+    await waitFor(() => expect(onTextChanged).toHaveBeenCalledWith("KEY_0", "English 0", "Hello"));
+    expect(onTextChanged).toHaveBeenCalledTimes(1);
+  });
+
+  it("確定に失敗したら（ほかの人が先に確定した）、知らせない", async () => {
+    const { api, onTextChanged, textarea } = await open(0, "en", (a) => a.setText.mockRejectedValueOnce(new RpcError("setText", "conflict", "ほかの人が先に確定しました", { value: "Other", by: "alice" })));
+    fireEvent.change(textarea, { target: { value: "Hello" } });
+    fireEvent.keyDown(textarea, { key: "Enter", ctrlKey: true });
+    await waitFor(() => expect(api.setText).toHaveBeenCalled());
+    await new Promise((r) => setTimeout(r, 20));
+    expect(onTextChanged).not.toHaveBeenCalled();
   });
 
   it("IME の変換中の Enter / Ctrl+Enter では確定しない", async () => {
@@ -315,6 +335,78 @@ describe("編集モーダル: 参照欄", () => {
     textarea.setSelectionRange(0, 7);
     fireEvent.click(count);
     expect(textarea.value).toBe("{count} {name}0");
+  });
+
+  /** 用語集のある状態にする（基の本文の「王都」と「薬草」が用語。「王都」には英語の訳語がない）。 */
+  const withTerms = (api: ReturnType<typeof mockApi>["api"]) => {
+    withRow({ "text@ja": { value: "王都で薬草を買う" } })(api);
+    api.tokens.mockImplementation(async ({ texts, language }) =>
+      texts.map((text) =>
+        language === "ja" && text === "王都で薬草を買う"
+          ? [
+              { kind: "text", value: "王都", range: { start: 0, end: 2 }, term: { source: "api", key: "CAPITAL" } },
+              { kind: "text", value: "で", range: { start: 2, end: 3 } },
+              { kind: "text", value: "薬草", range: { start: 3, end: 5 }, term: { resourceId: "g.csv", key: "HERB" } },
+              { kind: "text", value: "を買う", range: { start: 5, end: 8 } },
+            ]
+          : [{ kind: "text", value: text, range: { start: 0, end: text.length } }],
+      ),
+    );
+    api.glossary.mockImplementation(async () => ({
+      terms: [
+        { source: "api", key: "CAPITAL", text: { ja: "王都" } },
+        { resourceId: "g.csv", key: "HERB", text: { ja: "薬草", en: "herb" } },
+      ],
+    }));
+  };
+
+  it("基の本文の用語に印を付け、訳語をマウスを置いたときの説明に出す", async () => {
+    const { api } = await open(0, "en", withTerms);
+    // 印はトークンを読んだ時点で、訳語の説明は用語集を読み終えた時点で付く。
+    const marks = () => [...screen.getByRole("region", { name: "参照" }).querySelectorAll("[data-token=term]")].map((e) => [e.textContent, e.getAttribute("title")]);
+    await waitFor(() =>
+      expect(marks()).toEqual([
+        ["王都", "用語集の用語"],
+        ["薬草", "用語: 英語では「herb」"],
+      ]),
+    );
+    // 用語は言語ごとに探すので、基の本文は言語を付けて分ける。用語の表記は、用語集を 2 つの言語に絞って読む。
+    expect(api.tokens).toHaveBeenCalledWith({ resourceId: "res.csv", texts: ["王都で薬草を買う"], language: "ja" });
+    expect(api.glossary).toHaveBeenCalledWith({ languages: ["ja", "en"] });
+  });
+
+  it("「原文の用語」に訳語を並べ、押すと本文のカーソルの位置に入る。訳語のない用語はそうと出す", async () => {
+    const { textarea } = await open(0, "en", withTerms);
+    const herb = await refs().findByRole("button", { name: "訳語「herb」を本文に入れる" });
+    expect(herb.className).toContain("missing");
+    const items = [...screen.getByRole("region", { name: "参照" }).querySelectorAll(".term-item")].map((e) => e.textContent);
+    expect(items).toEqual(["王都→訳語がありません", "薬草→herb"]);
+    textarea.setSelectionRange(0, 0);
+    fireEvent.click(herb);
+    expect(textarea.value).toBe("herbEnglish 0");
+    expect(herb.className).not.toContain("missing");
+  });
+
+  it("基の本文に用語の印がなければ、「原文の用語」を出さず、用語集も読まない", async () => {
+    const { api } = await open();
+    await waitFor(() => expect(refs().getByText("日本語0")).toBeTruthy());
+    expect(refs().queryByText(/原文の用語/)).toBeNull();
+    expect(api.glossary).not.toHaveBeenCalled();
+  });
+
+  it("「原文の用語」は、記法が印を付けた用語だけを並べる（用語集にあっても、印のない用語は出さない）", async () => {
+    await open(0, "en", (api) => {
+      withTerms(api);
+      api.glossary.mockImplementation(async () => ({
+        terms: [
+          { source: "api", key: "CAPITAL", text: { ja: "王都" } },
+          { resourceId: "g.csv", key: "HERB", text: { ja: "薬草", en: "herb" } },
+          { resourceId: "g.csv", key: "WHOLE", text: { ja: "王都で薬草を買う", en: "Buy herbs in the capital" } },
+        ],
+      }));
+    });
+    await refs().findByRole("button", { name: "訳語「herb」を本文に入れる" });
+    expect([...screen.getByRole("region", { name: "参照" }).querySelectorAll(".term-item")].map((e) => e.textContent)).toEqual(["王都→訳語がありません", "薬草→herb"]);
   });
 
   it("変数のない原文では、差し込みのボタンを出さない", async () => {

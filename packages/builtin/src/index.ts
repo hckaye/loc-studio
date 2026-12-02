@@ -1,5 +1,6 @@
 import type { Plugin } from "@loc-studio/sdk";
 import { csvFormat, tsvFormat } from "./csv.js";
+import { csvGlossary } from "./csv-glossary.js";
 import { dbSource } from "./db-source.js";
 import { builtinColumns } from "./default-columns.js";
 import { globTree } from "./glob-tree.js";
@@ -8,6 +9,7 @@ import { builtinSyntaxes } from "./syntax.js";
 import { builtinValidators } from "./validators.js";
 
 export * from "./csv.js";
+export * from "./csv-glossary.js";
 export * from "./db-source.js";
 export * from "./default-columns.js";
 export * from "./glob-tree.js";
@@ -28,4 +30,5 @@ export const builtinPlugin: Plugin = {
   validators: builtinValidators,
   sources: [dbSource, reviewSource],
   columns: builtinColumns,
+  glossaries: [csvGlossary],
 };

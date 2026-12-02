@@ -34,6 +34,17 @@ describe("設定ファイルの信頼の対象", () => {
     expect(cand({ tree: { use: "builtin.globTree" }, languages: [{ id: "ja", label: "日本語" }] })!.hash).toBe(h);
   });
 
+  it("用語ソース（glossaries）は確認の対象で、要約に実装と options を出し、秘密情報の注意書きを付ける", () => {
+    const c = cand({ languages: [], glossaries: [{ use: "mystudio.termApi", options: { url: "https://terms.example.com/v1" } }] });
+    expect(c).toBeDefined();
+    const rows = (c!.summary ?? []).map((r) => [r.label, r.value]);
+    expect(rows).toContainEqual(["用語ソース[0]", "mystudio.termApi"]);
+    expect(rows).toContainEqual(["用語ソース[0] の options.url", '"https://terms.example.com/v1"']);
+    expect(rows.map((r) => r[0])).toContain("秘密情報");
+    const base = { languages: [], glossaries: [{ use: "builtin.csvGlossary", options: { path: "a.csv" } }] };
+    expect(cand({ ...base, glossaries: [{ use: "builtin.csvGlossary", options: { path: "b.csv" } }] })!.hash).not.toBe(cand(base)!.hash);
+  });
+
   it("秘密情報の名前らしい項目だけに注意書きを付ける（ただの key や hotkey には付けない）", () => {
     const c = cand({
       languages: [],

@@ -19,6 +19,7 @@ import type {
   ParsedDocument,
   ResourceRef,
 } from "@loc-studio/sdk";
+import picomatch from "picomatch";
 import { decodeText, encodeText, parseEncodingOption } from "./encoding.js";
 import type { TextEncoding } from "./encoding.js";
 
@@ -36,6 +37,12 @@ export interface DelimitedOptions {
   columns?: Record<string, string>;
   /** 安定 ID の列の見出し。 */
   stableId?: string;
+  /**
+   * 用語の印（EntryData.term）の付け方。どちらかに当てはまる行を用語にする。
+   * - column: この見出しの列の値が、空でなく、"0"・"false"・"no"・"off"（大文字小文字は問わない）でない行。
+   * - keys: キーが、どれかの glob（* ? が使える）に合う行。
+   */
+  term?: { column?: string; keys?: string[] };
   /** 区切り文字。フォーマットの既定を上書きする。 */
   delimiter?: string;
   /**
@@ -220,6 +227,7 @@ interface ResolvedOptions {
   text?: Record<string, string>;
   columns?: Record<string, string>;
   stableId?: string;
+  term?: { column?: string; keys?: (key: string) => boolean };
   delimiter: string;
   addColumns: AddColumnsMode;
   encoding: TextEncoding | "auto";
@@ -248,6 +256,34 @@ function readOptionalString(value: unknown, name: string, resource: ResourceRef)
   return value;
 }
 
+/** 設定の term を読む。 */
+function readTermOption(value: unknown, resource: ResourceRef): ResolvedOptions["term"] {
+  if (value === undefined) return undefined;
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    throw new Error(`設定の term はオブジェクト（{ "column": "見出し", "keys": ["TERM_*"] }）で指定してください（${resource.path}）。`);
+  }
+  const o = value as Record<string, unknown>;
+  for (const k of Object.keys(o)) {
+    if (k !== "column" && k !== "keys") throw new Error(`設定の term に知らない項目 "${k}" があります（使えるのは column と keys）（${resource.path}）。`);
+  }
+  const term: NonNullable<ResolvedOptions["term"]> = {};
+  const column = readOptionalString(o.column, "term.column", resource);
+  if (column !== undefined) term.column = column;
+  if (o.keys !== undefined) {
+    if (!Array.isArray(o.keys) || o.keys.some((k) => typeof k !== "string" || k === "")) {
+      throw new Error(`設定の term.keys は、空でない文字列（glob）の配列で指定してください（${resource.path}）。`);
+    }
+    if (o.keys.length > 0) term.keys = picomatch(o.keys as string[], { dot: true });
+  }
+  return term;
+}
+
+/** 用語の印の列の値が「印あり」か（空、"0"、"false"、"no"、"off" は印なし）。 */
+export function isTermMark(value: string): boolean {
+  const v = value.trim().toLowerCase();
+  return v !== "" && v !== "0" && v !== "false" && v !== "no" && v !== "off";
+}
+
 function resolveOptions(ctx: FormatContext, defaultDelimiter: string): ResolvedOptions {
   const o = ctx.options ?? {};
   const r = ctx.resource;
@@ -270,6 +306,8 @@ function resolveOptions(ctx: FormatContext, defaultDelimiter: string): ResolvedO
   if (columns !== undefined) resolved.columns = columns;
   const stableId = readOptionalString(o.stableId, "stableId", r);
   if (stableId !== undefined) resolved.stableId = stableId;
+  const term = readTermOption(o.term, r);
+  if (term !== undefined) resolved.term = term;
   return resolved;
 }
 
@@ -299,6 +337,8 @@ interface Layout {
   /** "列 ID" / "列 ID@言語 ID" → 列。 */
   meta: Map<string, ColumnMap & { column: string; language?: string }>;
   stableId?: ColumnMap;
+  /** 用語の印の列（設定の term.column）。 */
+  term?: ColumnMap;
 }
 
 function buildLayout(headers: string[], opts: ResolvedOptions, ctx: FormatContext): Layout {
@@ -333,6 +373,7 @@ function buildLayout(headers: string[], opts: ResolvedOptions, ctx: FormatContex
 
   const layout: Layout = { headers, keyHeader: keyCol.header, keyIndex: keyCol.index, text, meta };
   if (opts.stableId !== undefined) layout.stableId = find(opts.stableId);
+  if (opts.term?.column !== undefined) layout.term = find(opts.term.column);
   return layout;
 }
 
@@ -407,6 +448,7 @@ function parseDocument(input: Uint8Array, ctx: FormatContext, defaultDelimiter: 
   for (const col of layout.text.values()) if (col.index < 0) missing.push(col.header);
   for (const col of layout.meta.values()) if (col.index < 0) missing.push(col.header);
   if (layout.stableId && layout.stableId.index < 0) missing.push(layout.stableId.header);
+  if (layout.term && layout.term.index < 0) missing.push(layout.term.header);
   for (const header of missing) {
     diagnostics.push({
       severity: "warning",
@@ -453,6 +495,7 @@ function parseDocument(input: Uint8Array, ctx: FormatContext, defaultDelimiter: 
       const sid = cellValue(rec, layout.stableId.index);
       if (sid !== "") entry.stableId = sid;
     }
+    if ((layout.term && layout.term.index >= 0 && isTermMark(cellValue(rec, layout.term.index))) || opts.term?.keys?.(key)) entry.term = true;
     entries.push(entry);
   }
   return { entries, diagnostics };
@@ -843,6 +886,11 @@ function createDocument(entries: EntryData[], ctx: FormatContext, defaultDelimit
   if (opts.stableId !== undefined) {
     headers.push(opts.stableId);
     getters.push((e) => e.stableId);
+  }
+  // 用語の印の列も見出しに入れる（あとから印を付けられるように）。ファイル内の列と同じ見出しなら、重ねて足さない。
+  if (opts.term?.column !== undefined && !headers.includes(opts.term.column)) {
+    headers.push(opts.term.column);
+    getters.push((e) => (e.term ? "1" : ""));
   }
 
   const lines: string[] = [headers.map((h) => toRaw(h, delim, false)).join(delim)];

@@ -9,8 +9,8 @@ import type { ColumnDef, LanguageDef, LanguageId, ResourceRef, RowSnapshot, Seve
 import type { CellValidation, ResolvedIssue, ResolvedValidator, ValidationTarget } from "./types.js";
 
 export interface RunValidatorsOptions {
-  /** 本文をトークンに分ける（プロジェクトの記法）。 */
-  tokenize(text: string): TextToken[];
+  /** 本文をトークンに分ける（プロジェクトの記法）。language はその本文の言語（用語の色分けに使う）。 */
+  tokenize(text: string, language?: LanguageDef): TextToken[];
   signal?: AbortSignal;
   onProgress?(done: number, total: number): void;
 }
@@ -97,12 +97,14 @@ export async function runValidators(
   throwIfAborted(signal);
 
   // 同じ本文（原文は多くの言語で共有される）を何度も分けないよう、実行中だけ覚えておく。
+  // 用語は言語ごとに違うので、鍵に言語を入れる。
   const tokenCache = new Map<string, TextToken[]>();
-  const tokensOf = (text: string): TextToken[] => {
-    let tokens = tokenCache.get(text);
+  const tokensOf = (text: string, language: LanguageDef | undefined): TextToken[] => {
+    const key = `${language?.id ?? ""}\u0000${text}`;
+    let tokens = tokenCache.get(key);
     if (!tokens) {
-      tokens = opts.tokenize(text);
-      tokenCache.set(text, tokens);
+      tokens = opts.tokenize(text, language);
+      tokenCache.set(key, tokens);
     }
     return tokens;
   };
@@ -118,7 +120,7 @@ export async function runValidators(
         entry: target.entry,
         column: target.column,
         value: target.value,
-        tokens: tokensOf(target.value),
+        tokens: tokensOf(target.value, target.language),
         row: target.row,
       };
       if (target.language) ctxBase.language = target.language;
@@ -127,7 +129,7 @@ export async function runValidators(
         ctxBase.base = {
           language: target.base.language,
           value: target.base.value,
-          tokens: tokensOf(target.base.value),
+          tokens: tokensOf(target.base.value, target.base.language),
         };
       }
       for (const rv of applicable) {

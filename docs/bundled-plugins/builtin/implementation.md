@@ -37,7 +37,8 @@ export const builtinPlugin: Plugin = {
 | `src/glob-tree.ts` | ツリー `builtin.globTree`。`listGlobTree`、`readGlobTreeFile` | `glob-tree.test.ts` |
 | `src/csv.ts` | フォーマット `builtin.csv` / `builtin.tsv`。`createDelimitedFormat`、`readDelimitedHeader` | `csv.test.ts`、`csv.perf.test.ts` |
 | `src/encoding.ts` | 文字コードの読み書き（`decodeText`、`encodeText`、`parseEncodingOption`）。`index.ts` からは書き出していない | `encoding.test.ts` |
-| `src/syntax.ts` | 記法 3 つ | `syntax.test.ts` |
+| `src/syntax.ts` | 記法 4 つ（用語の `builtin.glossary` を含む） | `syntax.test.ts` |
+| `src/csv-glossary.ts` | 用語ソース `builtin.csvGlossary` | `csv-glossary.test.ts` |
 | `src/validators.ts` | バリデータ 5 つ | `validators.test.ts` |
 | `src/db-source.ts` | 列ソース `builtin.db`。`namespaceOption` | `db-source.test.ts` |
 | `src/review-source.ts` | 列ソース `builtin.reviews` | `review-source.test.ts` |
@@ -53,6 +54,7 @@ export const builtinPlugin: Plugin = {
 - 版は、`stat` の `mtimeNs` と `size` を 36 進数にして `-` でつないだ文字列です。`fileRevision` は、ファイルがなければ `undefined` を返します。`readFileWithRevision` は、1 つのファイルハンドルで `stat` と `readFile` を呼びます。
 - `write` は、同じフォルダに `.<ファイル名>.<乱数>.tmp` を書き、`expectedRevision` があれば `fileRevision` と比べてから、`rename` します。失敗したら一時ファイルを消します。`RevisionConflictError` は、そのまま投げ直します。ほかの失敗は、ファイルのパスを添えた `Error` にします。
 - `create` は、パスの形（空でない、`\` を含まない、`.` や `..` や空の部分がない）と、ツリーの対象に入ることを確かめてから、`writeFile` の `flag: "wx"` で書きます。`EEXIST` は「… はすでにあります。」にします。
+- `glossaryMatcher(options)` が `glossary` の glob の照合の関数を作り、`resourceRef` が、合うリソースに `glossary: true` を付けます。`list`（`walk`）と `create` の両方が `resourceRef` を通ります。
 
 ## csv.ts
 
@@ -74,6 +76,8 @@ export const builtinPlugin: Plugin = {
 
 - `resolveOptions(ctx, defaultDelimiter)` が、`ctx.options` の形を確かめて、`ResolvedOptions` にします。型の合わない値は、リソースのパスを添えた例外です。`encoding` は `parseEncodingOption` に渡します。
 - `buildLayout(headers, opts, ctx)` が、見出しと設定から `Layout` を作ります。`Layout` は、キーの列の位置、言語ごとの本文の列（`text`）、ファイルの中の列（`meta`。キーは `列 ID` か `列 ID@言語 ID`）、安定 ID の列を持ちます。見出しにない列は、位置が `-1` です。`text` に対応のない言語は、言語 ID と同じ見出しを探します。
+
+`readTermOption` が `term` を読み、`keys` は picomatch の照合の関数にします。印の列は `buildLayout` が `layout.term` に置きます。印の値の判定は `isTermMark` です。新規作成（`createDocument`）は、印の列の見出しも入れます（ファイル内の列と同じ見出しなら重ねません）。
 
 ### 解析（parseDocument）
 
@@ -114,7 +118,9 @@ export const builtinPlugin: Plugin = {
 
 ## syntax.ts
 
-`tokenizeWith(text, pattern, kind, accept)` が、3 つの記法に共通の処理です。正規表現に一致した部分を `kind` のトークンにし、間を `text` のトークンで埋めます。`accept` が `false` を返した一致は、トークンにせず本文に含めます（`builtin.printf` が `%%` に使います）。空の文字列には、空の配列を返します。
+`builtin.glossary` は、`ctx.glossary.find(text, ctx.language.id)` の結果を、`term` 付きの `text` のトークンにします。隙間はコアが埋めます。
+
+`tokenizeWith(text, pattern, kind, accept)` が、ほかの 3 つの記法に共通の処理です。正規表現に一致した部分を `kind` のトークンにし、間を `text` のトークンで埋めます。`accept` が `false` を返した一致は、トークンにせず本文に含めます（`builtin.printf` が `%%` に使います）。空の文字列には、空の配列を返します。
 
 ## validators.ts
 

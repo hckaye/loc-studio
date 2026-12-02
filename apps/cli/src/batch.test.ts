@@ -647,3 +647,52 @@ describe("query", () => {
     expect((await cli(["query"], ["--group-by", "textStatus"])).code).toBe(2);
   });
 });
+
+describe("glossary", () => {
+  beforeEach(async () => {
+    const dir = path.join(project, "Assets", "Glossary");
+    await import("node:fs/promises").then((fs) => fs.mkdir(dir, { recursive: true }));
+    await writeFile(path.join(dir, "terms.csv"), "ID,JP,EN,CN,KR\nTERM_HERB,薬草,herb,药草,약초\nTERM_CLINIC,診療所,clinic,,\n");
+    const file = path.join(project, "loc-studio.project.json");
+    const config = JSON.parse(await readFile(file, "utf8")) as Record<string, any>;
+    config.tree = { use: "builtin.globTree", options: { include: ["Assets/Text/**/*.csv", "Assets/Glossary/**/*.csv"], glossary: ["Assets/Glossary/**"] } };
+    await writeFile(file, JSON.stringify(config, null, 2));
+  });
+
+  it("用語の一覧を、表記とリソースと一緒に出す", async () => {
+    const r = await cli(["glossary"]);
+    expect(r).toMatchObject({ code: 0, stderr: "" });
+    expect(r.stdout).toBe(
+      [
+        "用語: 2 件",
+        "  TERM_HERB  ja: 薬草  JaEnglish: herb  zh-Hans: 药草  ko: 약초  （Assets/Glossary/terms.csv）",
+        "  TERM_CLINIC  ja: 診療所  JaEnglish: clinic  （Assets/Glossary/terms.csv）",
+        "",
+      ].join("\n"),
+    );
+  });
+
+  it("--find と --language で、本文に出てくる用語だけを出す。--json では位置も出す", async () => {
+    const r = await cli(["glossary", "--find", "診療所の薬草", "--language", "ja", "--languages", "ja,ko", "--json"]);
+    expect(r.code).toBe(0);
+    expect(JSON.parse(r.stdout)).toEqual({
+      terms: [
+        { resourceId: "Assets/Glossary/terms.csv", key: "TERM_CLINIC", text: { ja: "診療所" } },
+        { resourceId: "Assets/Glossary/terms.csv", key: "TERM_HERB", text: { ja: "薬草", ko: "약초" } },
+      ],
+      matches: [
+        { start: 0, end: 3, term: 0 },
+        { start: 4, end: 6, term: 1 },
+      ],
+    });
+  });
+
+  it("--find だけ、知らない言語は、使い方の誤りとして終了コード 2 で終わる", async () => {
+    const onlyFind = await cli(["glossary", "--find", "薬草"]);
+    expect(onlyFind.code).toBe(2);
+    expect(onlyFind.stderr).toContain("--find と --language は、一緒に指定してください");
+    const unknown = await cli(["glossary", "--find", "薬草", "--language", "fr"]);
+    expect(unknown.code).toBe(2);
+    expect(unknown.stderr).toContain("fr");
+  });
+});

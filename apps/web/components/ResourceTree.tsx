@@ -226,6 +226,11 @@ export function ResourceTree({ nodes, selected, onSelect, statsToken, onError, o
             title={`${n.resource?.path ?? n.name}${st ? `（${st.entries} 件）` : ""}`}
           >
             <span className="tree-name">{n.name}</span>
+            {n.resource?.glossary && (
+              <span className="tree-glossary" title="用語集のリソースです（すべての行が用語）">
+                用語集
+              </span>
+            )}
             {n.unsaved ? (
               <span className="tree-unsaved" title={`未保存 ${n.unsaved} 件`} aria-label={`未保存 ${n.unsaved} 件`}>
                 ●{n.unsaved}

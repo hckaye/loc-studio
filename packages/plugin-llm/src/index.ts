@@ -1,7 +1,7 @@
 import type { Plugin, PluginSetupContext } from "@loc-studio/sdk";
 import { DEFAULT_API_KEY_SECRET } from "./chat.js";
 import { createEvaluateGenerator, DEFAULT_EVALUATE_PROMPT, EVALUATE_ID } from "./evaluate.js";
-import { createTranslateGenerator, DEFAULT_TRANSLATE_PROMPT, DEFAULT_TRANSLATE_TO, TRANSLATE_ID } from "./translate.js";
+import { createTranslateGenerator, DEFAULT_TRANSLATE_GLOSSARY_PROMPT, DEFAULT_TRANSLATE_PROMPT, DEFAULT_TRANSLATE_TO, TRANSLATE_ID } from "./translate.js";
 
 export * from "./chat.js";
 export * from "./evaluate.js";
@@ -36,6 +36,27 @@ export function llmPlugin(setup: PluginSetupContext): Plugin {
         type: "string",
         multiline: true,
         default: DEFAULT_TRANSLATE_PROMPT,
+      },
+      {
+        key: "translateGlossary",
+        label: "機械翻訳: 用語集を使う",
+        description: "本文に用語集の用語が出てくれば、その用語と訳語をプロンプトに足します。生成器の options に glossary があれば、そちらを使います。",
+        type: "boolean",
+        default: true,
+      },
+      {
+        key: "translateToLanguage",
+        label: "機械翻訳: 用語集の訳語の言語",
+        description: "用語集から訳語として渡す表記の言語の ID です（訳し先の言語）。空なら、用語のほかの言語の表記をすべて渡します。生成器の options に toLanguage があれば、そちらを使います。",
+        type: "string",
+      },
+      {
+        key: "translateGlossaryPrompt",
+        label: "機械翻訳: 用語集の指示",
+        description: "用語の一覧の前に置く指示です。変えると、用語の出てくる行の生成済みの結果は「変更あり」になります。",
+        type: "string",
+        multiline: true,
+        default: DEFAULT_TRANSLATE_GLOSSARY_PROMPT,
       },
       {
         key: "evaluateSource",

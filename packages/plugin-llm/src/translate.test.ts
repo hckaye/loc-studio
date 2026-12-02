@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { createGlossary } from "@loc-studio/core";
 import llmPluginDefault, { createTranslateGenerator, DEFAULT_TRANSLATE_PROMPT, llmPlugin } from "./index.js";
 import { bodyOf, cellOf, failure, headerOf, makeCtx, reply, settingsOf } from "./testing.js";
 
@@ -13,7 +14,7 @@ const defaults = { translateTo: "日本語", translatePrompt: DEFAULT_TRANSLATE_
 const gen = createTranslateGenerator(settingsOf(defaults));
 
 describe("plugin", () => {
-  it("生成器 2 つ、列 2 つ、設定 4 つを公開する", () => {
+  it("生成器 2 つ、列 2 つ、設定 7 つを公開する", () => {
     const plugin = llmPlugin({ settings: settingsOf(defaults) });
     expect(plugin.name).toBe("@loc-studio/plugin-llm");
     expect(plugin.generators?.map((g) => g.id)).toEqual(["llm.translate", "llm.evaluate"]);
@@ -32,12 +33,18 @@ describe("plugin", () => {
     expect(plugin.settings?.map((s) => [s.key, s.type, s.multiline === true])).toEqual([
       ["translateTo", "string", false],
       ["translatePrompt", "string", true],
+      ["translateGlossary", "boolean", false],
+      ["translateToLanguage", "string", false],
+      ["translateGlossaryPrompt", "string", true],
       ["evaluateSource", "string", false],
       ["evaluatePrompt", "string", true],
     ]);
     expect(plugin.settings?.[0]?.default).toBe("日本語");
     expect(plugin.settings?.[1]?.default).toBe(DEFAULT_TRANSLATE_PROMPT);
-    expect(plugin.settings?.[2]?.default).toBeUndefined();
+    expect(plugin.settings?.[2]?.default).toBe(true);
+    expect(plugin.settings?.[3]?.default).toBeUndefined();
+    expect(plugin.settings?.[4]?.default).toBe("次の用語は、用語集の訳語を使って翻訳してください。");
+    expect(plugin.settings?.[5]?.default).toBeUndefined();
     expect(llmPluginDefault).toBe(llmPlugin);
   });
 
@@ -291,5 +298,82 @@ describe("run: 中断", () => {
     );
     await expect(gen.run([{ text: "a" }], ctx)).rejects.toThrow("cancelled");
     expect(calls).toHaveLength(1);
+  });
+});
+
+describe("用語集", () => {
+  const glossary = createGlossary([
+    { resourceId: "g.csv", key: "HERB", text: { ja: "薬草", en: "herb", ko: "약초" } },
+    { source: "api", key: "CAPITAL", text: { ja: "王都", en: "capital" } },
+    { resourceId: "g.csv", key: "JA_ONLY", text: { ja: "診療所" } },
+  ]);
+  const withGlossary = (texts: Record<string, string>, options: Record<string, unknown> = {}) => ({ ...cellOf({ id: "ja" }, texts, options), glossary });
+
+  it("用語集を受け取る生成器として登録されている", () => {
+    expect(gen.usesGlossary).toBe(true);
+  });
+
+  it("訳語の言語が決まっていなければ、本文に出てくる用語の、ほかの言語の表記をすべて入力に入れる（表記がほかにない用語は入れない）", () => {
+    expect(gen.input(withGlossary({ ja: "王都の診療所で薬草と薬草を買う" }))).toEqual({
+      text: "王都の診療所で薬草と薬草を買う",
+      language: "ja",
+      extra: {
+        glossary: [
+          { source: "王都", forms: { en: "capital" } },
+          { source: "薬草", forms: { en: "herb", ko: "약초" } },
+        ],
+      },
+    });
+  });
+
+  it("訳語の言語（options.toLanguage、なければ設定の translateToLanguage）が決まっていれば、その言語の表記を訳語として入れる", () => {
+    expect(gen.input(withGlossary({ ja: "王都で薬草" }, { toLanguage: "ko" }))?.extra).toEqual({ glossary: [{ source: "薬草", target: "약초" }] });
+    const fromSetting = createTranslateGenerator(settingsOf({ ...defaults, translateToLanguage: "en" }));
+    expect(fromSetting.input(withGlossary({ ja: "王都で薬草" }))?.extra).toEqual({
+      glossary: [
+        { source: "王都", target: "capital" },
+        { source: "薬草", target: "herb" },
+      ],
+    });
+  });
+
+  it("本文に用語がなければ、入力に何も足さない（用語集を使う前の結果を、そのまま使える）", () => {
+    expect(gen.input(withGlossary({ ja: "こんにちは" }))).toEqual({ text: "こんにちは", language: "ja" });
+  });
+
+  it("用語集を使わない設定（translateGlossary: false か options.glossary: false）では、用語を入れない", () => {
+    const off = createTranslateGenerator(settingsOf({ ...defaults, translateGlossary: false }));
+    expect(off.input(withGlossary({ ja: "薬草" }))).toEqual({ text: "薬草", language: "ja" });
+    expect(gen.input(withGlossary({ ja: "薬草" }, { glossary: false }))).toEqual({ text: "薬草", language: "ja" });
+    // options の true は、設定の false より優先する。
+    expect(off.input(withGlossary({ ja: "薬草" }, { glossary: true }))?.extra).toBeDefined();
+  });
+
+  it("用語集の指示を既定から変えると、用語のある入力にだけ、その指示が入る", () => {
+    const custom = createTranslateGenerator(settingsOf({ ...defaults, translateGlossaryPrompt: "用語集どおりに訳す。" }));
+    expect(custom.input(withGlossary({ ja: "薬草" }))?.extra).toEqual({ glossary: [{ source: "薬草", forms: { en: "herb", ko: "약초" } }], glossaryPrompt: "用語集どおりに訳す。" });
+    expect(custom.input(withGlossary({ ja: "こんにちは" }))?.extra).toBeUndefined();
+  });
+
+  it("入力の用語を、指示と一緒にプロンプトの後ろに足して送る（まとめて送るときは、重なりを除いて 1 回ずつ）", async () => {
+    const { ctx, calls } = makeCtx(reply('[{"id": 1, "translation": "A"}, {"id": 2, "translation": "B"}]'), baseOptions);
+    await gen.run(
+      [
+        { text: "王都", language: "ja", extra: { glossary: [{ source: "王都", target: "capital" }] } },
+        { text: "王都で薬草", language: "ja", extra: { glossary: [{ source: "王都", target: "capital" }, { source: "薬草", forms: { en: "herb", ko: "약초" } }] } },
+      ],
+      ctx,
+    );
+    const system = bodyOf(calls[0]).messages[0]?.content ?? "";
+    expect(system).toContain(
+      [DEFAULT_TRANSLATE_PROMPT.replace("{to}", "日本語"), "次の用語は、用語集の訳語を使って翻訳してください。", "- 王都 → capital", "- 薬草: en「herb」、ko「약초」"].join("\n"),
+    );
+    expect(system.split("- 王都 → capital").length).toBe(2);
+  });
+
+  it("用語のない入力では、プロンプトに用語集の指示を足さない", async () => {
+    const { ctx, calls } = makeCtx(reply("x"), baseOptions);
+    await gen.run([{ text: "a" }], ctx);
+    expect(bodyOf(calls[0]).messages[0]?.content).toBe(DEFAULT_TRANSLATE_PROMPT.replace("{to}", "日本語"));
   });
 });

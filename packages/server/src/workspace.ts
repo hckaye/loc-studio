@@ -32,6 +32,7 @@ import { textHash } from "./hash.js";
 import { history, textVersion } from "./history.js";
 import { info, plugins } from "./plugins-api.js";
 import { tokens, validateText } from "./issues.js";
+import { glossary } from "./glossary.js";
 import { forwardReview, postReview, reviews } from "./reviews.js";
 import { rowDetail, rows, stats, tree } from "./rows.js";
 import { search } from "./search.js";
@@ -216,6 +217,7 @@ async function openFull(opts: WorkspaceOptions): Promise<Workspace> {
           return { resource: doc.resource, entries: doc.entries };
         },
         draftText: (resourceId, key, language) => opened().drafts.get(resourceId, key, language)?.value,
+        glossary: () => opened().glossary(),
       }),
     });
     const project: Project = await openProject(root, {
@@ -292,6 +294,7 @@ function makeWorkspace(ctx: WsContext, sensitive: { prefix: string; label: strin
     query: live(async (p) => query(ctx, p)),
     exportQuery: live(async (p) => exportQuery(ctx, p)),
     tokens: live(async (p) => tokens(ctx, p)),
+    glossary: live(async (p) => glossary(ctx, p ?? {})),
     settings: live(async () => settings(ctx)),
     plugins: live(async () => plugins(ctx)),
     pluginSettings: live(async () => pluginSettings(ctx)),

@@ -217,6 +217,7 @@ function rowInfo(doc: DocState, data: EntryData, cells: RowInfo["cells"]): RowIn
   const row: RowInfo = { key: data.key, index: doc.index.get(data.key) ?? -1, cells };
   if (data.location?.line !== undefined) row.line = data.location.line;
   if (data.stableId !== undefined) row.stableId = data.stableId;
+  if (doc.resource.glossary === true || data.term === true) row.term = true;
   return row;
 }
 

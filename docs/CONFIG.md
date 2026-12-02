@@ -76,7 +76,7 @@ BOM のあるファイル、コメントのあるファイル、知らないキ�
 
 `loc-studio.project.json` も、画面のローカルモードでは信頼の確認の対象です。設定ファイルは、データの保存先、読み込むプラグインのフォルダ、生成器などの接続先、使う環境変数を決めます。確認なしで使うと、フォルダを開いただけで、設定に書かれた接続先へ環境変数の値を送らせたり、他人の用意した接続先を生成器に使わせたりできてしまうためです。
 
-確認するのは基盤の項目です。`storage`、`pluginDirs`、`tree`、`formats`、`syntaxes`、`sources`、`generators`、`actions`、`hooks`、`review` の 10 のキーの中身（キーの順をそろえた形）と、ファイル全体で参照している `${env:NAME}` の名前の一覧を合わせて、ハッシュにします。信頼は、このハッシュごとに、この PC のローカル設定 `plugins.trust` に記録します。
+確認するのは基盤の項目です。`storage`、`pluginDirs`、`tree`、`formats`、`syntaxes`、`sources`、`generators`、`actions`、`hooks`、`glossaries`、`review` の 11 のキーの中身（キーの順をそろえた形）と、ファイル全体で参照している `${env:NAME}` の名前の一覧を合わせて、ハッシュにします。信頼は、このハッシュごとに、この PC のローカル設定 `plugins.trust` に記録します。
 
 - 基盤の項目か `${env:NAME}` の参照が 1 つでもあれば、そのプロジェクトを最初に開いたときに 1 回確認します。`tree` や `formats` を書いたプロジェクトは、どれも確認の対象です。どちらもなければ、確認しません。
 - 信頼するまで、プロジェクトは制限された状態で開きます。環境変数は展開せず、共有 DB を開かず、ネットワークに接続せず、ツリーや生成器などの実装も作りません。信頼済みのコードの設定があっても、読み込みません。
@@ -100,12 +100,13 @@ BOM のあるファイル、コメントのあるファイル、知らないキ�
 | `pluginDirs` | `string[]` | プラグインを探すフォルダ（プロジェクトからの相対）。既定 `["loc-studio-plugins"]`。Web モードでは、プロジェクトかアプリのフォルダの中にあるものだけを使う |
 | `tree` | `UseRef` | リソースの一覧と読み書き（`TreeProvider`）。既定 `builtin.globTree` |
 | `formats` | `FormatUse[]` | ファイル形式の割り当て。省略すると、登録されたすべてのフォーマットの `match` で判定 |
-| `syntaxes` | `string[]` | 本文の記法（前から順に適用）。省略すると、登録されたすべての記法 |
+| `syntaxes` | `string[]` | 本文の記法（前から順に適用）。省略すると、登録されたすべての記法（用語集を使う記法（`usesGlossary: true` のもの。同梱では `builtin.glossary`）は除きます） |
 | `sources` | `Record<string, UseRef>` | 列ソースに名前と options を付ける |
 | `columns` | `(ColumnDef \| ColumnUse)[]` | 列の並び。省略すると「キー」「本文」の 2 列 |
 | `generators` | `Record<string, UseRef>` | 生成器に名前と options を付ける |
 | `actions` | `UseRef[]` | 使うアクション |
 | `hooks` | `UseRef[]` | 書き込みの前後に呼ぶフック（書いた順に呼ぶ） |
+| `glossaries` | `UseRef[]` | 用語ソース（リソースとは別の場所から用語を読む実装）。書いた順に、リソースの用語のあとに足す |
 | `roles` | `Record<string, RoleDef>` | 役割の定義（Web モード）。同梱の役割に足すか、同じ ID で置き換える |
 | `editor` | `EditorConfig` | 本文の編集画面の設定（参照する言語と列、長さの数え方） |
 | `validators` | `(string \| ValidatorUse)[]` | 使うバリデータ |
@@ -125,12 +126,13 @@ BOM のあるファイル、コメントのあるファイル、知らないキ�
 | `pluginDirs` | `["loc-studio-plugins"]` | ○ | サーバーの管理者 | プラグインフォルダ |
 | `tree` | `builtin.globTree`（フォルダの `.csv` と `.tsv`） | ○ | サーバーの管理者 | なし |
 | `formats` | 登録されたすべてのフォーマットを、それぞれの `match()` で判定 | ○ | サーバーの管理者 | CSV / TSV の列の対応 |
-| `syntaxes` | 登録されたすべての記法 | ○ | サーバーの管理者 | なし |
+| `syntaxes` | 登録されたすべての記法（用語集を使う記法は除く） | ○ | サーバーの管理者 | なし |
 | `sources` | 名前を付けた列ソースなし（列の `source` には、列ソースの ID を書ける） | ○ | サーバーの管理者 | なし |
 | `columns` | 「キー」と「本文」の 2 列 | | `manage` の役割 | 列 |
 | `generators` | 名前を付けた生成器なし | ○ | サーバーの管理者 | なし |
 | `actions` | 使えるアクションなし | ○ | サーバーの管理者 | なし |
 | `hooks` | 呼ぶフックなし | ○ | サーバーの管理者 | なし |
+| `glossaries` | 用語ソースなし（用語は、用語集のリソースと用語の印の付いた行だけ） | ○ | サーバーの管理者 | なし |
 | `roles` | 同梱の 4 つの役割 | | サーバーの管理者 | なし |
 | `editor` | 参照欄は、基になる言語の本文と、その言語の生成列。長さはコードポイントの数 | | `manage` の役割 | なし |
 | `validators` | 検証なし | | `manage` の役割 | 検証 |
@@ -147,7 +149,7 @@ BOM のあるファイル、コメントのあるファイル、知らないキ�
 
 ## すべてのキーを書いた例
 
-次は、`ProjectConfig` の 20 のキーをすべて書いた設定ファイルです。それぞれのキーの意味は、あとの節にあります。実際のプロジェクトでは、要るキーだけを書きます。
+次は、`ProjectConfig` の 21 のキーをすべて書いた設定ファイルです。それぞれのキーの意味は、あとの節にあります。実際のプロジェクトでは、要るキーだけを書きます。
 
 ```json
 {
@@ -162,7 +164,7 @@ BOM のあるファイル、コメントのあるファイル、知らないキ�
 
   "pluginDirs": ["loc-studio-plugins"],
   "storage": { "driver": "sqlite", "path": ".loc-studio/meta.db" },
-  "tree": { "use": "builtin.globTree", "options": { "include": ["Text/**/*.csv"] } },
+  "tree": { "use": "builtin.globTree", "options": { "include": ["Text/**/*.csv"], "glossary": ["Text/Glossary/**"] } },
   "formats": [
     {
       "use": "builtin.csv",
@@ -170,11 +172,15 @@ BOM のあるファイル、コメントのあるファイル、知らないキ�
       "options": {
         "key": "ID",
         "text": { "ja": "JP", "en": "EN", "ko": "KR", "legacy": "OLD" },
-        "columns": { "maxLength": "MaxLen", "note": "Note" }
+        "columns": { "maxLength": "MaxLen", "note": "Note" },
+        "term": { "keys": ["TERM_*"] }
       }
     }
   ],
-  "syntaxes": ["builtin.braces", "builtin.tags"],
+  "syntaxes": ["builtin.braces", "builtin.tags", "builtin.glossary"],
+  "glossaries": [
+    { "use": "builtin.csvGlossary", "options": { "path": "Glossary/vendor-terms.csv", "key": "ID", "text": { "ja": "JP", "en": "EN" } } }
+  ],
   "sources": {
     "teamStatus": { "use": "builtin.db", "options": { "namespace": "mygame.status" } }
   },
@@ -238,7 +244,8 @@ BOM のあるファイル、コメントのあるファイル、知らないキ�
 
 この設定が前提にしているものは、次の 3 つです。
 
-- 見出しが `ID,JP,EN,KR,OLD,MaxLen,Note` の CSV（`Text/` の下）。
+- 見出しが `ID,JP,EN,KR,OLD,MaxLen,Note` の CSV（`Text/` の下）。`Text/Glossary/` の下の CSV は用語集のリソースになり、キーが `TERM_` で始まる行は、ほかのリソースでも用語になります。
+- 用語ソース `builtin.csvGlossary` が読む、見出しが `ID,JP,EN` の `Glossary/vendor-terms.csv`（ツリーの外）。ファイルがなければ、警告を出して、その用語ソースの用語なしで動きます。
 - プラグインフォルダ（`loc-studio-plugins/`）に置いた、アクション `mystudio.trim` と `mystudio.openTicket`（[plugins/action.md](plugins/action.md#例) の例）、フック `mystudio.resetOnSave`（[plugins/hook.md](plugins/hook.md#例) の例）。`actions`、`hooks`、`review.targets` には同梱の実装がないので、プラグインが要ります。プラグインを置かないときは、この 3 つのキーを書きません。
 - `generators` の接続先（`endpoint`）は、例の URL です。生成を実行するまで、接続はしません。
 
@@ -252,6 +259,8 @@ BOM のあるファイル、コメントのあるファイル、知らないキ�
 - `generate mt --dry-run` が、英語と韓国語の 6 件を数えること（接続はしていません）。
 
 画面では開いていません。`roles`、`editor`、`grid`、`languageSets`、`localSettings`、`review.targets` は、警告なしで読み込まれることだけを確かめました（動きは、それぞれの節と、サービス層のテストにあります）。
+
+2026-12-01 に、用語集のキー（`tree.options.glossary`、`formats[].options.term`、記法 `builtin.glossary`、`glossaries`）を足したこの例を、同じ手順で置き直して確かめました。CLI の `plugins` とサービス層の `info()` で読み込みエラーと警告がないこと、`glossary` が `Text/Glossary/terms.csv` の用語、`Text/main.csv` の `TERM_` で始まる行、`Glossary/vendor-terms.csv` の用語の 3 件を出すこと、`tokens`（言語 `ja`）で「王都」と「薬草」に用語の印が付くことです。
 
 ## use と options
 
@@ -319,6 +328,7 @@ BOM のあるファイル、コメントのあるファイル、知らないキ�
 | --- | --- | --- | --- |
 | `include` | `string[]` | `["**/*.csv", "**/*.tsv"]` | 対象にするパス（glob、`/` 区切り） |
 | `exclude` | `string[]` | `["**/node_modules/**", "**/.git/**", "**/.loc-studio/**", "loc-studio-plugins/**"]` | 除外するパス。指定すると既定の除外を置き換えるので、`.loc-studio` と `loc-studio-plugins` も必要なら書き直す |
+| `glossary` | `string[]` | `[]` | 用語集にするリソースのパス（glob）。合うリソースは、すべての行が用語になる（[GLOSSARY.md](GLOSSARY.md)） |
 
 ```json
 "tree": { "use": "builtin.globTree", "options": { "include": ["Assets/Text/**/*.csv"] } }
@@ -350,6 +360,7 @@ glob は picomatch で、ドットで始まる名前にも一致します。シ�
 | `text` | `Record<言語 ID, 見出し>` | 言語の本文の列の見出し。省略した言語は、言語 ID と同じ見出しの列 |
 | `columns` | `Record<string, 見出し>` | ファイル内の列。`"列 ID"`（行に 1 つ）か `"列 ID@言語 ID"` から見出しへの対応。値は文字列で、`source` が `"file"` の列（下記）やバリデータ（`maxLength`）が読む |
 | `stableId` | `string` | 安定 ID の列の見出し |
+| `term` | `{ column?: string, keys?: string[] }` | 用語の印。`column` の見出しの列の値が空・`0`・`false`・`no`・`off` でない行と、キーが `keys` の glob に合う行を用語にする（[GLOSSARY.md](GLOSSARY.md#行に用語の印を付ける)） |
 | `delimiter` | `string` | 区切り文字。フォーマットの既定（CSV は `,`、TSV はタブ）を上書き |
 | `encoding` | `"auto"` \| `"utf-8"` \| `"utf-16le"` \| `"utf-16be"` \| `"shift_jis"` | 文字コード。既定 `"auto"`（下記） |
 | `addColumns` | `"all-rows"` \| `"header-only"` \| `"never"` | 書き込みに必要な列が見出しにないときの扱い。既定 `"all-rows"`（下記） |
@@ -396,13 +407,14 @@ UI_GOLD,所持金：{gold} G,Gold: {gold} G,持有金：{gold} G,소지금: {gol
 
 ### syntaxes
 
-記法は、本文の中の変数、タグ、制御コードの見つけ方です。検証（`builtin.placeholders` など）と色分けに使います。`syntaxes` に複数書くと前から順に適用し、前の記法が本文と判断した部分だけを、次の記法で分けます。フォーマットが自分の記法を持つ（`Format.syntax`）場合は、それを優先します。
+記法は、本文の中の変数、タグ、制御コードの見つけ方です。検証（`builtin.placeholders` など）と色分けに使います。`syntaxes` に複数書くと前から順に適用し、前の記法が本文と判断した部分だけを、次の記法で分けます。フォーマットが自分の記法を持つ（`Format.syntax`）場合は、それを優先します。`syntaxes` を省くと、登録されたすべての記法を使います。ただし、用語集を使う記法（`builtin.glossary` など、`usesGlossary: true` のもの）は、`syntaxes` に書いたときだけ使います。用語集を作るにはすべてのリソースを読むので、用語集を使わないプロジェクトにその手間をかけないためです。
 
 | ID | 見つけるもの | トークンの種類 |
 | --- | --- | --- |
 | `builtin.braces` | `{name}`、`{0}`、`{player.name}` | `variable` |
 | `builtin.printf` | `%s`、`%d`、`%1$s`、`%05.2f` など（`%%` は本文） | `variable` |
 | `builtin.tags` | `<b>`、`</b>`、`<color=#ff0000>`、`<br/>` | `tag` |
+| `builtin.glossary` | 用語集の用語（本文の言語の表記。探し方は [GLOSSARY.md](GLOSSARY.md#本文の中の用語の探し方)） | `text` のまま、`term` を付ける。`syntaxes` では最後に置く |
 
 ## columns
 
@@ -625,6 +637,8 @@ UI_GOLD,所持金：{gold} G,Gold: {gold} G,持有金：{gold} G,소지금: {gol
 | `instructions` | `string` | なし | 両方 | プロンプトの後ろに足す文章（使う場所ごとの補足） |
 | `prompt` | `string` | プラグインの設定の値 | 両方 | プロンプト。プラグインの設定より優先する |
 | `to` | `string` | プラグインの設定の値 | `llm.translate` | 訳し先の言語の名前。プラグインの設定より優先する |
+| `toLanguage` | `string` | プラグインの設定の値 | `llm.translate` | 用語集の訳語として渡す表記の言語の ID。プラグインの設定より優先する |
+| `glossary` | `boolean` | プラグインの設定の値 | `llm.translate` | 用語集を使うか。プラグインの設定より優先する |
 | `source` | `string` | プラグインの設定の値 | `llm.evaluate` | 比べる原文の言語の ID。プラグインの設定より優先する |
 
 API キーは秘密情報 `llm.apiKey` から読みます（ローカル設定の `secrets.llm.apiKey`、[プロジェクトのローカル設定](#プロジェクトのローカル設定)の `settings` の `secrets.llm.apiKey`、または環境変数 `LOC_STUDIO_SECRET_LLM_APIKEY`）。チームで共有する設定ファイルには書かないでください。API キーはキャッシュの鍵に入りません。
@@ -639,6 +653,9 @@ API キーは秘密情報 `llm.apiKey` から読みます（ローカル設定�
 | --- | --- | --- |
 | 機械翻訳: 訳し先の言語（`translateTo`） | `日本語` | プロンプトの `{to}` に入る、言語の名前 |
 | 機械翻訳: プロンプト（`translatePrompt`） | 「ユーザーが送る文章を{to}に翻訳してください。」で始まる 3 行 | モデルに渡す指示。`{to}` は訳し先の言語の名前に置き換わる |
+| 機械翻訳: 用語集を使う（`translateGlossary`） | 使う | 本文に出てくる用語と訳語を、プロンプトに足す（[GLOSSARY.md の機械翻訳に用語を渡す](GLOSSARY.md#機械翻訳に用語を渡す)） |
+| 機械翻訳: 用語集の訳語の言語（`translateToLanguage`） | なし | 訳語として渡す表記の言語の ID。空なら、ほかの言語の表記をすべて渡す |
+| 機械翻訳: 用語集の指示（`translateGlossaryPrompt`） | 「次の用語は、用語集の訳語を使って翻訳してください。」 | 用語の一覧の前に置く文章 |
 | 翻訳の評価: 比べる原文の言語（`evaluateSource`） | なし（その言語の `basedOn`） | 原文として比べる言語の ID |
 | 翻訳の評価: プロンプト（`evaluatePrompt`） | 判定の基準（OK / WARNING / NG の意味、変数とタグの確認、理由を日本語で書くこと） | モデルに渡す、判定の基準の指示。返事の形（判定と理由の JSON）の指示は、この後ろに自動で足す |
 
@@ -699,6 +716,25 @@ API キーは秘密情報 `llm.apiKey` から読みます（ローカル設定�
 書き込みの前後に呼ぶフック（プラグインが登録した `WorkflowHook`）を、呼ぶ順に並べます。フックは、書き込みを理由つきで止めたり、書き込みに続けてセルの値を変えたりできます。できごとの種類と書き方は [plugins/hook.md](plugins/hook.md) にあります。
 
 同梱のフックはありません。ここに書いていないフックは、登録されていても呼ばれません。
+
+## glossaries
+
+```json
+"glossaries": [
+  { "use": "builtin.csvGlossary", "options": { "path": "glossary/terms.csv", "key": "ID", "text": { "ja": "JP", "en": "EN" } } }
+]
+```
+
+リソースとは別の場所（外部の API、ツリーの外のファイル）から用語を読む用語ソース（`GlossaryProvider`）を、並べた順に使います。用語集の全体の仕組みは [GLOSSARY.md](GLOSSARY.md)、用語ソースの書き方は [plugins/glossary.md](plugins/glossary.md) にあります。
+
+同梱の用語ソースは `builtin.csvGlossary` です。
+
+| `builtin.csvGlossary` の options | 型 | 意味 |
+| --- | --- | --- |
+| `path` | `string` | 用語表のファイル（プロジェクトからの相対パス。必須）。拡張子が `.tsv` ならタブ区切り |
+| `key`、`text`、`delimiter`、`encoding` | | 同梱の CSV / TSV の options と同じ（[formats](#formats)） |
+
+ファイルは、読んでから 10 秒たつまでは読み直しません。
 
 ## roles
 
@@ -1016,7 +1052,7 @@ JSON として読めないとき、最上位や欄がオブジェクトでない
 
 `loc-studio.local.json` はプロジェクトのフォルダにあるので、他人が用意したものが紛れ込むことがあります。画面のローカルモードでは、次のどれかがあるとき、設定ファイルとは別に、このファイルの確認を出します。
 
-- `project` の欄の基盤の項目（`storage`、`generators` など。[設定ファイルの確認](#設定ファイルの確認画面のローカルモード)と同じ 10 のキー）
+- `project` の欄の基盤の項目（`storage`、`generators` など。[設定ファイルの確認](#設定ファイルの確認画面のローカルモード)と同じ 11 のキー）
 - ファイルの中の `${env:NAME}` の参照
 - `pluginSettings` の欄の値
 - `settings` の欄の秘密情報（`secrets.<名前>`）

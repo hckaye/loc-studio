@@ -58,6 +58,7 @@ Windows では何もしません（実行権限がない）。いちど権限が
 | [`whoami`](#whoami) | 解決されたユーザー名と出所 | 通さない |
 | [`status`](#status) | リソースごとの件数、未保存、問題、進捗 | 通す |
 | [`query`](#query) | 条件に合う行を数え、集計し、CSV / TSV に書き出す | 通す |
+| [`glossary`](#glossary) | 用語集を表示する。本文に出てくる用語だけも出せる | 通す |
 | [`generate <columnId>`](#generate) | 生成列を一括で実行 | 通す |
 | [`run <actionId>`](#run) | アクションを実行 | 通す |
 | [`save`](#save) | 未保存の本文をすべて書き込む | 通す |
@@ -497,6 +498,26 @@ Assets/Text/chapter01.csv text@ja: 条件に合う行 1 / 反映 1
 - 失敗（反映できない変更、アクションの例外）があれば終了コード 1 です。アクションが見つからない、列がない、などは終了コード 2 です（`アクション "x" は設定の actions にありません（使えるアクション: ...）`）。
 - 対象が 20 行を超える `cell` / `row` のアクションは、ジョブとして実行され、進み具合が標準エラー出力に出ます。
 - `--json` は `{ "actionId", "matched"?, "patched", "failed", "results": [{ "resource", "cellId"?, "matched"?, "message"?, "patched", "jobDone"?, "jobFailed"?, "errors" }] }` です。`matched`（条件に合った行の数）は、`--where` を付けたときだけ入ります。
+
+### glossary
+
+用語集（用語集のリソースの行、用語の印の付いた行、用語ソースの用語）を表示します（[GLOSSARY.md](GLOSSARY.md)）。
+
+| オプション | 意味 |
+| --- | --- |
+| `--languages <a,b>` | 表示する表記の言語 ID（省略時はすべての言語） |
+| `--find <本文> --language <id>` | その本文（言語は `--language`）に出てくる用語だけを、出てくる順に表示する。片方だけは使い方の誤り（終了コード 2） |
+| `--json` | `{ "terms": [{ "resourceId"?, "source"?, "key", "text" }], "matches"? }` を出す。`matches` は `--find` のときだけで、`{ "start", "end", "term" }`（`term` は `terms` の添字） |
+
+```
+$ node apps/cli/dist/index.js glossary --project <プロジェクト>
+用語: 3 件
+  TERM_HERB  ja: 薬草  JaEnglish: herb  zh-Hans: 药草  ko: 약초  （Assets/Glossary/terms.csv）
+  TERM_CLINIC  ja: 診療所  JaEnglish: clinic  zh-Hans: 诊所  ko: 진료소  （Assets/Glossary/terms.csv）
+  EXT_CAPITAL  ja: 王都  JaEnglish: capital  （用語ソース builtin.csvGlossary）
+```
+
+この出力は、サンプルプロジェクトの写しに、用語集のリソースと、`builtin.csvGlossary` で読むファイルを足して実行したものです。用語ソースが失敗したときは、標準エラー出力に警告が出て、その用語ソースの用語のない一覧になります（終了コードは 0）。
 
 ### save
 

@@ -18,6 +18,7 @@ LLM で翻訳する、訳文を評価するだけなら、同梱の `llm.transla
 | `batchSize` | 任意 | `number` | `run` に 1 回で渡す入力の数の既定。省略時は 10。実行のときに、利用者が変えられる（下の「バッチサイズ」） |
 | `concurrency` | 任意 | `number` | 同時に走らせる `run` の数。既定 1 |
 | `retries` | 任意 | `number` | `run` が失敗したときに、やり直す回数。既定 0 |
+| `usesGlossary` | 任意 | `boolean` | `true` なら、`input` の `ctx.glossary` に用語集が渡る（[用語集を使う](#用語集を使う)） |
 
 ## input
 
@@ -30,6 +31,7 @@ LLM で翻訳する、訳文を評価するだけなら、同梱の `llm.transla
 | `language` | 言語ごとの列では、その言語の定義 |
 | `row` | 同じ行のほかの値を読む。`row.text(言語 ID)` で本文、`row.get(列 ID, 言語 ID?)` で列の値 |
 | `options` | 設定の `generators.<名前>.options` に書いた値 |
+| `glossary` | 用語集（`usesGlossary: true` の生成器だけ） |
 
 戻り値（`GeneratorInput`）は `{ text, language?, extra? }` です。入力の全体がキャッシュの鍵に入るので、結果に影響する値は、すべてここに入れます。
 
@@ -60,6 +62,27 @@ LLM で翻訳する、訳文を評価するだけなら、同梱の `llm.transla
 ### 選択式の生成列
 
 生成列に `type: { enum: [...] }` を書くと、値を選択肢の色と表示名で出せます（判定のように、決まった値のどれかを返す生成器に使います）。条件式では、選択式の列と同じく、値か表示名で比べられ、大小は選択肢の並び順です。同梱の `llm.evaluation` の列が、この形です。
+
+### 用語集を使う
+
+`usesGlossary: true` を書くと、`input` の `ctx.glossary` に用語集（[GLOSSARY.md](../GLOSSARY.md)）が渡ります。機械翻訳の生成器で、本文に出てくる用語と訳語を API に渡すときに使います。生成結果は利用者をまたいで共有するので、Web モードでも、役割の `resources` で見えないリソースの用語を含む用語集が渡ります（どの利用者が見ても、生成しても、同じ入力になります）。
+
+- 結果に影響する用語（本文に出てくる用語と、その訳語）は、`input` の戻り値（`extra` など）に入れます。入力がキャッシュの鍵になるので、訳語が変わった行の結果は「変更あり」になります。
+- 本文に用語がないときは、入力に何も足さないようにします。用語集を使う前に作った結果を、そのまま使えます。
+- 用語集を作るには、すべてのリソースを読みます。用語集を使わない生成器には書きません。
+
+```ts
+input({ language, row, glossary }) {
+  if (!language) return null;
+  const text = row.text(language.id);
+  if (!text) return null;
+  // 本文に出てくる用語の、英語（en）の表記
+  const terms = (glossary?.find(text, language.id) ?? []).flatMap((m) => (m.term.text.en ? [[m.term.text[language.id], m.term.text.en]] : []));
+  return terms.length > 0 ? { text, language: language.id, extra: { terms } } : { text, language: language.id };
+},
+```
+
+この形の生成器（用語を入力に入れるもの）で、用語集が渡ること、用語のない行の入力が変わらないこと、訳語が変わると「変更あり」になることを、サービス層のテスト（`packages/server/src/glossary.test.ts`）で確かめています。上のコードそのものは、動かしていません。同梱の `llm.translate` の実装（`packages/plugin-llm/src/translate.ts`）も、同じ形です。
 
 ## 例
 

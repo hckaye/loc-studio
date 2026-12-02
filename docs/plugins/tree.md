@@ -41,7 +41,7 @@
 | `children` | 任意 | 下の階層のノード（フォルダのとき） |
 | `resource` | `kind` が `"resource"` のとき必須 | リソース（`ResourceRef`） |
 
-`ResourceRef` は `{ id, path, name }` です。`id` と `path` は、区切りを `/` にして、プロジェクトの中で一意にします。`path` は、設定の `formats[].match` の glob と照合されます。`id` は、共有 DB の記録（ステータス、レビュー、履歴）の鍵に入るので、あとから変えると、それまでの記録がリソースに結び付かなくなります。
+`ResourceRef` は `{ id, path, name, glossary? }` です。`glossary: true` を付けたリソースは用語集になり、すべての行が用語になります（[GLOSSARY.md](../GLOSSARY.md)。同梱の `builtin.globTree` は、`options.glossary` の glob で付けます）。`id` と `path` は、区切りを `/` にして、プロジェクトの中で一意にします。`path` は、設定の `formats[].match` の glob と照合されます。`id` は、共有 DB の記録（ステータス、レビュー、履歴）の鍵に入るので、あとから変えると、それまでの記録がリソースに結び付かなくなります。
 
 ## 版と競合の決まり
 

@@ -52,6 +52,7 @@ const PARAMS: Record<keyof WorkspaceApi, unknown> = {
   query: { languages: ["ja"], where: "key = UI_OK" },
   exportQuery: { languages: ["ja"], format: "csv" },
   tokens: { resourceId: UI, texts: ["{a}"] },
+  glossary: {},
   settings: {},
   plugins: {},
   pluginSettings: {},

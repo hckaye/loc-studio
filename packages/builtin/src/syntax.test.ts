@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { bracesSyntax, builtinSyntaxes, printfSyntax, tagsSyntax } from "./syntax.js";
+import { createGlossary } from "@loc-studio/core";
+import type { Glossary, LanguageDef, SyntaxContext } from "@loc-studio/sdk";
+import { bracesSyntax, builtinSyntaxes, glossarySyntax, printfSyntax, tagsSyntax } from "./syntax.js";
 
 const summarize = (tokens: { kind: string; value: string }[]) => tokens.map((t) => [t.kind, t.value]);
 
-describe.each(builtinSyntaxes)("$id 共通", (syntax) => {
+// 用語の記法は、文脈（言語と用語集）がなければ何も返さない（隙間はホストが埋める）。下で別に確かめる。
+describe.each(builtinSyntaxes.filter((s) => s.usesGlossary !== true))("$id 共通", (syntax) => {
   const inputs = [
     "",
     "plain",
@@ -126,5 +129,42 @@ describe("tagsSyntax", () => {
       ["tag", "</b>"],
       ["text", "です"],
     ]);
+  });
+});
+
+describe("glossarySyntax（用語）", () => {
+  const ja: LanguageDef = { id: "ja", label: "日本語" };
+  const en: LanguageDef = { id: "en", label: "英語", basedOn: "ja" };
+  const glossary: Glossary = createGlossary([
+    { resourceId: "g.csv", key: "HERB", text: { ja: "薬草", en: "herb" } },
+    { source: "ext.api", key: "CAPITAL", text: { ja: "王都", en: "capital" } },
+  ]);
+  const ctx = (language: LanguageDef): SyntaxContext => ({ language, glossary });
+
+  it("用語集を使う記法として登録されている", () => {
+    expect(glossarySyntax.id).toBe("builtin.glossary");
+    expect(glossarySyntax.usesGlossary).toBe(true);
+  });
+
+  it("本文の言語の表記で用語を見つけ、kind は text のまま term を付ける（リソースの用語と用語ソースの用語）", () => {
+    expect(glossarySyntax.tokenize("王都で薬草を買う", ctx(ja))).toEqual([
+      { kind: "text", value: "王都", range: { start: 0, end: 2 }, term: { source: "ext.api", key: "CAPITAL" } },
+      { kind: "text", value: "薬草", range: { start: 3, end: 5 }, term: { resourceId: "g.csv", key: "HERB" } },
+    ]);
+  });
+
+  it("言語が違えば、その言語の表記で探す", () => {
+    expect(glossarySyntax.tokenize("Buy herbs in the capital", ctx(en)).map((t) => [t.value, t.term?.key])).toEqual([
+      ["herb", "HERB"],
+      ["capital", "CAPITAL"],
+    ]);
+    // 日本語の表記は、英語の本文では探さない。
+    expect(glossarySyntax.tokenize("薬草", ctx(en))).toEqual([]);
+  });
+
+  it("言語か用語集がなければ、何も見つけない", () => {
+    expect(glossarySyntax.tokenize("王都で薬草を買う")).toEqual([]);
+    expect(glossarySyntax.tokenize("王都で薬草を買う", { language: ja })).toEqual([]);
+    expect(glossarySyntax.tokenize("王都で薬草を買う", { glossary })).toEqual([]);
   });
 });

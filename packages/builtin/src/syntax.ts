@@ -1,4 +1,4 @@
-import type { TextSyntax, TextToken } from "@loc-studio/sdk";
+import type { SyntaxContext, TextSyntax, TextToken } from "@loc-studio/sdk";
 
 /**
  * 正規表現に一致した部分を指定の kind のトークンにし、間を "text" で埋める。
@@ -51,4 +51,27 @@ export const tagsSyntax: TextSyntax = {
   tokenize: (text) => tokenizeWith(text, /<\/?[A-Za-z][^<>]*>/g, "tag"),
 };
 
-export const builtinSyntaxes: TextSyntax[] = [bracesSyntax, printfSyntax, tagsSyntax];
+/**
+ * 用語集の用語。本文の言語の表記で用語を探し（探し方は Glossary.find）、見つけた部分に term を付ける（kind は "text" のまま）。
+ * 変数やタグの中を用語として扱わないよう、設定の syntaxes では最後に置く（前の記法が本文とした部分だけを受け取る）。
+ * 本文の言語か用語集がないとき（言語を指定しない tokens の呼び出しなど）は、何も見つけない。
+ */
+export const glossarySyntax: TextSyntax = {
+  id: "builtin.glossary",
+  usesGlossary: true,
+  tokenize(text: string, ctx?: SyntaxContext): TextToken[] {
+    if (!ctx?.glossary || !ctx.language) return [];
+    return ctx.glossary.find(text, ctx.language.id).map((m) => ({
+      kind: "text",
+      value: text.slice(m.range.start, m.range.end),
+      range: { start: m.range.start, end: m.range.end },
+      term: {
+        ...(m.term.resourceId !== undefined ? { resourceId: m.term.resourceId } : {}),
+        ...(m.term.source !== undefined ? { source: m.term.source } : {}),
+        key: m.term.key,
+      },
+    }));
+  },
+};
+
+export const builtinSyntaxes: TextSyntax[] = [bracesSyntax, printfSyntax, tagsSyntax, glossarySyntax];

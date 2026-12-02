@@ -2,15 +2,48 @@
  * 解析したドキュメントのキャッシュ。
  * リソースは Project（TreeProvider と Format）経由でしか読まない。
  */
-import type { Project } from "@loc-studio/core";
-import type { Diagnostic, EntryData, Format, LanguageId, Options, ParsedDocument, ResourceRef, TextToken, TreeNode } from "@loc-studio/sdk";
+import type { Project, Tokenizer } from "@loc-studio/core";
+import type { Diagnostic, EntryData, Format, LanguageId, Options, ParsedDocument, ResourceRef, TreeNode } from "@loc-studio/sdk";
 import { ApiError } from "./api-types.js";
 import type { IssueInfo } from "./api-types.js";
 
 export interface CachedValidation {
   value: string;
   base: string | undefined;
-  issues: IssueInfo[];
+  /**
+   * 用語集の中身の値（用語集を使う記法がなければ ""）ごとの結果。用語集が変わったら確かめ直す。
+   * Web モードでは、利用者ごとに見える用語集が違いうるので、新しく使ったものから VALIDATION_GLOSSARY_VARIANTS 個まで覚える
+   * （見えるリソースの違う人が交互に開いても、そのたびに確かめ直さない）。
+   */
+  issues: Map<string, IssueInfo[]>;
+}
+
+/** 1 つのセルについて、用語集の中身ごとに覚える検証の結果の数。 */
+export const VALIDATION_GLOSSARY_VARIANTS = 4;
+
+/** 覚えている検証の結果（本文、基の本文、用語集の中身が同じときだけ）。 */
+export function cachedIssues(doc: DocState, key: string, value: string, base: string | undefined, glossary: string): IssueInfo[] | undefined {
+  const cached = doc.validation.get(key);
+  if (!cached || cached.value !== value || cached.base !== base) return undefined;
+  const issues = cached.issues.get(glossary);
+  if (issues !== undefined) {
+    // 新しく使った順に並べ直す（古いものから捨てるため）。
+    cached.issues.delete(glossary);
+    cached.issues.set(glossary, issues);
+  }
+  return issues;
+}
+
+/** 検証の結果を覚える。本文か基の本文が変わっていたら、ほかの用語集の結果は捨てる。 */
+export function storeIssues(doc: DocState, key: string, value: string, base: string | undefined, glossary: string, issues: IssueInfo[]): void {
+  let cached = doc.validation.get(key);
+  if (!cached || cached.value !== value || cached.base !== base) {
+    cached = { value, base, issues: new Map() };
+    doc.validation.set(key, cached);
+  }
+  cached.issues.delete(glossary);
+  cached.issues.set(glossary, issues);
+  while (cached.issues.size > VALIDATION_GLOSSARY_VARIANTS) cached.issues.delete(cached.issues.keys().next().value!);
 }
 
 export interface DocState {
@@ -27,7 +60,8 @@ export interface DocState {
   checkedAt: number;
   /** 読み直すたびに変わる番号（統計のキャッシュの鍵）。 */
   version: number;
-  tokenize: (text: string) => TextToken[];
+  /** 本文を分ける関数（用語集を使う記法があれば、呼ぶ側が ctx.glossary を渡す）。 */
+  tokenize: Tokenizer;
   /** 検索用に小文字にした値（必要になったときに作る）。 */
   lower?: { keys: string[]; texts: Map<LanguageId, string[]> };
   /** セルごとのバリデーションの結果。キーは本文が `${key}\0${language}`、本文以外の列が `\u0001${key}\0${cellId}`。 */
@@ -87,12 +121,17 @@ export class DocumentCache {
     return nodes;
   }
 
-  async allResources(): Promise<ResourceRef[]> {
+  /**
+   * いまの利用者に見えるリソース。ignoreVisibility なら、見えるかどうかを問わずにすべて
+   * （利用者によって結果を変えてはいけない内部の処理だけが使う。結果を利用者に返さない）。
+   */
+  async allResources(opts: { ignoreVisibility?: boolean } = {}): Promise<ResourceRef[]> {
     if (!this.resourcesLoaded) await this.refreshTree();
-    return [...this.resources.values()].filter((r) => this.visible(r));
+    const all = [...this.resources.values()];
+    return opts.ignoreVisibility ? all : all.filter((r) => this.visible(r));
   }
 
-  async resource(id: string): Promise<ResourceRef> {
+  async resource(id: string, opts: { ignoreVisibility?: boolean } = {}): Promise<ResourceRef> {
     if (typeof id !== "string" || id === "") throw new ApiError("invalid", "resourceId を指定してください。");
     let r = this.resources.get(id);
     if (!r) {
@@ -100,7 +139,7 @@ export class DocumentCache {
       r = this.resources.get(id);
     }
     // 見えないリソースも「ない」と同じ答えにする（あることを知らせない）。
-    if (!r || !this.visible(r)) throw new ApiError("not-found", `リソース "${id}" が見つかりません。`);
+    if (!r || (!opts.ignoreVisibility && !this.visible(r))) throw new ApiError("not-found", `リソース "${id}" が見つかりません。`);
     return r;
   }
 
@@ -111,10 +150,10 @@ export class DocumentCache {
 
   /**
    * 解析済みのドキュメント。版が変わっていたら読み直す。
-   * 版の確認は revisionCheckIntervalMs に 1 回まで（force で必ず確かめる）。
+   * 版の確認は revisionCheckIntervalMs に 1 回まで（force で必ず確かめる）。ignoreVisibility は allResources と同じ。
    */
-  async get(id: string, opts: { force?: boolean } = {}): Promise<DocState> {
-    const resource = await this.resource(id);
+  async get(id: string, opts: { force?: boolean; ignoreVisibility?: boolean } = {}): Promise<DocState> {
+    const resource = await this.resource(id, opts.ignoreVisibility ? { ignoreVisibility: true } : {});
     const state = this.states.get(id);
     if (state) {
       if (state.revision === undefined) return state;

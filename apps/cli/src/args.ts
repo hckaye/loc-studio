@@ -1,6 +1,6 @@
 import { parseArgs } from "node:util";
 
-export const COMMANDS = ["init", "plugins", "tree", "validate", "whoami", "generate", "run", "status", "query", "save", "set", "entry", "resource", "user", "member", "server", "help"] as const;
+export const COMMANDS = ["init", "plugins", "tree", "validate", "whoami", "generate", "run", "status", "query", "glossary", "save", "set", "entry", "resource", "user", "member", "server", "help"] as const;
 export type Command = (typeof COMMANDS)[number];
 
 export type FailOn = "error" | "warning" | "info" | "never";
@@ -60,6 +60,10 @@ export interface CliOptions {
   bom: boolean;
   /** query: 表示する行の数。 */
   limit?: number;
+  /** glossary: この本文に出てくる用語だけを出す。 */
+  find?: string;
+  /** glossary: --find の本文の言語。 */
+  language?: string;
   /** init: プロジェクトの名前。 */
   name?: string;
   /** init: 言語（ID と表示名）。最初の言語が原文。 */
@@ -91,6 +95,7 @@ const COMMAND_ARITY: Record<Command, { count: number; names: string }> = {
   run: { count: 1, names: "<actionId>" },
   status: { count: 0, names: "" },
   query: { count: 0, names: "" },
+  glossary: { count: 0, names: "" },
   save: { count: 0, names: "" },
   set: { count: 2, names: "<cellId> <value>" },
   entry: { count: 0, names: "" },
@@ -147,6 +152,7 @@ const COMMAND_OPTIONS: Record<string, string[]> = {
   run: ["languages", "resources", "keys", "where", "batch-size", "column", "user"],
   status: ["languages", "resources", "user"],
   query: ["languages", "resources", "where", "group-by", "columns", "format", "out", "bom", "limit", "user"],
+  glossary: ["languages", "find", "language", "user"],
   save: ["user"],
   set: ["resource", "keys", "user"],
   "entry add": ["resource", "after", "text", "user"],
@@ -200,6 +206,8 @@ export function parseCliArgs(argv: string[]): CliOptions {
         out: { type: "string" },
         bom: { type: "boolean" },
         limit: { type: "string" },
+        find: { type: "string" },
+        language: { type: "string" },
         name: { type: "string" },
         "key-column": { type: "string" },
         "text-columns": { type: "string" },
@@ -299,6 +307,9 @@ export function parseCliArgs(argv: string[]): CliOptions {
     options.format = values.format;
   }
   if (values.out !== undefined) options.out = values.out;
+  if (values.find !== undefined) options.find = values.find;
+  if (values.language !== undefined) options.language = values.language;
+  if ((options.find === undefined) !== (options.language === undefined)) throw new UsageError("--find と --language は、一緒に指定してください（--language は --find の本文の言語）。");
   if (values.limit !== undefined) {
     const n = Number(values.limit);
     if (!Number.isInteger(n) || n < 0) throw new UsageError(`--limit には 0 以上の整数を指定してください: ${values.limit}`);
@@ -409,6 +420,7 @@ export const USAGE = `loc-studio — ゲーム向けローカライゼーショ�
   run <actionId>           アクションをリソースに対して実行する（失敗があれば終了コード 1）
   status     リソースごとの件数、未保存、問題、列ごと・言語ごとの進捗を表示する
   query      条件に合う行を、リソースをまたいで数え、集計し、CSV / TSV に書き出す
+  glossary   用語集（用語集のリソースの行、用語の印の付いた行、用語ソースの用語）を表示する
   save       未保存の本文をすべてリソースに書く（競合があれば終了コード 1）
   set <cellId> <値>        セルの値を複数行へ一括で設定する（例: set textStatus@ko done --resource Assets/Text/chapter01.csv --keys A,B）
   entry <add|remove|rename>  行を足す・消す・キーを変える（すぐリソースに書く）
@@ -469,6 +481,11 @@ query のオプション:
   --columns <a,b>         出力するセルの ID（例: text@ja,text@ko,textStatus@ko。省略時は、対象の言語のすべての列）
   --out <file>            --format の出力先のファイル（省略時は標準出力）
   --bom                   --format の出力の先頭に BOM を付ける（表計算ソフトで開くとき）
+
+glossary のオプション:
+  --languages <a,b>       表示する表記の言語 ID（省略時はすべての言語）
+  --find <本文> --language <id>
+                          その本文（言語は --language）に出てくる用語だけを、出てくる順に表示する
 
 set のオプション:
   --resource <path>       対象のリソース（パスまたは ID）。必須

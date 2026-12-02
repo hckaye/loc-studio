@@ -179,3 +179,25 @@ describe("globTree.create", () => {
     expect((await readdir(path.dirname(root))).filter((n) => n === "out.csv")).toEqual([]);
   });
 });
+
+describe("globTree の用語集（options.glossary）", () => {
+  it("glossary の glob に合うリソースに glossary: true を付け、ほかには付けない", async () => {
+    await put("text/a.csv");
+    await put("glossary/terms.csv");
+    const tree = await globTree.list(ctx({ glossary: ["glossary/**"] }));
+    const resources = (nodes: TreeNode[]): unknown[] => nodes.flatMap((n) => (n.kind === "folder" ? resources(n.children ?? []) : [n.resource]));
+    expect(resources(tree)).toEqual([
+      { id: "glossary/terms.csv", path: "glossary/terms.csv", name: "terms.csv", glossary: true },
+      { id: "text/a.csv", path: "text/a.csv", name: "a.csv" },
+    ]);
+  });
+
+  it("新しいリソースを用語集の場所に作ると、glossary: true を付けて返す", async () => {
+    const created = await globTree.create!("glossary/new.csv", new TextEncoder().encode("ID\n"), ctx({ glossary: ["glossary/**"] }));
+    expect(created).toEqual({ id: "glossary/new.csv", path: "glossary/new.csv", name: "new.csv", glossary: true });
+  });
+
+  it("glossary が文字列の配列でなければ、直し方の分かる例外にする", async () => {
+    await expect(globTree.list(ctx({ glossary: "glossary/**" }))).rejects.toThrow("globTree のオプション glossary は文字列の配列で指定してください。");
+  });
+});

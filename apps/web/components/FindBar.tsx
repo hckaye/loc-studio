@@ -540,6 +540,8 @@ export function ColumnsMenu({ columns, hidden, onChange, sets, onSaveSet, onDele
   const hideable = columns.filter(canHideColumn);
   const hiddenCount = hideable.filter((c) => hidden.includes(c.id)).length;
   const sameSet = (ids: string[]) => ids.length === hiddenCount && ids.every((id) => hidden.includes(id));
+  // 「本文だけを表示」で隠す列: キーと本文の列のほかのすべて（翻訳だけをするときに、言語ごとの列を本文だけにする）。
+  const textOnly = hideable.filter((c) => c.kind !== "text").map((c) => c.id);
   return (
     <div className="popover-anchor" ref={pop.ref} onKeyDown={pop.onKeyDown}>
       <button
@@ -569,9 +571,20 @@ export function ColumnsMenu({ columns, hidden, onChange, sets, onSaveSet, onDele
               </label>
             ))}
           </fieldset>
-          <button type="button" className="btn small" disabled={hiddenCount === 0} onClick={() => onChange([])}>
-            すべて表示
-          </button>
+          <div className="row">
+            <button type="button" className="btn small" disabled={hiddenCount === 0} onClick={() => onChange([])}>
+              すべて表示
+            </button>
+            <button
+              type="button"
+              className={`btn small${sameSet(textOnly) ? " on" : ""}`}
+              aria-pressed={sameSet(textOnly)}
+              title="キーと本文の列だけを残し、ステータス、レビュー、生成列などのほかの列を隠します。言語ごとに本文だけが並ぶので、翻訳だけをするときに使います。"
+              onClick={() => onChange(textOnly)}
+            >
+              本文だけを表示
+            </button>
+          </div>
           {Object.keys(sets).length > 0 && (
             <ul className="plain-list favorites-list" aria-label="列の表示のプリセット">
               {Object.entries(sets).map(([setName, ids]) => (

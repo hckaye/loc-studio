@@ -4,14 +4,14 @@ loc-studio には、最初から登録されているプラグインが 2 つあ
 
 | プラグイン | パッケージ | 登録する実装 |
 | --- | --- | --- |
-| `@loc-studio/builtin` | `packages/builtin` | フォルダを走査するツリー、CSV / TSV のフォーマット、本文の記法 3 つ、バリデータ 5 つ、列ソース 2 つ（共有 DB、レビュー）、列 5 つ（キー、本文、進捗ステータス、レビュー、文字数） |
-| `@loc-studio/plugin-llm` | `packages/plugin-llm` | LLM（OpenAI 互換の API）を使う生成器 2 つ（機械翻訳、翻訳の評価）、それを使う列 2 つ、プロンプトなどの設定 4 つ |
+| `@loc-studio/builtin` | `packages/builtin` | フォルダを走査するツリー、CSV / TSV のフォーマット、本文の記法 4 つ（変数、printf、タグ、用語）、バリデータ 5 つ、列ソース 2 つ（共有 DB、レビュー）、列 5 つ（キー、本文、進捗ステータス、レビュー、文字数）、用語ソース 1 つ（ツリーの外の CSV / TSV） |
+| `@loc-studio/plugin-llm` | `packages/plugin-llm` | LLM（OpenAI 互換の API）を使う生成器 2 つ（機械翻訳、翻訳の評価）、それを使う列 2 つ、プロンプトや用語集の使い方などの設定 7 つ |
 
 登録された実装は、プロジェクト設定の `use` で選んだものだけが使われます。設定を書かなくても使われるのは、次の 3 つです。
 
 - 設定に `tree` がないプロジェクトは、`builtin.globTree` でリソースを探します。
 - 設定に `formats` がないプロジェクトは、登録されたすべてのフォーマット（同梱では `builtin.csv` と `builtin.tsv`）を、拡張子で使い分けます。
-- 設定に `syntaxes` がないプロジェクトは、登録されたすべての記法（同梱では `builtin.braces`、`builtin.printf`、`builtin.tags`）を使います。
+- 設定に `syntaxes` がないプロジェクトは、登録されたすべての記法（同梱では `builtin.braces`、`builtin.printf`、`builtin.tags`）を使います。用語集を使う記法（`builtin.glossary`）は、`syntaxes` に書いたときだけ使います。
 
 バリデータ、進捗ステータスとレビューの列、LLM の生成器は、設定で選ぶまで何もしません。
 

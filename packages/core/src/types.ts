@@ -22,7 +22,8 @@ export type ExtensionKind =
   | "action"
   | "validator"
   | "hook"
-  | "renderer";
+  | "renderer"
+  | "glossary";
 
 /** プラグインがどの層から来たか。 */
 export type PluginLayer = "builtin" | "app" | "project" | "local";

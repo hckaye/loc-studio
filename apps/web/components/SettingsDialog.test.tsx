@@ -489,6 +489,19 @@ describe("このプロジェクトだけのプロジェクト設定", () => {
     expect(api.updateProjectSettings).not.toHaveBeenCalled();
   });
 
+  it("上書きをやめて設定を読み直すと、欄は読み直した値になり、保存していない変更としては扱わない", async () => {
+    const { api } = open(OVER);
+    await go("このプロジェクトだけ", "プロジェクト設定");
+    const name = (await screen.findByLabelText("プロジェクト名")) as HTMLInputElement;
+    expect(name.value).toBe("Mine");
+    api.settings.mockResolvedValue(settingsOf(info, { ...OVER, project: { ...OVER.project, name: "TestGame" }, projectLocal: { hooks: null, grid: { pinCommon: false } }, projectFromLocal: ["hooks", "grid"] }) as never);
+    fireEvent.click(screen.getByRole("button", { name: "name の上書きをやめる" }));
+    await waitFor(() => expect((screen.getByLabelText("プロジェクト名") as HTMLInputElement).value).toBe("TestGame"));
+    fireEvent.click(screen.getByRole("tab", { name: "秘密情報" }));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    await waitFor(() => expect(screen.getByRole("tab", { name: "秘密情報" }).getAttribute("aria-selected")).toBe("true"));
+  });
+
   it("コードの設定にある項目も、この PC だけなら上書きできる", async () => {
     const { api } = open({ ...OVER, projectFromCode: ["name"] });
     await go("このプロジェクトだけ", "プロジェクト設定");
@@ -498,5 +511,75 @@ describe("このプロジェクトだけのプロジェクト設定", () => {
     fireEvent.change(name, { target: { value: "Mine3" } });
     fireEvent.click(screen.getAllByRole("button", { name: "保存" })[0]!);
     await waitFor(() => expect(api.updateProjectLocal).toHaveBeenLastCalledWith({ project: { name: "Mine3" } }));
+  });
+});
+
+describe("保存していない変更の確認", () => {
+  /** onClose を受け取れる形で開く。 */
+  function openWithClose() {
+    const info = makeInfo();
+    const { api } = mockApi(info);
+    api.settings.mockResolvedValue(settingsOf(info) as never);
+    const onClose = vi.fn();
+    renderWithStudio(<SettingsDialog onClose={onClose} onThemeChange={vi.fn()} />, api, info);
+    return { api, onClose };
+  }
+  const languageLabel = async () => (await screen.findByRole("textbox", { name: "ja の表示名" })) as HTMLInputElement;
+  const closeButton = () => within(screen.getByRole("dialog", { name: "設定" })).getByRole("button", { name: "閉じる" });
+
+  it("変更がなければ、確かめずに閉じる", async () => {
+    const { onClose } = openWithClose();
+    await languageLabel();
+    fireEvent.click(closeButton());
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+
+  it("保存していない変更があれば、閉じる前に欄の名前を添えて確かめる。「編集に戻る」で編集を残し、「破棄して閉じる」で閉じる", async () => {
+    const { api, onClose } = openWithClose();
+    fireEvent.change(await languageLabel(), { target: { value: "日本語（原文）" } });
+    fireEvent.click(closeButton());
+    expect(onClose).not.toHaveBeenCalled();
+    const bar = screen.getByRole("alertdialog", { name: "保存していない変更の確認" });
+    expect(bar.textContent).toContain("保存していない変更があります（言語）。破棄して閉じますか？");
+    fireEvent.click(within(bar).getByRole("button", { name: "編集に戻る" }));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect((await languageLabel()).value).toBe("日本語（原文）");
+    // Esc でも同じに確かめる。
+    fireEvent.keyDown(await languageLabel(), { key: "Escape" });
+    fireEvent.click(within(screen.getByRole("alertdialog", { name: "保存していない変更の確認" })).getByRole("button", { name: "破棄して閉じる" }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(api.updateProjectSettings).not.toHaveBeenCalled();
+  });
+
+  it("保存していない変更があるまま、設定する場所や種類を移るときも確かめる。「破棄して移る」で移る", async () => {
+    openWithClose();
+    fireEvent.change(await languageLabel(), { target: { value: "日本語（原文）" } });
+    fireEvent.click(screen.getByRole("tab", { name: "この PC" }));
+    const bar = screen.getByRole("alertdialog", { name: "保存していない変更の確認" });
+    expect(bar.textContent).toContain("破棄して移りますか？");
+    // まだ移っていない。
+    expect(screen.getByRole("tab", { name: "プロジェクト" }).getAttribute("aria-selected")).toBe("true");
+    fireEvent.click(within(bar).getByRole("button", { name: "破棄して移る" }));
+    await waitFor(() => expect(screen.getByRole("tab", { name: "この PC" }).getAttribute("aria-selected")).toBe("true"));
+    // 移った先には変更がないので、閉じるときには確かめない。
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+
+  it("保存すると、確かめずに閉じられる", async () => {
+    const { api, onClose } = openWithClose();
+    api.updateProjectSettings.mockResolvedValue(makeInfo());
+    fireEvent.change(await languageLabel(), { target: { value: "日本語（原文）" } });
+    api.settings.mockResolvedValue(
+      settingsOf(makeInfo(), {
+        project: { name: "TestGame", languages: makeInfo().languages.map((l) => (l.id === "ja" ? { ...l, label: "日本語（原文）" } : l)) },
+        projectBase: { name: "TestGame", languages: makeInfo().languages.map((l) => (l.id === "ja" ? { ...l, label: "日本語（原文）" } : l)) },
+      }) as never,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "言語を保存" }));
+    await waitFor(() => expect(api.updateProjectSettings).toHaveBeenCalled());
+    await waitFor(() => expect((screen.getByRole("textbox", { name: "ja の表示名" }) as HTMLInputElement).value).toBe("日本語（原文）"));
+    fireEvent.click(closeButton());
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });

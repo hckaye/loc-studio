@@ -21,6 +21,7 @@
 | [plugins/action.md](plugins/action.md) | アクション（ボタンやコマンドで実行する操作） |
 | [plugins/hook.md](plugins/hook.md) | フック（書き込みの前後に呼ばれる処理） |
 | [plugins/renderer.md](plugins/renderer.md) | 独自描画（セルの見せ方を差し替えるブラウザ用のモジュール） |
+| [plugins/glossary.md](plugins/glossary.md) | 用語ソース（用語集の用語を、リソースとは別の場所から読む） |
 | [plugins/host.md](plugins/host.md) | ホストの機能（`ctx.host`。DB、秘密情報、`fetch` など） |
 | [plugins/settings.md](plugins/settings.md) | プラグインの設定（項目の宣言、プラグインごとの設定ファイル、設定の画面での編集） |
 | [plugins/loading.md](plugins/loading.md) | 読み込みの決まり（プラグインフォルダと層、`plugin.json`、TypeScript、SDK の import） |
@@ -30,7 +31,7 @@
 
 ## 拡張ポイントの種類
 
-拡張ポイントは 10 種類です。独自描画のモジュールだけはブラウザで動き、ほかはサーバー側（Node）で動きます。
+拡張ポイントは 11 種類です。独自描画のモジュールだけはブラウザで動き、ほかはサーバー側（Node）で動きます。
 
 | やりたいこと | 種類 | 書き方 |
 | --- | --- | --- |
@@ -44,6 +45,7 @@
 | ボタンやコマンドで、セルの値を変える。外部のチケットへのリンクを作る | action | [action.md](plugins/action.md) |
 | 書き込みの前後に、スタジオの決まりを足す（書き込みを止める、状態を戻す、書く前にチェックアウトする） | hook | [hook.md](plugins/hook.md) |
 | セルの見せ方を、自分で描いて差し替える | renderer | [renderer.md](plugins/renderer.md) |
+| 用語集の用語を、リソースとは別の場所（外部の API、ほかの形式のファイル）から読む | glossary | [glossary.md](plugins/glossary.md) |
 
 1 つのプラグインに、複数の種類の実装を並べられます。種類ごとの `Plugin` の欄と、設定で選ぶ場所は次のとおりです。
 
@@ -59,6 +61,7 @@
 | action | `actions` | `Action` | `actions: ["<id>"]`。レビューの転載先は `review.targets: ["<id>"]` |
 | hook | `hooks` | `WorkflowHook` | `hooks: ["<id>"]`、または `hooks: [{ "use": "<id>", "options": {} }]` |
 | renderer | `renderers` | `CellRenderer` | 列の `renderer: "<id>"` |
+| glossary | `glossaries` | `GlossaryProvider` | `glossaries: [{ "use": "<id>", "options": {} }]` |
 
 設定の `options` は、実装の関数が呼ばれるたびに `ctx.options` として渡されます。設定の書き方の詳細は [CONFIG.md](CONFIG.md#use-と-options) にあります。
 
@@ -77,6 +80,7 @@
 | LLM で翻訳した値を生成列に出す（機械翻訳、逆翻訳） | `llm.translation` の列と `llm.translate`（[CONFIG.md の generators](CONFIG.md#llm-で機械翻訳と翻訳の評価をする)） |
 | LLM に、訳文を原文と比べて OK / WARNING / NG で判定させる | `llm.evaluation` の列と `llm.evaluate`（同じ節） |
 | LLM に渡すプロンプトを変える | 設定の画面の「プラグインの設定」（[CONFIG.md](CONFIG.md#プロンプトなどの設定プラグインの設定)） |
+| 用語集を作る（用語集のリソース、行の用語の印、ツリーの外の CSV / TSV）。本文の用語を色分けし、機械翻訳に訳語を渡す | `tree.options.glossary`、`formats[].options.term`、`glossaries` の `builtin.csvGlossary`、記法 `builtin.glossary`（[GLOSSARY.md](GLOSSARY.md)） |
 
 ## 作る手順
 
@@ -159,7 +163,7 @@ TypeScript のファイルは、そのまま読み込まれます。ビルドは
 
 ファイルを置いただけでは、実装は使われません。手順 2 だけを済ませた状態では、プラグインは読み込まれて `plugins` の一覧に出ますが、`validate` はこのバリデータの指摘を 1 件も出しません。
 
-記法とフォーマットだけは扱いが違います。設定に `syntaxes` を書いていないプロジェクトでは登録されたすべての記法が、`formats` を書いていないプロジェクトでは登録されたすべてのフォーマットが使われます。サンプルプロジェクトのように `syntaxes` と `formats` を書いているプロジェクトでは、ほかの種類と同じく、設定に足す必要があります。
+記法とフォーマットだけは扱いが違います。設定に `syntaxes` を書いていないプロジェクトでは登録されたすべての記法（用語集を使う記法を除く）が、`formats` を書いていないプロジェクトでは登録されたすべてのフォーマットが使われます。サンプルプロジェクトのように `syntaxes` と `formats` を書いているプロジェクトでは、ほかの種類と同じく、設定に足す必要があります。
 
 ### 4. コマンドラインで確かめる
 
@@ -234,6 +238,7 @@ node apps/cli/dist/index.js validate --project <プロジェクト> --resources 
 | action | `run` | `label` `target` |
 | hook | `before` か `after` のどちらか | |
 | renderer | | `module`（プラグインのフォルダからの相対パス） |
+| glossary | `terms` | |
 
 ## ID と名前
 
@@ -280,7 +285,7 @@ node apps/cli/dist/index.js plugins --project <プロジェクト>
 | 読み込みエラー「信頼の確認の条件を満たさないため読み込みません: ...」（画面だけ） | import の書き方が、信頼の確認の条件に合わない | エラーにある行を、[trust.md](plugins/trust.md) の条件に合わせて直す |
 | ファイルを書き換えたのに、画面に反映されない | 画面は、開いたときに読み込んだプラグインを使い続ける | 「プラグイン」のダイアログの「プラグインを再読み込み」を押す（Web モードでは manager だけが使えます）。コマンドラインは毎回読み込み直します |
 
-CLI の `plugins` の「警告」に出るのは、`tree`、`formats`、`syntaxes`、`validators`、`hooks`、`sources`、`columns` の `use`、列の `source` と `renderer` の誤りです。`actions`、`review.targets`、生成列の `generator` の誤りは、`plugins` には出ません。CLI では `run` や `generate` を実行したときにエラーになり、画面では「警告とエラー」に「設定の actions にあるアクション "x" は登録されていません。」のように出ます。
+CLI の `plugins` の「警告」に出るのは、`tree`、`formats`、`syntaxes`、`validators`、`hooks`、`glossaries`、`sources`、`columns` の `use`、列の `source` と `renderer` の誤りです。`actions`、`review.targets`、生成列の `generator` の誤りは、`plugins` には出ません。CLI では `run` や `generate` を実行したときにエラーになり、画面では「警告とエラー」に「設定の actions にあるアクション "x" は登録されていません。」のように出ます。
 
 壊れたプラグインがあっても、ほかのプラグインは読み込まれます。実行時の失敗は、次のように出ます。
 

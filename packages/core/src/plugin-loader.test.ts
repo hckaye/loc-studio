@@ -241,6 +241,28 @@ describe("validatePluginShape", () => {
     expect(validatePluginShape({ name: "ok", actions: [action, { ...action, id: "b", runBatch: fn }] })).toEqual([]);
     expect(validatePluginShape({ name: "bad", actions: [{ ...action, runBatch: true }] })).toEqual(['actions[0]（"a"） の runBatch は関数にしてください。']);
   });
+
+  it("記法と生成器の usesGlossary は任意。書くなら true か false にする", () => {
+    const fn = () => undefined;
+    const syntax = { id: "s", tokenize: fn };
+    const generator = { id: "g", version: "1", cacheParams: fn, input: fn, run: fn };
+    expect(validatePluginShape({ name: "ok", syntaxes: [{ ...syntax, usesGlossary: true }], generators: [{ ...generator, usesGlossary: false }] })).toEqual([]);
+    expect(validatePluginShape({ name: "bad", syntaxes: [{ ...syntax, usesGlossary: "yes" }], generators: [{ ...generator, usesGlossary: 1 }] })).toEqual([
+      'syntaxes[0]（"s"） の usesGlossary は true か false にしてください。',
+      'generators[0]（"g"） の usesGlossary は true か false にしてください。',
+    ]);
+  });
+
+  it("用語ソースには関数 terms が要り、cacheSeconds は書くなら 0 以上の数にする", () => {
+    const terms = async () => [];
+    expect(validatePluginShape({ name: "ok", glossaries: [{ id: "t", terms }, { id: "u", terms, cacheSeconds: 0 }] })).toEqual([]);
+    expect(validatePluginShape({ name: "bad", glossaries: [{ id: "t" }, { id: "u", terms, cacheSeconds: -1 }, { id: "v", terms, cacheSeconds: "60" }] })).toEqual([
+      'glossaries[0]（"t"） に関数 terms がありません。',
+      'glossaries[1]（"u"） の cacheSeconds は 0 以上の数にしてください。',
+      'glossaries[2]（"v"） の cacheSeconds は 0 以上の数にしてください。',
+    ]);
+    expect(validatePluginShape({ name: "bad", glossaries: {} })).toEqual(["glossaries は配列にしてください。"]);
+  });
 });
 
 describe("秘密情報の宣言（Plugin.secrets）の形", () => {

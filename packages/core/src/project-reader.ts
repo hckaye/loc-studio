@@ -2,8 +2,9 @@
  * プラグインがプロジェクトのリソースと行を読む窓口（PluginHost.project）の実装。
  * リソースは Project（TreeProvider と Format）経由でしか読まないので、リソースが外部の API にあっても同じに動く。
  */
-import type { CellRef, ColumnDef, Entry, EntryData, LanguageId, ProjectReader, ResourceRef, RowReader, RowSnapshot } from "@loc-studio/sdk";
+import type { CellRef, ColumnDef, Entry, EntryData, Glossary, LanguageId, ProjectReader, ResourceRef, RowReader, RowSnapshot } from "@loc-studio/sdk";
 import { columnAppliesTo, FILE_SOURCE } from "./columns.js";
+import { collectGlossary, isTermEntry } from "./glossary.js";
 import type { ResolvedColumnSource } from "./columns.js";
 import type { Project } from "./project.js";
 
@@ -16,6 +17,8 @@ export interface ProjectReaderDeps {
   entries?: (resourceId: string) => Promise<{ resource: ResourceRef; entries: EntryData[] }>;
   /** 未保存の本文（あれば、保存済みの本文の代わりに返す）。 */
   draftText?: (resourceId: string, key: string, language: LanguageId) => string | undefined;
+  /** 用語集。省略時は、resources と entries で毎回すべてのリソースを読んで作る。サービス層は、覚えておいたものを返す実装を渡す。 */
+  glossary?: () => Promise<Glossary>;
 }
 
 const isFileColumn = (column: ColumnDef): boolean => column.kind === "meta" && (column.source === undefined || column.source === FILE_SOURCE);
@@ -42,6 +45,7 @@ export function unavailableProjectReader(): ProjectReader {
     },
     resources: async () => fail(),
     rows: async () => fail(),
+    glossary: async () => fail(),
   };
 }
 
@@ -116,6 +120,7 @@ export function createProjectReader(deps: ProjectReaderDeps): ProjectReader {
 
     return entries.map((data) => {
       const entry: Entry = { key: data.key, resource };
+      if (isTermEntry(resource, data)) entry.term = true;
       if (data.stableId !== undefined) entry.stableId = data.stableId;
       if (data.meta !== undefined) entry.meta = data.meta;
       return { entry, row: reader(data) };
@@ -131,5 +136,16 @@ export function createProjectReader(deps: ProjectReaderDeps): ProjectReader {
     },
     resources,
     rows,
+    glossary:
+      deps.glossary ??
+      (() =>
+        collectGlossary({
+          resources,
+          entries: async (resource) => (await readEntries(resource.id)).entries,
+          onResourceError: (resource, err) =>
+            deps.project().host.log(`用語集を作るときに、リソース "${resource.id}" を読めなかったため、その用語は使いません: ${err instanceof Error ? err.message : String(err)}`),
+          ...(deps.draftText ? { textOf: (resourceId: string, data: EntryData, language: LanguageId) => deps.draftText!(resourceId, data.key, language) ?? data.text[language] } : {}),
+          languages: deps.project().languages.map((l) => l.id),
+        })),
   };
 }

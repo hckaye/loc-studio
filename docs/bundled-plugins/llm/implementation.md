@@ -74,11 +74,13 @@ export function llmPlugin(setup: PluginSetupContext): Plugin {
 | `id` | `llm.translate`（`TRANSLATE_ID`） |
 | `version` | `"1"` |
 | `batchSize` / `concurrency` / `retries` | `1` / `2` / `2` |
+| `usesGlossary` | `true`（`input` で用語集を受け取る） |
 
 - `resolve(options)` が、訳し先とプロンプトを決めます。順は、生成器の `options`、プラグインの設定、既定の定数（`DEFAULT_TRANSLATE_TO`、`DEFAULT_TRANSLATE_PROMPT`）です。
-- `systemPrompt(r, batch)` が、モデルに送る指示を組み立てます。プロンプトの `{to}` を、訳し先にすべて置き換え、`instructions` と、まとめて送るときの形の指示（`BATCH_FORMAT`）を、改行でつなぎます。
+- `systemPrompt(r, batch, glossary, ctx)` が、モデルに送る指示を組み立てます。プロンプトの `{to}` を、訳し先にすべて置き換え、`instructions` と、まとめて送るときの形の指示（`BATCH_FORMAT`）を、改行でつなぎます。
 - `cacheParams(options)` は、`endpoint`、`model`、訳し先、`instructions`、`temperature` を返します。プロンプトは、既定と違うときだけ入れます。
-- `input(ctx)` は、`ctx.row.text(言語 ID)` で本文を読み、空でなければ `{ text, language }` を返します。
+- `input(ctx)` は、`ctx.row.text(言語 ID)` で本文を読み、空でなければ `{ text, language }` を返します。用語集を使う設定で `ctx.glossary` があれば、`glossaryItems` が本文に出てくる用語（`ctx.glossary.find`）を `TranslateGlossaryItem` にし、1 つ以上あれば `extra.glossary` に入れます。用語集の指示が既定（`DEFAULT_TRANSLATE_GLOSSARY_PROMPT`）と違えば、`extra.glossaryPrompt` にも入れます。
+- `run` は、`glossaryOf(inputs)` で入力の用語を重なりなく集め、`systemPrompt` が、`instructions` のあとに用語集の指示と用語の一覧を足します。言語の ID は、`ctx.host.project.languages` の表示名に置き換えます（読めなければ ID のまま）。
 - `run(inputs, ctx)` は、1 件なら本文をそのまま送って、返事を結果にします。2 件以上なら、`[{ id, text }]` の JSON を送り、`parseJsonReply` と `itemsById` で読んで、各要素の `translation` を結果にします。結果の `meta` には、応答の `model` と `usage` を入れ、まとめて送ったときは件数（`batch`）も入れます。
 
 ## evaluate.ts
@@ -123,7 +125,7 @@ npx vitest run packages/server/src/llm.test.ts     # サービス層を通した
 - **プロンプトの既定や、返事の形の指示を変える。** 生成器の `version` を上げるかを決めます。`llm.evaluate` は、プロンプトが `cacheParams` に入っているので、既定を変えると、既定のまま使っているプロジェクトの結果が「変更あり」になります。`llm.translate` は、既定のプロンプトを鍵に入れていないので、既定を変えても「変更あり」にはなりません。生成し直させたいときは、`version` を上げます。返事の形の指示（`BATCH_FORMAT` など）は鍵に入らないので、結果が変わる変更なら `version` を上げます。
 - **options を足す。** 結果が変わる値なら `cacheParams` に入れ、API キーのように結果を変えない値は入れません。[settings.md](settings.md) と、[CONFIG.md の接続先の表](../../CONFIG.md#接続先generators-の-options)を直します。外部の接続先を決める値は、プラグインの設定には置かず、生成器の `options` に置きます。
 - **秘密情報の名前や説明を変える。** `index.ts` の `secrets` の宣言（設定の画面の「秘密情報」に出る名前と説明）と、`chat.ts` の既定の名前 `DEFAULT_API_KEY_SECRET` は同じ定数を使っています。表示名と説明を変えたら、期待する一覧を書き下したテスト（`packages/server/src/project-local.test.ts` の「秘密情報の一覧」）と、[guide.md](guide.md)、[settings.md](settings.md) を直します。
-- **プラグインの設定の項目を足す。** `index.ts` の `settings` に宣言を足し、生成器の中で `settings.get` で読みます。[settings.md](settings.md) の表と、期待する宣言を書き下したテスト（`translate.test.ts` の「生成器 2 つ、列 2 つ、設定 4 つを公開する」）を直します。
+- **プラグインの設定の項目を足す。** `index.ts` の `settings` に宣言を足し、生成器の中で `settings.get` で読みます。[settings.md](settings.md) の表と、期待する宣言を書き下したテスト（`translate.test.ts` の「生成器 2 つ、列 2 つ、設定 7 つを公開する」）を直します。
 - **判定の値を変える。** `VERDICTS` と、列 `llm.evaluation` の選択肢の両方を変えます。判定の値は、すでに生成した結果として共有 DB に残り、条件式（`mtCheck@ko = NG` など）にも書かれます。変えるときは、[ARCHITECTURE.md の 8 章](../../ARCHITECTURE.md#8-決め打ちにしているもの)の表も直します。
 - **既定（バッチサイズ、同時に送る数、やり直しの回数）を変える。** 期待する値を書き下したテスト（「既定は 1 件ずつ送る（バッチサイズ 1、並列 2、やり直し 2 回）」）と、ARCHITECTURE.md の 8 章の表、コマンドラインの使い方の説明（`apps/cli/src/args.ts`）を直します。
 - **依存を足す。** サービス層に入るパッケージなので、配布物に入ることを確かめます（`npm run build:web` のあと `npm run smoke:web`。[AGENTS.md](../../../AGENTS.md#新しいプロジェクトの作成と配布物に入る依存を変えるとき)）。

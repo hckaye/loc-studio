@@ -32,11 +32,25 @@ function resolveInside(root: string, relPath: string): string {
   return target;
 }
 
+/** 設定の options.glossary（用語集にするリソースの glob）。書いていなければ、どのリソースも用語集にしない。 */
+function glossaryMatcher(options: Record<string, unknown>): (p: string) => boolean {
+  const globs = stringList(options["glossary"], [], "glossary");
+  return globs.length > 0 ? picomatch(globs, { dot: true }) : () => false;
+}
+
+/** リソースの値。用語集の glob に合えば glossary: true を付ける。 */
+function resourceRef(rel: string, name: string, isGlossary: (p: string) => boolean): ResourceRef {
+  const resource: ResourceRef = { id: rel, path: rel, name };
+  if (isGlossary(rel)) resource.glossary = true;
+  return resource;
+}
+
 async function walk(
   absDir: string,
   relDir: string,
   isIncluded: (p: string) => boolean,
   isExcluded: (p: string) => boolean,
+  isGlossary: (p: string) => boolean,
 ): Promise<TreeNode[]> {
   let entries;
   try {
@@ -50,12 +64,11 @@ async function walk(
     // シンボリックリンクは辿らない（Dirent は lstat 相当なので isFile/isDirectory が false になる）
     if (entry.isDirectory()) {
       if (isExcluded(rel) || isExcluded(`${rel}/`)) continue;
-      const children = await walk(path.join(absDir, entry.name), rel, isIncluded, isExcluded);
+      const children = await walk(path.join(absDir, entry.name), rel, isIncluded, isExcluded, isGlossary);
       if (children.length > 0) nodes.push({ id: rel, name: entry.name, kind: "folder", children });
     } else if (entry.isFile()) {
       if (isExcluded(rel) || !isIncluded(rel)) continue;
-      const resource: ResourceRef = { id: rel, path: rel, name: entry.name };
-      nodes.push({ id: rel, name: entry.name, kind: "resource", resource });
+      nodes.push({ id: rel, name: entry.name, kind: "resource", resource: resourceRef(rel, entry.name, isGlossary) });
     }
   }
   return nodes.sort(byName);
@@ -97,7 +110,7 @@ export async function listGlobTree(projectRoot: string, options: Record<string, 
   const opts = { dot: true };
   const isIncluded = picomatch(include, opts);
   const isExcluded = exclude.length > 0 ? picomatch(exclude, opts) : () => false;
-  return walk(path.resolve(projectRoot), "", isIncluded, isExcluded);
+  return walk(path.resolve(projectRoot), "", isIncluded, isExcluded, glossaryMatcher(options));
 }
 
 /** フォルダの中のファイルを読む（globTree の read と同じ決まり。フォルダの外は読まない）。 */
@@ -144,7 +157,7 @@ export const globTree: TreeProvider = {
       if ((e as NodeJS.ErrnoException).code === "EEXIST") throw new Error(`${resourcePath} はすでにあります。`);
       throw new Error(`ファイルを作れませんでした: ${file}（${(e as Error).message}）`);
     }
-    return { id: resourcePath, path: resourcePath, name: path.basename(file) };
+    return resourceRef(resourcePath, path.basename(file), glossaryMatcher(ctx.options));
   },
 
   async write(resource: ResourceRef, data: Uint8Array, ctx: TreeContext, opts?: { expectedRevision?: string }): Promise<void> {

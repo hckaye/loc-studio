@@ -198,7 +198,16 @@ const CellBody = memo(function CellBody({ info, row, gc, editing, handlers, acti
   const allowed = canEditCell(info, gc);
   switch (gc.kind) {
     case "key":
-      return <span className="cell-key">{row.key}</span>;
+      return (
+        <>
+          <span className="cell-key">{row.key}</span>
+          {row.term && (
+            <span className="term-badge" title="この行は用語です（用語集の 1 語）">
+              用語
+            </span>
+          )}
+        </>
+      );
     case "text": {
       const v = textValue(cell);
       return (

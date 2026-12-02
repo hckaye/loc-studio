@@ -22,6 +22,7 @@ const KIND_LABEL: Record<string, string> = {
   validator: "バリデータ",
   hook: "フック",
   renderer: "独自描画",
+  glossary: "用語ソース",
 };
 
 export function PluginsDialog({ onClose, onUntrusted }: { onClose(): void; onUntrusted(): void }) {

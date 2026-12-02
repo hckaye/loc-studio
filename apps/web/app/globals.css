@@ -319,6 +319,42 @@ textarea.input {
   color: var(--good);
   background: var(--good-bg);
 }
+/* 用語集の用語。変数やタグと見分けられるよう、背景ではなく下線で示す。 */
+.tok-term {
+  border-radius: 0;
+  padding: 0;
+  text-decoration: underline dotted var(--accent);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 3px;
+  cursor: help;
+}
+.term-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.term-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.term-chip {
+  font-family: inherit;
+}
+.term-badge,
+.tree-glossary {
+  margin-left: 6px;
+  font-size: 11px;
+  padding: 0 5px;
+  border-radius: 8px;
+  border: 1px solid var(--accent);
+  color: var(--accent);
+  white-space: nowrap;
+}
 .tok-chips {
   display: flex;
   flex-wrap: wrap;

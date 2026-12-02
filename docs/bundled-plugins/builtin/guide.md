@@ -10,10 +10,13 @@
 | --- | --- | --- |
 | ツリー | `builtin.globTree` | プロジェクトのフォルダを走査して、リソース（ファイル）の階層を作る。リソースの読み書きと作成もする |
 | フォーマット | `builtin.csv`、`builtin.tsv` | CSV（`.csv`）と TSV（`.tsv`）を行に分け、変更したフィールドだけを書き戻す |
-| 記法 | `builtin.braces`、`builtin.printf`、`builtin.tags` | 本文の中の `{name}`、`%s`、`<b>` などを、変数やタグとして見分ける |
+| 記法 | `builtin.braces`、`builtin.printf`、`builtin.tags`、`builtin.glossary` | 本文の中の `{name}`、`%s`、`<b>` などを、変数やタグとして見分ける。`builtin.glossary` は、用語集の用語に印を付ける |
 | バリデータ | `builtin.placeholders`、`builtin.tagBalance`、`builtin.maxLength`、`builtin.whitespace`、`builtin.untranslated` | 変数とタグの過不足、タグの対応、文字数の上限、空白、未翻訳を指摘する |
 | 列ソース | `builtin.db`、`builtin.reviews` | 列の値を共有 DB に置く。レビューの投稿を共有 DB に追記する |
 | 列 | `builtin.key`、`builtin.text`、`builtin.textStatus`、`builtin.reviewStatus`、`builtin.length` | キー、本文、進捗ステータス、レビュー、文字数の列の定義 |
+| 用語ソース | `builtin.csvGlossary` | ツリーの外に置いた CSV / TSV を、用語集として読む |
+
+ツリーの `glossary`（用語集にするリソース）と、CSV / TSV の `term`（行の用語の印）も、このプラグインの options です。用語集の使い方は [GLOSSARY.md](../../GLOSSARY.md) にあります。
 
 フック、アクション、生成器、独自描画は、このプラグインにはありません。
 

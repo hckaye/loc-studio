@@ -2,7 +2,7 @@
 // 使い方: node scripts/mutation-check.mjs scripts/mutations/validation.mjs
 // 実装を直して from の文字列が変わったら、ここも合わせる（合わないものは SKIP と出る）。
 export default [
-  {"name": "値が変わっても古い結果を使う", "file": "packages/server/src/issues.ts", "from": "if (cached && cached.value === value) {\n          add(data.key, cellId, cached.issues);", "to": "if (cached) {\n          add(data.key, cellId, cached.issues);", "tests": "packages/server/src/validation.test.ts"},
+  {"name": "値が変わっても古い結果を使う", "file": "packages/server/src/documents.ts", "from": "  if (!cached || cached.value !== value || cached.base !== base) return undefined;", "to": "  if (!cached || cached.base !== base) return undefined;", "tests": "packages/server/src/validation.test.ts"},
   {"name": "未保存の編集で全体の検証をやり直さない", "file": "packages/server/src/issues.ts", "from": "const stamp = `${ctx.drafts.version(rid)}:${await ctx.shared.changeSeq()}:${ctx.sourceSeq}:${ctx.configGen}`;", "to": "const stamp = `${await ctx.shared.changeSeq()}:${ctx.sourceSeq}:${ctx.configGen}`;", "tests": "packages/server/src/validation.test.ts"},
   {"name": "共有 DB の変更で全体の検証をやり直さない", "file": "packages/server/src/issues.ts", "from": "const stamp = `${ctx.drafts.version(rid)}:${await ctx.shared.changeSeq()}:${ctx.sourceSeq}:${ctx.configGen}`;", "to": "const stamp = `${ctx.drafts.version(rid)}:${ctx.sourceSeq}:${ctx.configGen}`;", "tests": "packages/server/src/validation.test.ts"},
   {"name": "全体の検証を毎回やり直す", "file": "packages/server/src/issues.ts", "from": "if (doc.resourceIssues?.stamp === stamp) return doc.resourceIssues.byEntry;", "to": "", "tests": "packages/server/src/validation.test.ts"},

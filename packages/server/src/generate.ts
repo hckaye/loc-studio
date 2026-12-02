@@ -91,6 +91,9 @@ export async function generate(ctx: WsContext, params: GenerateParams): Promise<
     languages = ids.filter((l) => ctx.applies(column, l));
   }
   const cacheParams = generator.cacheParams(options);
+  // 用語集を使う生成器にだけ、用語集を渡す（作るには、すべてのリソースを読む）。
+  // 生成結果は利用者をまたいで共有するので、見えるリソースによらない用語集にする（表示の「変更あり」の判定と同じ入力にする）。
+  const glossary = generator.usesGlossary === true ? await ctx.glossary({ unrestricted: true }) : undefined;
 
   const items: Item[] = [];
   for (const { doc, entries } of await targetDocs(ctx, params)) {
@@ -102,7 +105,7 @@ export async function generate(ctx: WsContext, params: GenerateParams): Promise<
         const language = lang !== undefined ? ctx.language(lang) : undefined;
         let input: GeneratorInput | null;
         try {
-          input = generator.input({ entry, column, ...(language ? { language } : {}), row, options });
+          input = generator.input({ entry, column, ...(language ? { language } : {}), row, options, ...(glossary ? { glossary } : {}) });
         } catch (err) {
           throw new ApiError("failed", `生成器 "${generator.id}" の input が失敗しました（${doc.resource.id} / ${data.key}）: ${errorText(err)}`);
         }

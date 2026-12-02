@@ -2,12 +2,14 @@ import type {
   ColumnDef,
   Entry,
   EntryData,
+  Glossary,
   LanguageDef,
   LanguageId,
   ResourceRef,
   RowReader,
 } from "@loc-studio/sdk";
 import { FILE_SOURCE } from "./columns.js";
+import { isTermEntry } from "./glossary.js";
 import type { Project } from "./project.js";
 import type { CellValidation, ResolvedValidator, ValidationTarget } from "./types.js";
 import { cellValueText, runResourceValidators, runValidators, validatedMetaColumns } from "./validation.js";
@@ -16,6 +18,11 @@ export interface ValidateScope {
   /** 対象の言語。省略時はプロジェクトの全言語。 */
   languages?: LanguageId[];
   signal?: AbortSignal;
+  /**
+   * 記法に渡す用語集。用語集を使う記法（usesGlossary）があり、これを省略したときは、リソースごとに作る。
+   * validateProject は、1 回だけ作って使い回す。
+   */
+  glossary?: Glossary;
 }
 
 export interface ResourceValidation {
@@ -53,6 +60,7 @@ export function buildValidationTargets(
 
   for (const data of entries) {
     const entry: Entry = { key: data.key, stableId: data.stableId, resource, meta: data.meta };
+    if (isTermEntry(resource, data)) entry.term = true;
     const row = rowReader(data);
     for (const column of textColumns) {
       for (const language of languages) {
@@ -96,8 +104,11 @@ export async function validateResource(
   const validators = project.resolveValidators();
   const columns = project.columns();
   const targets = buildValidationTargets(resource, document.entries, project.languages, columns, scope, validators);
+  const tokenizer = project.tokenizer(format);
+  // 用語集を使う記法があるときだけ、用語集を用意する（作るには、すべてのリソースを読む）。
+  const glossary = tokenizer.usesGlossary ? (scope.glossary ?? (await project.glossary())) : undefined;
   const results = await runValidators(targets, validators, {
-    tokenize: project.tokenizer(format),
+    tokenize: (text, language) => tokenizer(text, { ...(language ? { language } : {}), ...(glossary ? { glossary } : {}) }),
     signal: scope.signal,
   });
 
@@ -135,9 +146,12 @@ export async function validateProject(
 ): Promise<ResourceValidation[]> {
   const resources = scope.resources ?? (await project.resources());
   const out: ResourceValidation[] = [];
+  // 用語集を使う記法があれば、用語集を 1 回だけ作って、すべてのリソースで使う。
+  let shared = scope;
+  if (scope.glossary === undefined && project.tokenizer().usesGlossary) shared = { ...scope, glossary: await project.glossary() };
   for (const resource of resources) {
     scope.signal?.throwIfAborted();
-    out.push(await validateResource(project, resource, scope));
+    out.push(await validateResource(project, resource, shared));
   }
   return out;
 }

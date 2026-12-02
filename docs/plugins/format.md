@@ -35,6 +35,7 @@
 | `meta` | 任意 | `{ [列 ID]: unknown }` | ファイルの中にある、行に 1 つの列の値（`source: "file"` の列やバリデータが読む） |
 | `languageMeta` | 任意 | `{ [言語 ID]: { [列 ID]: unknown } }` | ファイルの中にある、言語ごとの列の値 |
 | `location` | 任意 | `{ line: number }` | ファイルの中の行番号（1 始まり） |
+| `term` | 任意 | `boolean` | この行は用語（[GLOSSARY.md](../GLOSSARY.md)）。同梱の CSV / TSV は、`options.term` で付ける。ホストは `apply` の `add` に `term` を付けない |
 
 壊れた行などのファイルの形式の警告は、`diagnostics`（`{ severity, message, line? }` の配列）で返します。画面の「警告とエラー」に出ます。
 
