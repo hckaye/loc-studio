@@ -47,13 +47,25 @@ export interface LastState {
   tree?: TreeViewState;
 }
 
+/**
+ * 行の高さ。"all": 中身がすべて見える高さ（行ごとに違う）。数: 本文をその行数まで出す、そろった高さ。
+ */
+export type Density = "all" | 1 | 3 | 5;
+
+export const DENSITIES: readonly Density[] = ["all", 1, 3, 5];
+
+/** 保存してあった行の高さ。覚えていない、知らない値のときは、全行（"all"）。 */
+export function densityOf(value: unknown): Density {
+  return DENSITIES.includes(value as Density) ? (value as Density) : "all";
+}
+
 export interface GridPrefs {
   widths?: Record<string, number>;
   visibleLanguages?: string[];
   pinnedLanguages?: string[];
   /** 一部の列だけ固定する言語（言語 ID → 列 ID）。 */
   partialPins?: Record<string, string[]>;
-  density?: 1 | 3 | 5;
+  density?: Density;
   languageSets?: Record<string, string[]>;
   showDetail?: boolean;
   /** 隠した列（列の ID）。 */

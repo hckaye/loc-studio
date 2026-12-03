@@ -27,7 +27,7 @@ Postgres を使うテストは、環境変数 `LOC_STUDIO_TEST_PG_URL` に接続
 | --- | --- |
 | プラグインを新しく書く（種類の選び方、置いてから確かめるまでの手順、守る決まり、うまく動かないときの直し方） | [docs/PLUGINS.md](docs/PLUGINS.md) |
 | プラグインを LLM に書かせる。npm パッケージを使うプラグインをバンドルする | [docs/plugins/llm-authoring.md](docs/plugins/llm-authoring.md)（書き出し方、import、バンドルの決まりと、確かめ方。LLM にそのまま読ませる） |
-| 種類ごとの interface と、動かして確かめた例を見る | `docs/plugins/` の、種類ごとのページ（[validator](docs/plugins/validator.md)、[syntax](docs/plugins/syntax.md)、[format](docs/plugins/format.md)、[tree](docs/plugins/tree.md)、[column](docs/plugins/column.md)、[source](docs/plugins/source.md)、[generator](docs/plugins/generator.md)、[action](docs/plugins/action.md)、[hook](docs/plugins/hook.md)、[renderer](docs/plugins/renderer.md)、[glossary](docs/plugins/glossary.md)） |
+| 種類ごとの interface と、動かして確かめた例を見る | `docs/plugins/` の、種類ごとのページ（[validator](docs/plugins/validator.md)、[syntax](docs/plugins/syntax.md)、[format](docs/plugins/format.md)、[tree](docs/plugins/tree.md)、[column](docs/plugins/column.md)、[source](docs/plugins/source.md)、[generator](docs/plugins/generator.md)、[action](docs/plugins/action.md)、[hook](docs/plugins/hook.md)、[renderer](docs/plugins/renderer.md)、[glossary](docs/plugins/glossary.md)、[progress](docs/plugins/progress.md)） |
 | プラグインから DB、秘密情報、`fetch` を使う。設定の項目を宣言する。読み込みと信頼の決まりを確かめる | [host.md](docs/plugins/host.md)、[settings.md](docs/plugins/settings.md)、[loading.md](docs/plugins/loading.md)、[trust.md](docs/plugins/trust.md) |
 | 同梱のプラグインの動きと設定を知る。同じ種類の実装の例を読む | [docs/bundled-plugins/](docs/bundled-plugins/README.md)（プラグインごとに、ユーザーガイド、設定項目、設計、実装） |
 | 同梱のプラグイン（`packages/builtin`、`packages/plugin-llm`）を直す | そのプラグインの `implementation.md` の「変えるときに揃えるもの」と、`design.md` |
@@ -56,7 +56,10 @@ Postgres を使うテストは、環境変数 `LOC_STUDIO_TEST_PG_URL` に接続
 | 検証の規則 | バリデータ（セルごとの `validate`、リソース全体の `validateResource`） |
 | ファイル形式、本文の記法、リソースの置き場、列の値の置き場 | `Format`、`TextSyntax`、`TreeProvider`、`ColumnSource` |
 | 編集画面で参照する言語と列、長さの数え方、ツリーに出す進捗の列 | プロジェクト設定の `editor`、`grid.progressColumn` |
-| セルの見せ方 | 列の `display`、独自描画（`CellRenderer`） |
+| 訳すときに見比べる「基の値」（どの言語の、どの列か） | 言語の `basedOn` と `basedOnColumn` |
+| 進捗率の数え方（何をもって済みとするか、重み、数えない行） | 進捗の計算（`ProgressCalculator`、設定の `grid.progress`） |
+| セルをダブルクリックしたときの動き | 列の `open`（編集画面、見比べる画面、値だけの画面、行を広げる、アクション、独自描画の画面） |
+| セルの見せ方（本文の列を含む） | 列の `display`、独自描画（`CellRenderer`） |
 | プラグインが画面から調整させたい値（しきい値、切り替え） | プラグインの設定（`Plugin.settings` の宣言と、`loc-studio-plugin-settings/<名前>.json`） |
 | セルの右クリックのメニューに足す操作 | アクション（`target` が `cell` / `row` / `selection`。設定の `actions`） |
 

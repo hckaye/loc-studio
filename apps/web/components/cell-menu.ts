@@ -41,6 +41,8 @@ export interface CellMenuDeps {
   setCellValue(row: RowInfo, gc: GridColumn, value: unknown): Promise<CellInfo | undefined>;
   runAction(action: ActionInfo, keys: string[], gc?: GridColumn): Promise<void> | void;
   editText(rowIndex: number, gc: GridColumn): void;
+  /** 見比べる画面（セルの値と、基になる言語の値、参照を並べる）を開く。 */
+  viewCell(rowIndex: number, gc: GridColumn): void;
   openReview(row: RowInfo, gc: GridColumn): void;
   bulkReview(column: ColumnDef, targets: BulkReviewTarget[]): void;
   generate(request: GenerateRequest): void;
@@ -121,6 +123,10 @@ export function buildCellMenu(request: CellMenuRequest, deps: CellMenuDeps): Con
   // ---- セルを開く操作（1 つだけ選んでいるとき）
   if (cellCount === 1 && gc.kind === "text") {
     items.push({ id: "edit-text", label: "本文を編集…", hint: "Enter", disabledReason: edit.reason, onSelect: () => deps.editText(request.rowIndex, gc) });
+  }
+  // 値を持つ列のセルは、見比べる画面で開ける（基になる言語の値、参照の言語と列を並べて見る。編集はしない）。
+  if (cellCount === 1 && gc.kind !== "actions" && gc.kind !== "key") {
+    items.push({ id: "view-cell", label: "値を見比べる…", onSelect: () => deps.viewCell(request.rowIndex, gc) });
   }
   if (gc.kind === "review") {
     if (cellCount === 1) {

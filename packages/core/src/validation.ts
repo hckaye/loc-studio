@@ -33,7 +33,7 @@ export function cellValueText(value: unknown): string {
 }
 
 /**
- * 本文以外で、セルごとのバリデータを当てる列。値を持つ列（kind: "meta"）のうち、
+ * 本文以外で、セルごとのバリデータを当てる列。値を持つ列（kind: "meta"）と計算列（kind: "computed"）のうち、
  * どれかのバリデータ（か、設定の validators の columns）が名指ししたもの。
  */
 export function validatedMetaColumns(columns: ColumnDef[], validators: ResolvedValidator[]): ColumnDef[] {
@@ -42,7 +42,7 @@ export function validatedMetaColumns(columns: ColumnDef[], validators: ResolvedV
     if (typeof rv.validator.validate !== "function") continue;
     for (const id of rv.columns ?? rv.validator.columns ?? []) named.add(id);
   }
-  return columns.filter((c) => c.kind === "meta" && named.has(c.id));
+  return columns.filter((c) => (c.kind === "meta" || c.kind === "computed") && named.has(c.id));
 }
 
 /** このバリデータをこのセルに当てるか。 */

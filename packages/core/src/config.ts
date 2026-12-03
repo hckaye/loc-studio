@@ -263,6 +263,7 @@ export function validateProjectConfig(config: unknown): string[] {
         if (typeof lang.basedOn !== "string") problems.push(`言語 "${id}" の basedOn は文字列にしてください。`);
         else basedOn.set(id, lang.basedOn);
       }
+      if (lang.basedOnColumn !== undefined && typeof lang.basedOnColumn !== "string") problems.push(`言語 "${id}" の basedOnColumn は、列の ID（文字列）にしてください。`);
     });
     for (const [id, base] of basedOn) {
       if (!ids.has(base)) problems.push(`言語 "${id}" の basedOn "${base}" という言語はありません。`);

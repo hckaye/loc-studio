@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { ColumnDef, ColumnSource, ProjectConfig } from "@loc-studio/sdk";
-import { columnAppliesTo, DEFAULT_COLUMNS, groupColumns, resolveColumns, resolveColumnSource } from "./columns.js";
+import type { ColumnDef, ColumnSource, LanguageDef, ProjectConfig, RowReader } from "@loc-studio/sdk";
+import { columnAppliesTo, computedRowReader, DEFAULT_COLUMNS, groupColumns, resolveBaseColumn, resolveColumns, resolveColumnSource } from "./columns.js";
 import { PluginRegistry } from "./registry.js";
 
 const source = (id: string): ColumnSource => ({ id, saveMode: "immediate", load: async () => [], save: async () => [] });
@@ -160,5 +160,192 @@ describe("columnAppliesTo / groupColumns", () => {
     const { common, perLanguage } = groupColumns(cols);
     expect(common.map((c) => c.id)).toEqual(["k", "n"]);
     expect(perLanguage.map((c) => c.id)).toEqual(["t", "s"]);
+  });
+});
+
+describe("列の open（セルを開いたときの動き）", () => {
+  const withOpen = (): PluginRegistry => {
+    const r = registry();
+    r.register(
+      {
+        name: "o",
+        actions: [
+          { id: "o.cell", label: "セル", target: "cell", run: async () => ({}) },
+          { id: "o.row", label: "行", target: "row", run: async () => ({}) },
+          { id: "o.file", label: "ファイル", target: "file", run: async () => ({}) },
+          { id: "o.unlisted", label: "設定にない", target: "cell", run: async () => ({}) },
+        ],
+        renderers: [{ id: "o.view", module: "view.js" }],
+      },
+      { layer: "builtin" },
+    );
+    return r;
+  };
+  const resolve = (open: unknown, over: Partial<ColumnDef> = {}) =>
+    resolveColumns(
+      config([{ id: "key", kind: "key", scope: "entry" }, { id: "note", kind: "meta", scope: "language", ...over, open } as ColumnDef], { actions: ["o.cell", { use: "o.row" }, "o.file"] }),
+      withOpen(),
+    );
+
+  it("正しい書き方（動きの名前、設定にあるアクション、登録された独自描画）は、そのまま残す", () => {
+    for (const open of ["edit", "view", "text", "expand", "none", { action: "o.cell" }, { action: "o.row" }, { renderer: "o.view" }]) {
+      const { columns, warnings } = resolve(open);
+      expect(warnings).toEqual([]);
+      expect(columns[1]!.open).toEqual(open);
+    }
+  });
+
+  it("プラグインが登録した列の open を、設定の use で上書きできる", () => {
+    const r = withOpen();
+    r.register({ name: "c", columns: [{ id: "c.len", kind: "computed", scope: "language", open: "text", compute: () => ({ value: 1 }) }] }, { layer: "builtin" });
+    expect(resolveColumns(config([{ use: "c.len", id: "len" }]), r).columns[0]!.open).toBe("text");
+    expect(resolveColumns(config([{ use: "c.len", id: "len", open: "expand" }]), r).columns[0]!.open).toBe("expand");
+  });
+
+  it("誤った書き方は、理由を添えて警告にし、open を外す（列は出し、既定の動きにする）", () => {
+    const cases: [unknown, string, Partial<ColumnDef>?][] = [
+      ["popup", '"popup" という動きはありません'],
+      [5, 'のどれかにしてください'],
+      [{}, "action か renderer のどちらか 1 つを書いてください"],
+      [{ action: "o.cell", renderer: "o.view" }, "action か renderer のどちらか 1 つを書いてください"],
+      [{ action: "o.nothing" }, 'アクション "o.nothing" は登録されていません（使えるアクション: "o.cell", "o.row", "o.file", "o.unlisted"）'],
+      [{ action: "o.file" }, 'アクション "o.file" の対象（target: "file"）は、セルにも行にも実行できません'],
+      [{ action: "o.unlisted" }, 'アクション "o.unlisted" が設定の actions にありません'],
+      [{ renderer: "o.nothing" }, '独自描画 "o.nothing" は登録されていません（使える renderer: "o.view"）'],
+      ["edit", '"edit"（本文の編集画面）は、言語ごとの列（scope: "language"）にだけ使えます', { scope: "entry" }],
+    ];
+    for (const [open, message, over] of cases) {
+      const { columns, warnings } = resolve(open, over);
+      expect(warnings).toEqual([expect.stringContaining('設定の columns[1]（"note"） の open は使えません')]);
+      expect(warnings[0]).toContain(message);
+      expect(warnings[0]).toContain("この列は、既定の動きにします。");
+      expect(columns.map((c) => c.id)).toEqual(["key", "note"]);
+      expect("open" in columns[1]!).toBe(false);
+    }
+  });
+});
+
+describe("resolveBaseColumn（言語の「基にする列」）", () => {
+  const columns: ColumnDef[] = [
+    { id: "key", kind: "key", scope: "entry" },
+    { id: "text", kind: "text", scope: "language" },
+    { id: "plain", kind: "computed", scope: "language" },
+    { id: "note", kind: "meta", scope: "entry" },
+    { id: "jaOnly", kind: "meta", scope: "language", languages: ["ja"] },
+    { id: "enOnly", kind: "meta", scope: "language", languages: ["en"] },
+    { id: "tools", kind: "actions", scope: "language" },
+    { id: "mt", kind: "generated", scope: "language" },
+  ];
+  const lang = (over: Partial<LanguageDef>): LanguageDef => ({ id: "en", label: "英語", basedOn: "ja", ...over });
+
+  it("指定がなければ、列も警告もない（基の値は本文）", () => {
+    expect(resolveBaseColumn(lang({}), columns)).toEqual({});
+  });
+
+  it("値を持つ列（計算列、行に 1 つの列、基にする言語にある列）を指せる", () => {
+    expect(resolveBaseColumn(lang({ basedOnColumn: "plain" }), columns).column?.id).toBe("plain");
+    expect(resolveBaseColumn(lang({ basedOnColumn: "note" }), columns).column?.id).toBe("note");
+    expect(resolveBaseColumn(lang({ basedOnColumn: "jaOnly" }), columns).column?.id).toBe("jaOnly");
+    expect(resolveBaseColumn(lang({ basedOnColumn: "key" }), columns)).toEqual({ column: columns[0] });
+  });
+
+  it("本文の列を指したときは、指定がないのと同じ", () => {
+    expect(resolveBaseColumn(lang({ basedOnColumn: "text" }), columns)).toEqual({});
+  });
+
+  it("使えない指定は、列を返さず、理由を返す", () => {
+    const problem = (over: Partial<LanguageDef>): string => {
+      const r = resolveBaseColumn(lang(over), columns);
+      expect(r.column).toBeUndefined();
+      return r.problem ?? "";
+    };
+    expect(problem({ basedOnColumn: "nope" })).toContain('basedOnColumn "nope" という列は、設定の columns にありません（使える列: "key", "text", "plain", "note", "jaOnly", "enOnly"）');
+    expect(problem({ basedOnColumn: "tools" })).toContain("アクション列で、値を持ちません");
+    expect(problem({ basedOnColumn: "mt" })).toContain('basedOnColumn "mt" は生成列で、基の値には使えません');
+    // 基にする言語（ja）にない列。
+    expect(problem({ basedOnColumn: "enOnly" })).toContain('基にする言語 "ja" にはない列です');
+    expect(problem({ basedOnColumn: 3 as unknown as string })).toContain("列の ID（文字列）にしてください");
+    const { basedOn: _basedOn, ...source } = lang({ basedOnColumn: "plain" });
+    const r = resolveBaseColumn(source, columns);
+    expect(r.column).toBeUndefined();
+    expect(r.problem).toContain('言語 "en" には basedOn がないため、basedOnColumn "plain" は使いません');
+  });
+});
+
+describe("computedRowReader（計算列も読める RowReader）", () => {
+  const ja: LanguageDef = { id: "ja", label: "日本語" };
+  const en: LanguageDef = { id: "en", label: "英語", basedOn: "ja" };
+  const calls: string[] = [];
+  const columns: ColumnDef[] = [
+    { id: "text", kind: "text", scope: "language" },
+    { id: "note", kind: "meta", scope: "entry" },
+    {
+      id: "len",
+      kind: "computed",
+      scope: "language",
+      options: { add: 100 },
+      compute: ({ text, language, entry, options }) => (calls.push(`len:${language?.id}`), { value: (text ?? "").length + Number(options.add), error: entry.key === "bad" ? "だめ" : undefined }),
+    },
+    { id: "double", kind: "computed", scope: "language", compute: ({ row, language }) => ({ value: Number(row.get("len", language!.id)) * 2 }) },
+    { id: "tag", kind: "computed", scope: "entry", compute: ({ entry, row }) => ({ value: `${entry.key}:${String(row.get("note"))}` }) },
+    { id: "jaOnly", kind: "computed", scope: "language", languages: ["ja"], compute: () => ({ value: "ja だけ" }) },
+    { id: "boom", kind: "computed", scope: "entry", compute: () => { throw new Error("計算できません"); } },
+    { id: "self", kind: "computed", scope: "entry", compute: ({ row }) => ({ value: `self:${String(row.get("self"))}` }) },
+    { id: "empty", kind: "computed", scope: "entry" },
+  ];
+  const base: RowReader = {
+    text: (l) => ({ ja: "こんにちは", en: "Hi" })[l],
+    get: (id, l) => (id === "note" ? "メモ" : id === "text" ? base.text(l ?? "") : undefined),
+  };
+  let entryCalls = 0;
+  const reader = (key = "k1") =>
+    computedRowReader(base, {
+      column: (id) => columns.find((c) => c.id === id),
+      language: (id) => [ja, en].find((l) => l.id === id),
+      entry: () => (entryCalls++, { key, resource: { id: "a", path: "a", name: "a" } }),
+    });
+
+  it("計算列でない列と本文は、元の RowReader からそのまま読む（行の情報は作らない）", () => {
+    entryCalls = 0;
+    const r = reader();
+    expect(r.text("ja")).toBe("こんにちは");
+    expect(r.get("note")).toBe("メモ");
+    expect(r.get("text", "en")).toBe("Hi");
+    expect(r.get("nothing")).toBeUndefined();
+    expect(entryCalls).toBe(0);
+  });
+
+  it("計算列は、その言語の本文と定義、列の options を渡して計算する。ほかの計算列を読む計算列も計算できる", () => {
+    calls.length = 0;
+    const r = reader();
+    expect(r.get("len", "ja")).toBe(105);
+    expect(r.get("len", "en")).toBe(102);
+    expect(calls).toEqual(["len:ja", "len:en"]);
+    expect(r.get("double", "en")).toBe(204);
+    expect(r.get("tag")).toBe("k1:メモ");
+  });
+
+  it("compute は、値と、計算に失敗したときの理由を返す。get は値だけを返す", () => {
+    expect(reader("bad").compute(columns[2]!, "ja")).toEqual({ value: 105, error: "だめ" });
+    expect(reader().compute(columns[2]!, "ja")).toEqual({ value: 105 });
+    const boom = reader().compute(columns.find((c) => c.id === "boom")!);
+    expect(boom.value).toBeUndefined();
+    expect(boom.error).toBe('計算列 "boom" の計算に失敗しました: 計算できません');
+    expect(reader().get("boom")).toBeUndefined();
+  });
+
+  it("その言語にない列、言語を渡さない言語ごとの列、知らない言語、compute のない列は undefined", () => {
+    const r = reader();
+    expect(r.get("jaOnly", "ja")).toBe("ja だけ");
+    expect(r.get("jaOnly", "en")).toBeUndefined();
+    expect(r.get("len")).toBeUndefined();
+    expect(r.get("len", "fr")).toBeUndefined();
+    expect(r.get("empty")).toBeUndefined();
+  });
+
+  it("計算の途中で自分自身を読んだら、undefined を返して止める（次に読んだときは、また計算する）", () => {
+    const r = reader();
+    expect(r.get("self")).toBe("self:undefined");
+    expect(r.get("self")).toBe("self:undefined");
   });
 });

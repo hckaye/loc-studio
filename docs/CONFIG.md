@@ -115,7 +115,7 @@ BOM のあるファイル、コメントのあるファイル、知らないキ�
 | `storage` | `StorageConfig` | 共有 DB の設定 |
 | `localSettings` | `{ defaults?, enforce? }` | ローカル設定の初期値と固定 |
 | `languageSets` | `Record<string, LanguageId[]>` | 言語の表示セット |
-| `grid` | `{ pinCommon?, maxPinnedRatio?, progressColumn?, progressUnit? }` | 表とツリーの進捗の設定 |
+| `grid` | `{ pinCommon?, maxPinnedRatio?, progressColumn?, progressUnit?, progress? }` | 表とツリーの進捗の設定 |
 
 必須のキーは `languages` だけです。ほかのキーを省略したときの動きと、誰がどこで変えられるかは、次のとおりです。
 
@@ -141,7 +141,7 @@ BOM のあるファイル、コメントのあるファイル、知らないキ�
 | `storage` | SQLite の `.loc-studio/meta.db` | ○ | サーバーの管理者 | 共有 DB の場所（`path` と、共有の方式だけ。`driver`、`url`、`schema` は設定ファイルで書く） |
 | `localSettings` | 初期値も固定もなし | | `manage` の役割 | なし |
 | `languageSets` | 表示セットなし | | `manage` の役割 | なし |
-| `grid` | 共通のグループを固定、固定の上限 0.6、進捗は最初のレビュー列（なければ最初の選択式の列）を行数で数える | | `manage` の役割 | なし |
+| `grid` | 共通のグループを固定、固定の上限 0.6、進捗は最初のレビュー列（なければ最初の選択式の列）を行数で数える（進捗の計算は選ばない） | | `manage` の役割 | なし |
 
 - 「基盤の項目」に ○ のあるキーは、画面のローカルモードで、信頼の確認の対象です（[設定ファイルの確認](#設定ファイルの確認画面のローカルモード)）。
 - 「設定の画面の欄」が「なし」のキーは、設定の画面の「プロジェクト設定」の「そのほかの項目（JSON）」で、設定ファイルと同じ JSON のまま編集できます（設定ファイルを直接編集しても同じです）。`localSettings` の既定値と固定は、「プロジェクト」の「一般」でも編集できます。列と検証の、欄のない項目（選択肢、`options` など）は、設定の画面の「詳細」で JSON のまま書けます（[GETTING-STARTED.md の「作ったあとで変える」](GETTING-STARTED.md#作ったあとで変える)）。
@@ -198,7 +198,7 @@ BOM のあるファイル、コメントのあるファイル、知らないキ�
     { "id": "note", "kind": "meta", "scope": "entry", "label": "備考", "type": "string", "source": "file" },
     { "id": "due", "kind": "meta", "scope": "entry", "label": "期限", "type": "date", "source": "builtin.db" },
     { "use": "builtin.text", "id": "text" },
-    { "use": "builtin.length", "id": "length", "languages": ["en", "ko"] },
+    { "use": "builtin.length", "id": "length", "languages": ["en", "ko"], "open": "text" },
     {
       "use": "builtin.textStatus",
       "id": "textStatus",
@@ -262,6 +262,8 @@ BOM のあるファイル、コメントのあるファイル、知らないキ�
 
 2026-12-01 に、用語集のキー（`tree.options.glossary`、`formats[].options.term`、記法 `builtin.glossary`、`glossaries`）を足したこの例を、同じ手順で置き直して確かめました。CLI の `plugins` とサービス層の `info()` で読み込みエラーと警告がないこと、`glossary` が `Text/Glossary/terms.csv` の用語、`Text/main.csv` の `TERM_` で始まる行、`Glossary/vendor-terms.csv` の用語の 3 件を出すこと、`tokens`（言語 `ja`）で「王都」と「薬草」に用語の印が付くことです。
 
+2026-12-03 に、`length` の列に `open`（セルを開いたときの動き）を足したこの例を、同じ手順で置き直して確かめました。CLI の `plugins`（`--json` の `errors` と `warnings` が空）とサービス層の `info()` で、読み込みエラーと警告がないこと、`info().columns` の `length` の列に `open: "text"` が入ることです。画面では開いていません。`open` のほかの値、言語の `basedOnColumn`、`grid.progress` は、この例には書いていません（それぞれの節の例と、[plugins/progress.md](plugins/progress.md) にあります）。
+
 ## use と options
 
 実装（ツリー、フォーマット、記法、列ソース、列、生成器、アクション、バリデータ、独自描画）は、プラグインが `id` を付けて登録します。設定は `use` で `id` を指定して選び、実装に渡す値を `options` に書きます。
@@ -291,6 +293,7 @@ BOM のあるファイル、コメントのあるファイル、知らないキ�
 | `id` | `string` | 言語の ID。任意の文字列で、標準のロケールである必要はない（例: `"JaEnglish"`、`"zh-Hans"`）。アプリは中身を解釈しない。重複は不可 |
 | `label` | `string` | 表示名。必須 |
 | `basedOn` | `string` | 基にする言語の ID。存在する言語で、循環しないこと。省略した言語が原文の扱い。検証（`builtin.placeholders`、`builtin.untranslated`）、編集モーダルの「参照」、「要確認」の判定が使う |
+| `basedOnColumn` | `string` | 基にする列の ID（下記）。省略すると、基にする言語の本文が「基の値」になる |
 | `editable` | `boolean` | `false` で読み取り専用。既定 `true`。本文の編集（`setText`）は `blocked` になる |
 | `hint` | `{ font?, dir?, lang? }` | 表示の助け。`font`（フォント名）、`dir`（`"ltr"` / `"rtl"`）、`lang`（HTML の `lang`）。編集モーダル、表、詳細パネルが使う |
 | `group` | `string` | 言語の切り替えパネルでのまとめ方（折りたためるグループ） |
@@ -304,6 +307,34 @@ BOM のあるファイル、コメントのあるファイル、知らないキ�
   { "id": "legacy", "label": "旧訳（参照用）", "basedOn": "ja", "editable": false }
 ]
 ```
+
+### 基にする列（basedOnColumn）
+
+`basedOn` は、どの言語を基にするかを決めます。`basedOnColumn` を書くと、その言語の「どの列」を基の値にするかも決められます。省略すると、基にする言語の本文が基の値です。
+
+```json
+"languages": [
+  { "id": "ja", "label": "日本語" },
+  { "id": "en", "label": "英語", "basedOn": "ja", "basedOnColumn": "plain" }
+]
+```
+
+この例では、英語の基の値は、日本語の `plain` の列（たとえば、本文からルビのタグを除いた計算列）の値になります。原文の本文に、訳文には持ち込まない記法があるときに使います。
+
+基の値を使うのは、次の 3 つです。
+
+| 使う場所 | 基にする列を書いたときの動き |
+| --- | --- |
+| 検証の `ctx.base`（`builtin.placeholders`、`builtin.untranslated` など） | `base.value` が、基にする列の値（文字列にしたもの）になる。`base.tokens` は、その値を記法で分けたもの |
+| 本文の編集画面の「参照」 | 基になる言語の本文の代わりに、基にする列の値を出す（名前は「日本語 / ルビなし（基になる列）」の形）。「原文の変数・タグ」のボタンも、この値から作る |
+| 見比べる画面の「参照」（[セルを開いたときの動き](#セルを開いたときの動きopen)） | 編集画面と同じ |
+
+- 指せるのは、値を持つ列です。計算列、ファイルの中の列、列ソースの列、キーの列を指せます。言語ごとの列（`scope: "language"`）なら、基にする言語のセルの値を使います。行に 1 つの列（`scope: "entry"`）なら、その行の値を使います。
+- 基にする列に値のない行（`undefined` / `null`）では、基の値はありません（検証の `ctx.base` は `undefined`）。
+- 基にする言語の本文も並べて見たいときは、`editor.referenceLanguages` にその言語を書きます。
+- 次の指定は、警告を出して、本文を基の値にします: `columns` にない列、アクション列と生成列、基にする言語にない列（列の `languages` で外れている）、`basedOn` のない言語への指定。本文の列を指したときは、指定がないのと同じです（警告は出しません）。
+- 「要確認」の印（`validation.recheck`）と、進捗の重み（`grid.progressUnit` の `characters` / `words`）は、基にする列を書いても、基にする言語の本文で判定します。
+- 設定の画面の「言語」の表に、「基にする列」の欄があります（[GETTING-STARTED.md の「作ったあとで変える」](GETTING-STARTED.md#作ったあとで変える)）。
 
 ## pluginDirs
 
@@ -438,7 +469,8 @@ UI_GOLD,所持金：{gold} G,Gold: {gold} G,持有金：{gold} G,소지금: {gol
 | `history` | `boolean` | `false` で変更履歴の対象から外す |
 | `options` | `object` | 列に渡す値。`compute`、`display`、独自描画が読む |
 | `display` | `"link" \| "progress" \| "color" \| "tags"` | 同梱の見せ方（下記） |
-| `renderer` | `string` | プラグインが登録した独自描画の ID。`display` より優先する（[plugins/renderer.md](plugins/renderer.md)） |
+| `renderer` | `string` | プラグインが登録した独自描画の ID。`display` より優先する。本文の列にも書ける（[plugins/renderer.md](plugins/renderer.md)） |
+| `open` | `"edit" \| "view" \| "text" \| "expand" \| "none" \| { action } \| { renderer }` | セルをダブルクリック（または Enter / F2）したときの動き（[下記](#セルを開いたときの動きopen)）。省略すると、列の種類ごとの既定の動き |
 | `compute` | 関数 | `kind: "computed"` の値を作る関数。JSON には書けないので、プラグインが列として登録する |
 
 種類ごとの動きは次のとおりです（画面と `packages/server` のコードから）。
@@ -449,7 +481,7 @@ UI_GOLD,所持金：{gold} G,Gold: {gold} G,持有金：{gold} G,소지금: {gol
 - `review`: レビュー。`of` で対象の列を指し、出所は `postReview` / `listReviews` を実装した列ソースです。
 - `generated`: 生成列。生成器の結果をキャッシュして表示します。
 - `actions`: アクションのボタンを並べる列です。
-- `computed`: 計算列。プラグインが登録した列の `compute(ctx)` で、表示する行の分だけ計算します。保存せず、読み取り専用で、絞り込みに使えます。`ctx` は `entry`、`language` と `text`（言語の列のみ。未保存の編集を含む）、`row`、`options`（列の `options`）です。戻り値 `{ value, error? }` の `error` や、`compute` が投げた例外は、セルのエラーの印になります。`compute` のない計算列は警告になります。
+- `computed`: 計算列。プラグインが登録した列の `compute(ctx)` で、表示する行の分だけ計算します。保存せず、読み取り専用で、絞り込みに使えます。`ctx` は `entry`、`language` と `text`（言語の列のみ。未保存の編集を含む）、`row`、`options`（列の `options`）です。戻り値 `{ value, error? }` の `error` や、`compute` が投げた例外は、セルのエラーの印になります。`compute` のない計算列は警告になります。計算列の値は、バリデータ、アクション、生成器、ほかの計算列、進捗の計算から `row.get(列 ID, 言語 ID)` で読めます。バリデータが `columns` で名指しすれば、計算列のセルも検証できます（値を、本文と同じ記法でトークンに分けて渡します）。
 
 ### 同梱の見せ方（display）
 
@@ -465,6 +497,45 @@ UI_GOLD,所持金：{gold} G,Gold: {gold} G,持有金：{gold} G,소지금: {gol
 ```json
 { "id": "wiki", "kind": "meta", "scope": "entry", "label": "資料", "type": "string", "source": "builtin.db", "display": "link" }
 ```
+
+### セルを開いたときの動き（open）
+
+セルをダブルクリックしたとき（表にフォーカスがあるときの Enter / F2 も同じ）の動きは、列の `open` で選べます。省略すると、列の種類ごとの既定の動きになります。
+
+| 列 | 既定の動き |
+| --- | --- |
+| 本文 | 本文の編集画面を開く |
+| キー | キーの変更の窓を開く（ダブルクリックだけ） |
+| レビュー列 | 投稿の画面を開く（Enter は、判定の選択肢を開く） |
+| 選択式の列 | 選択肢を開く |
+| 文字・数値の列（編集できる人） | その場で編集する |
+| 計算列、生成列、文字・数値の列（編集できない人） | 見比べる画面を開く（生成列は、ダブルクリックだけ。Enter は生成のボタンを押す） |
+| そのほか（チェックボックス、アクション列など） | 中身が切れている行を広げる（[GETTING-STARTED.md の行の高さ](GETTING-STARTED.md#表の操作)） |
+
+`open` に書ける値は次のとおりです。
+
+| `open` | 動き |
+| --- | --- |
+| `"edit"` | 本文の編集画面を開く。本文でない列に書くと、その列の言語の本文を編集する（言語ごとの列だけ） |
+| `"view"` | 見比べる画面を開く。左に参照（基になる言語の値、`editor` の参照の言語と列）、右にセルの値と、その言語の本文を並べる。編集はしない。値は、記法で色を分けて出す。「本文を編集」で、編集画面に移れる |
+| `"text"` | 値だけを出す画面を開く（参照は並べない。「値をコピー」のボタンがある） |
+| `"expand"` | その行を、中身がすべて見える高さに広げる。もう一度で戻す |
+| `"none"` | 何もしない |
+| `{ "action": "<アクションの ID>" }` | 設定の `actions` にあるアクション（対象が `cell` か `row`）を、そのセルに実行する。実行できない役割の人には、理由を知らせる |
+| `{ "renderer": "<独自描画の ID>" }` | プラグインの独自描画が中身を描く画面を開く（[plugins/renderer.md](plugins/renderer.md#セルを開いた画面を描く)） |
+
+```json
+"columns": [
+  { "use": "builtin.key", "id": "key" },
+  { "use": "builtin.text", "id": "text" },
+  { "use": "builtin.length", "id": "length", "open": "text" },
+  { "use": "mystudio.plain", "id": "plain", "open": "edit" }
+]
+```
+
+- 列の定義（プラグインが登録した `ColumnDef.open`）にも、設定の `columns` の要素にも書けます。設定に書いたほうが優先します。
+- 書き方の誤った `open`（知らない動きの名前、登録されていないアクションや独自描画、設定の `actions` にないアクション、行に 1 つの列への `"edit"`）は、警告を出して、既定の動きにします。
+- 見比べる画面は、`open` に書かなくても、セルの右クリックのメニューの「値を見比べる…」で、値を持つどの列のセルからも開けます。
 
 ### 登録された列を選ぶ（ColumnUse）
 
@@ -889,6 +960,7 @@ Postgres では、表を `schema` の中に作ります。1 つのデータベ�
 | `grid.maxPinnedRatio` | 固定した列の幅の合計が、表の幅に占める割合の上限（既定 0.6）。超えると、後ろの固定を一時的に外す |
 | `grid.pinCommon` | 共通のグループ（キーなど）を左端に固定するか（既定 `true`）。`false` にすると、共通のグループも横にスクロールする |
 | `grid.progressColumn` | ツリーに進捗を出す列の ID（選択肢に `complete` のある、ステータスやレビューの列）。省略すると、最初のレビュー列、なければ最初の選択式の列 |
+| `grid.progress` | 進捗の計算（プラグインが登録した `ProgressCalculator` の ID。`options` を渡すなら `{ "use", "options" }`）。選ぶと、ツリーの進捗は、列の選択肢から数える代わりに、この計算の結果になる（`progressColumn` と `progressUnit` は、ツリーの進捗には使わない）。登録されていない ID は、警告にして、既定の進捗を出す（[plugins/progress.md](plugins/progress.md)） |
 | `grid.progressUnit` | 進捗の数え方。`rows`（行数。既定）、`characters`（原文の文字数。コードポイントの数）、`words`（原文を空白で区切った語数）。原文は、その言語の基になる言語（`basedOn`）の本文で、原文の言語自身の進捗は、その言語の本文で量る。行に 1 つの列は、最初の原文の言語の本文で量る。未保存の編集も量に入る。ツリーの進捗と、`status` コマンドの両方に効く。知らない値は警告にして、行数で数える |
 
 ## localSettings

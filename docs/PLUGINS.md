@@ -22,6 +22,7 @@
 | [plugins/hook.md](plugins/hook.md) | フック（書き込みの前後に呼ばれる処理） |
 | [plugins/renderer.md](plugins/renderer.md) | 独自描画（セルの見せ方を差し替えるブラウザ用のモジュール） |
 | [plugins/glossary.md](plugins/glossary.md) | 用語ソース（用語集の用語を、リソースとは別の場所から読む） |
+| [plugins/progress.md](plugins/progress.md) | 進捗の計算（ツリーに出すリソースの進捗率を、スタジオの決まりで計算する） |
 | [plugins/host.md](plugins/host.md) | ホストの機能（`ctx.host`。DB、秘密情報、`fetch` など） |
 | [plugins/settings.md](plugins/settings.md) | プラグインの設定（項目の宣言、プラグインごとの設定ファイル、設定の画面での編集） |
 | [plugins/loading.md](plugins/loading.md) | 読み込みの決まり（プラグインフォルダと層、`plugin.json`、TypeScript、SDK の import） |
@@ -31,7 +32,7 @@
 
 ## 拡張ポイントの種類
 
-拡張ポイントは 11 種類です。独自描画のモジュールだけはブラウザで動き、ほかはサーバー側（Node）で動きます。
+拡張ポイントは 12 種類です。独自描画のモジュールだけはブラウザで動き、ほかはサーバー側（Node）で動きます。
 
 | やりたいこと | 種類 | 書き方 |
 | --- | --- | --- |
@@ -46,6 +47,7 @@
 | 書き込みの前後に、スタジオの決まりを足す（書き込みを止める、状態を戻す、書く前にチェックアウトする） | hook | [hook.md](plugins/hook.md) |
 | セルの見せ方を、自分で描いて差し替える | renderer | [renderer.md](plugins/renderer.md) |
 | 用語集の用語を、リソースとは別の場所（外部の API、ほかの形式のファイル）から読む | glossary | [glossary.md](plugins/glossary.md) |
+| ツリーに出すリソースの進捗率を、スタジオの決まり（何をもって済みとするか、重み）で計算する | progress | [progress.md](plugins/progress.md) |
 
 1 つのプラグインに、複数の種類の実装を並べられます。種類ごとの `Plugin` の欄と、設定で選ぶ場所は次のとおりです。
 
@@ -60,8 +62,9 @@
 | generator | `generators` | `Generator` | `generators: { "<名前>": { "use": "<id>", "options": {} } }` と、生成列の `generator: "<名前>"` |
 | action | `actions` | `Action` | `actions: ["<id>"]`。レビューの転載先は `review.targets: ["<id>"]` |
 | hook | `hooks` | `WorkflowHook` | `hooks: ["<id>"]`、または `hooks: [{ "use": "<id>", "options": {} }]` |
-| renderer | `renderers` | `CellRenderer` | 列の `renderer: "<id>"` |
+| renderer | `renderers` | `CellRenderer` | 列の `renderer: "<id>"`（セルの見せ方）。列の `open: { "renderer": "<id>" }`（セルを開いた画面） |
 | glossary | `glossaries` | `GlossaryProvider` | `glossaries: [{ "use": "<id>", "options": {} }]` |
+| progress | `progress` | `ProgressCalculator` | `grid: { "progress": "<id>" }`、または `grid: { "progress": { "use": "<id>", "options": {} } }` |
 
 設定の `options` は、実装の関数が呼ばれるたびに `ctx.options` として渡されます。設定の書き方の詳細は [CONFIG.md](CONFIG.md#use-と-options) にあります。
 
@@ -239,6 +242,7 @@ node apps/cli/dist/index.js validate --project <プロジェクト> --resources 
 | hook | `before` か `after` のどちらか | |
 | renderer | | `module`（プラグインのフォルダからの相対パス） |
 | glossary | `terms` | |
+| progress | `calculate` | |
 
 ## ID と名前
 

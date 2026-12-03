@@ -138,6 +138,24 @@ export function textColumnOf(info: ProjectInfo): ColumnDef | undefined {
   return info.columns.find((c) => c.kind === "text");
 }
 
+/** セルを開いたときの動き（列の open）。 */
+export type CellOpen = NonNullable<ColumnDef["open"]>;
+
+/**
+ * その言語の「基の値」のあるセル: 基にする言語（basedOn）の、基にする列（basedOnColumn。なければ本文の列）。
+ * 原文の言語（basedOn がない）と、本文の列のないプロジェクトでは undefined。textColumn は、本文の列（省略時は、最初の本文の列）。
+ */
+export function baseOf(info: ProjectInfo, language: LanguageDef, textColumn?: ColumnDef): { language: LanguageDef; column: ColumnDef; cellId: string; custom: boolean } | undefined {
+  if (language.basedOn === undefined) return undefined;
+  const base = info.languages.find((l) => l.id === language.basedOn);
+  if (!base) return undefined;
+  const id = info.baseColumns[language.id];
+  const custom = id !== undefined ? info.columns.find((c) => c.id === id) : undefined;
+  const column = custom ?? textColumn ?? textColumnOf(info);
+  if (!column) return undefined;
+  return { language: base, column, cellId: cellIdOf(column, base.id), custom: custom !== undefined };
+}
+
 export interface LayoutInput {
   info: ProjectInfo;
   visibleLanguages: string[];

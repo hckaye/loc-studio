@@ -113,8 +113,8 @@ describe("右クリックのメニュー", () => {
 
     const single = await openMenu(cell(container, 2, ".k-text", 0));
     expect([cell(container, 0, ".k-enum", 0), cell(container, 1, ".k-enum", 0), cell(container, 2, ".k-text", 0)].map(selected)).toEqual([false, false, true]);
-    // 本文のセル 1 つのメニュー: 編集、コピーと貼り付け、アクション、行の操作。
-    expect(itemNames(single)).toEqual(["本文を編集…Enter", "コピー", "貼り付け", "チケット", "＋ 行を追加…", "キーを変更…", "行を削除…"]);
+    // 本文のセル 1 つのメニュー: 編集、見比べる画面、コピーと貼り付け、アクション、行の操作。
+    expect(itemNames(single)).toEqual(["本文を編集…Enter", "値を見比べる…", "コピー", "貼り付け", "チケット", "＋ 行を追加…", "キーを変更…", "行を削除…"]);
     fireEvent.click(item(single, /^本文を編集/));
     expect(await screen.findByRole("dialog", { name: "本文の編集" })).toBeTruthy();
     expect(screen.queryByRole("menu")).toBeNull();

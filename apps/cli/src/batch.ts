@@ -375,12 +375,22 @@ async function cmdStatus(ws: Workspace, opts: CliOptions, io: CliIO): Promise<nu
           (progress[col] ??= {})[lang] = { ...p, percent: pct(p.complete, p.total) };
         }
       }
+      // 設定の grid.progress で選んだ進捗の計算の結果（選んでいるときだけ）。
+      let custom: Record<string, { complete: number; total: number; percent: number }> | undefined;
+      if (s?.custom) {
+        custom = {};
+        for (const [lang, p] of Object.entries(s.custom)) {
+          if (opts.languages && !opts.languages.includes(lang)) continue;
+          custom[lang] = { ...p, percent: pct(p.complete, p.total) };
+        }
+      }
       outs.push({
         path: r.path,
         entries: s?.entries ?? 0,
         unsaved: s?.unsaved ?? 0,
         issues: s?.issues ?? { error: 0, warning: 0, info: 0 },
         progress,
+        custom,
         error: undefined as string | undefined,
       });
     } catch (err) {
@@ -390,15 +400,22 @@ async function cmdStatus(ws: Workspace, opts: CliOptions, io: CliIO): Promise<nu
         unsaved: 0,
         issues: { error: 0, warning: 0, info: 0 },
         progress: {},
+        custom: undefined,
         error: errText(err),
       });
     }
   }
   const unreadable = outs.filter((o) => o.error !== undefined).length;
   // 進捗の数の単位（設定の grid.progressUnit）。行数でないときは、何を数えた数かを出す。
-  const unit = (await ws.info()).grid.progressUnit;
+  const grid = (await ws.info()).grid;
+  const unit = grid.progressUnit;
   if (opts.json) {
-    json(io, { resources: outs.map(({ error, ...o }) => (error !== undefined ? { ...o, error } : o)), unreadable, progressUnit: unit });
+    json(io, {
+      resources: outs.map(({ error, custom, ...o }) => ({ ...o, ...(custom !== undefined ? { custom } : {}), ...(error !== undefined ? { error } : {}) })),
+      unreadable,
+      progressUnit: unit,
+      ...(grid.progress ? { progressCalculator: grid.progress } : {}),
+    });
     return unreadable > 0 ? 1 : 0;
   }
   const lines: string[] = [];
@@ -415,6 +432,10 @@ async function cmdStatus(ws: Workspace, opts: CliOptions, io: CliIO): Promise<nu
     for (const [col, langs] of Object.entries(o.progress)) {
       const cells = Object.entries(langs).map(([l, p]) => `${l === "*" ? "-" : l} ${p.complete}/${p.total} (${p.percent}%)`);
       lines.push(`  ${col}: ${cells.join("  ")}`);
+    }
+    if (o.custom && grid.progress) {
+      const cells = Object.entries(o.custom).map(([l, p]) => `${l} ${p.complete}/${p.total} (${p.percent}%)`);
+      lines.push(`  進捗の計算 ${grid.progress.id}${grid.progress.unit ? `（${grid.progress.unit}）` : ""}: ${cells.join("  ") || "（結果がありません）"}`);
     }
     lines.push("");
   }

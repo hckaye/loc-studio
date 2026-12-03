@@ -86,6 +86,12 @@ describe("validateProjectConfig", () => {
     const p = validateProjectConfig({ languages: [{ id: "", label: "x" }, { id: "en", label: "e", basedOn: "zz" }] });
     expect(p.join("\n")).toMatch(/id は空でない[\s\S]*"zz"/);
   });
+  it("basedOnColumn は、書くなら列の ID（文字列）。文字列なら、ここでは通す（列があるかは、列を解決してから確かめて、警告にする）", () => {
+    const langs = (basedOnColumn: unknown) => [{ id: "ja", label: "j" }, { id: "en", label: "e", basedOn: "ja", basedOnColumn }];
+    expect(validateProjectConfig({ languages: langs(3) })).toEqual(['言語 "en" の basedOnColumn は、列の ID（文字列）にしてください。']);
+    expect(validateProjectConfig({ languages: langs("plain") })).toEqual([]);
+    expect(validateProjectConfig({ languages: langs("no-such-column") })).toEqual([]);
+  });
   it("basedOn の循環", () => {
     const p = validateProjectConfig({
       languages: [

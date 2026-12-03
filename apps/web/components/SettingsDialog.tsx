@@ -6,6 +6,7 @@ import { Dialog } from "@/components/Dialog";
 import { useStudio, useToasts } from "@/components/context";
 import { canManage } from "@/lib/client/permissions";
 import { ColumnsEditor, LanguagesEditor, MappingEditor, ValidatorsEditor } from "@/components/ProjectConfigEditors";
+import { columnLabel } from "@/lib/client/model";
 import { PluginSettingsPanel } from "@/components/PluginSettings";
 import { useDraft, useUnsaved, useUnsavedRegistry } from "@/components/unsaved";
 
@@ -425,7 +426,9 @@ function ProjectSettings({
         言語
         {mark("languages")}
       </h3>
-      <LanguagesEditor key={`languages-${JSON.stringify(p.languages)}`} languages={p.languages ?? []} locked={locked("languages")} busy={busy} onSave={(languages) => save({ languages })} />
+      <LanguagesEditor key={`languages-${JSON.stringify(p.languages)}`} languages={p.languages ?? []}
+        columns={info.columns.filter((c) => c.kind !== "text" && c.kind !== "actions").map((c) => ({ id: c.id, label: columnLabel(c) }))}
+        locked={locked("languages")} busy={busy} onSave={(languages) => save({ languages })} />
       <h3 className="section-title" id="ps-sec-columns">
         列
         {mark("columns")}

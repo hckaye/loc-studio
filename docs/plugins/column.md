@@ -28,6 +28,7 @@
 | `options` | 任意 | `object` | 列に渡す値。`compute`、`display`、独自描画が読む |
 | `display` | 任意 | `"link" \| "progress" \| "color" \| "tags"` | 同梱の見せ方 |
 | `renderer` | 任意 | `string` | 独自描画の `id`（[renderer.md](renderer.md)） |
+| `open` | 任意 | `"edit" \| "view" \| "text" \| "expand" \| "none" \| { action } \| { renderer }` | セルをダブルクリックしたときの動き。省略すると、列の種類ごとの既定の動き（[CONFIG.md のセルを開いたときの動き](../CONFIG.md#セルを開いたときの動きopen)）。設定の `columns` で上書きできる |
 | `compute` | `kind: "computed"` のとき必須 | `(ctx) => { value, error? }` | 値を作る関数 |
 
 | `kind` | 値の出所 | 書く場所 |
@@ -61,6 +62,14 @@
 - `compute` は、表示する行の分だけ呼ばれます。軽い処理にしてください。
 - `compute` が投げた例外は、そのセルのエラーの印になります。表全体が読めなくなることはありません。
 - 同期の関数です。`Promise` を返す処理（外部の API の呼び出しなど）は書けません。
+
+計算列の値は、ほかの場所から読めます。
+
+- バリデータ、アクション、生成器、ほかの計算列、進捗の計算は、`row.get(列 ID, 言語 ID?)` で計算列の値を読めます。読むと、その場で `compute` を呼びます。計算に失敗した列は `undefined` です。
+- 計算列がほかの計算列を読むこともできます。計算の途中で自分自身を読んだとき（2 つの計算列が互いを読むとき）は、`undefined` を返して止まります。
+- バリデータが `columns` で名指しすると、計算列のセルも検証できます（[validator.md](validator.md)）。
+- 言語の `basedOnColumn` に計算列を書くと、その値が、訳し先の言語の「基の値」になります（[CONFIG.md の基にする列](../CONFIG.md#基にする列basedoncolumn)）。
+- 計算列のセルをダブルクリックすると、見比べる画面が開きます（列の `open` で変えられます）。値は、本文と同じ記法で色を分けて出ます。
 
 ## 例
 

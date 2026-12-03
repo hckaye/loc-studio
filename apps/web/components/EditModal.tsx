@@ -8,6 +8,7 @@ import { isRpcError } from "@/lib/client/api";
 import { canEditCell, canEditText, canReview, optionProblem } from "@/lib/client/permissions";
 import { Chip, EnumSelect } from "@/components/EnumSelect";
 import { useStudio, useToasts } from "@/components/context";
+import { referenceLanguageItems, refKey, TokenText, useTokens, type Token } from "@/components/reference";
 import {
   cellIdOf,
   columnLabel,
@@ -26,7 +27,8 @@ import {
 } from "@/lib/client/model";
 
 /*
- * 本文の編集モーダル。左に参照（基になる言語の本文、この言語の生成列）、右に編集欄と検証結果、下にこの言語の列。
+ * 本文の編集モーダル。左に参照（基になる言語の値、この言語の生成列）、右に編集欄と検証結果、下にこの言語の列。
+ * 基になる言語の値は、言語の「基にする列」（basedOnColumn）があればその列の値、なければ本文。
  * Enter は改行、Ctrl+Enter で確定、Alt+↓ / Alt+↑ で確定して次 / 前の行、Esc で取消（変更があれば確認）。
  * 確定するとドラフト（未保存の変更）になる。リソースに書くのは保存のとき。
  */
@@ -54,39 +56,10 @@ function countLines(s: string): number {
   return s === "" ? 0 : s.split("\n").length;
 }
 
-type Token = Awaited<ReturnType<WorkspaceApi["tokens"]>>[number][number];
 type GlossaryTerm = Awaited<ReturnType<WorkspaceApi["glossary"]>>["terms"][number];
 
 /** 用語を引く鍵（リソースの用語は resourceId とキー、用語ソースの用語は source とキー）。 */
 const termKey = (t: { resourceId?: string; source?: string; key: string }): string => `${t.resourceId ?? ""}\u0000${t.source ?? ""}\u0000${t.key}`;
-
-/** 参照の本文のトークンを覚える鍵（用語は言語ごとに違うので、言語を入れる）。 */
-const refKey = (language: string, text: string): string => `${language}\u0000${text}`;
-
-/**
- * 本文を、変数・タグ・制御コード・用語に色を付けて出す（トークンがまだなければ、そのまま出す）。
- * termTitle は、用語にマウスを置いたときに出す説明（訳語など）。
- */
-function TokenText({ text, tokens, termTitle }: { text: string; tokens: Token[] | undefined; termTitle?: (t: Token) => string | undefined }) {
-  if (!tokens) return <>{text}</>;
-  return (
-    <>
-      {tokens.map((t, i) =>
-        t.term ? (
-          <span key={i} className="tok tok-term" data-token="term" title={termTitle?.(t) ?? "用語集の用語"}>
-            {t.value}
-          </span>
-        ) : t.kind === "text" ? (
-          <span key={i}>{t.value}</span>
-        ) : (
-          <span key={i} className={`tok tok-${t.kind}`} data-token={t.kind}>
-            {t.value}
-          </span>
-        ),
-      )}
-    </>
-  );
-}
 
 export function EditModal(props: EditModalProps) {
   const { api, info } = useStudio();
@@ -177,15 +150,12 @@ export function EditModal(props: EditModalProps) {
   }, [draft, rowKey]);
 
   const base = useMemo(() => (language.basedOn ? info.languages.find((l) => l.id === language.basedOn) : undefined), [info, language]);
-  const baseText = base && detail ? textValue(detail.cells[cellIdOf(textColumn, base.id)]) : undefined;
+  // 参照欄の言語の値: 基の値（言語の「基にする列」があればその列、なければ本文）と、設定の editor.referenceLanguages の本文。
+  const refItems = useMemo(() => referenceLanguageItems(info, language, textColumn, detail), [info, language, textColumn, detail]);
+  const baseText = base ? refItems.find((r) => r.base)?.text : undefined;
   const langCols = useMemo(() => languageColumns(info, language.id).filter((c) => c.kind !== "text"), [info, language.id]);
   const editableCols = langCols.filter((c) => c.kind !== "generated" && c.kind !== "actions");
   const editorConfig = info.editor;
-  // 参照欄の言語: 基になる言語と、設定の editor.referenceLanguages（編集中の言語と、重なりは除く）。
-  const refLanguages = useMemo(() => {
-    const ids = [...(base ? [base.id] : []), ...(editorConfig?.referenceLanguages ?? [])].filter((id, i, all) => id !== language.id && all.indexOf(id) === i);
-    return ids.flatMap((id) => info.languages.find((l) => l.id === id) ?? []);
-  }, [info.languages, base, editorConfig, language.id]);
   // 参照欄の列: 設定の editor.referenceColumns。書かれていなければ、この言語の生成列。
   const refColumns = useMemo(() => {
     const ids = editorConfig?.referenceColumns;
@@ -193,33 +163,23 @@ export function EditModal(props: EditModalProps) {
     return ids.flatMap((id) => info.columns.find((c) => c.id === id && (c.scope === "entry" || langCols.includes(c))) ?? []);
   }, [info.columns, editorConfig, langCols]);
 
-  // 参照の本文のトークン（変数・タグ・用語の色分けと、訳文への差し込み用）。refKey(言語, 本文) → トークン。
-  // 用語は言語ごとに探すので、言語ごとに分けて頼む。
-  const [refTokens, setRefTokens] = useState<Record<string, Token[]>>({});
-  const refItems = useMemo(
+  // 参照の値のトークン（変数・タグ・用語の色分けと、訳文への差し込み用）。refKey(言語, 値) → トークン。
+  // 参照欄の列の値（計算列など。文字の値だけ）も、同じ記法で色を分ける。
+  const refColumnTexts = useMemo(
     () =>
-      detail
-        ? refLanguages.flatMap((l) => {
-            const text = textValue(detail.cells[cellIdOf(textColumn, l.id)]);
-            return text === "" ? [] : [{ language: l.id, text }];
-          })
-        : [],
-    [detail, refLanguages, textColumn],
+      refColumns.flatMap((c) => {
+        const id = cellIdOf(c, c.scope === "language" ? language.id : undefined);
+        const value = (detail?.cells[id] ?? row?.cells[id])?.value;
+        return typeof value === "string" && !findOption(c, value) ? [{ language: c.scope === "language" ? language.id : undefined, text: value }] : [];
+      }),
+    [refColumns, detail, row, language.id],
   );
-  const refItemsKey = refItems.map((r) => refKey(r.language, r.text)).join("\u0001");
-  useEffect(() => {
-    if (refItems.length === 0) return;
-    let cancelled = false;
-    Promise.all(refItems.map((r) => api.tokens({ resourceId, texts: [r.text], language: r.language })))
-      .then((lists) => {
-        if (!cancelled) setRefTokens(Object.fromEntries(refItems.map((r, i) => [refKey(r.language, r.text), lists[i]?.[0] ?? []])));
-      })
-      .catch((err: unknown) => reportError(err, "変数・タグ・用語の読み込み"));
-    return () => {
-      cancelled = true;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [api, resourceId, refItemsKey]);
+  const refTokens = useTokens(
+    api,
+    resourceId,
+    [...refItems.flatMap((r) => (r.text === undefined ? [] : [{ language: r.language.id, text: r.text }])), ...refColumnTexts],
+    (err) => reportError(err, "変数・タグ・用語の読み込み"),
+  );
   // 基の本文にある変数・タグ・制御コード（重なりを除く）。押すと訳文のカーソルの位置に入れる。
   const insertable = useMemo(() => {
     const tokens = baseText && base ? refTokens[refKey(base.id, baseText)] : undefined;
@@ -480,12 +440,13 @@ export function EditModal(props: EditModalProps) {
         <section className="edit-refs" aria-label="参照">
           <h3 className="pane-title">参照</h3>
           {!base && <p className="muted small">この言語は原文です（基になる言語はありません）。</p>}
-          {refLanguages.map((l) => {
-            const text = detail ? textValue(detail.cells[cellIdOf(textColumn, l.id)]) : undefined;
+          {refItems.map((item) => {
+            const l = item.language;
+            const text = item.text;
             return (
-              <div className="ref-block" key={l.id}>
+              <div className="ref-block" key={item.key} {...(item.base ? { "data-base": "" } : {})}>
                 <div className="ref-label">
-                  {l.label} {l.id === base?.id && <span className="muted small">（基になる言語）</span>}
+                  {item.label} {item.note && <span className="muted small">{item.note}</span>}
                 </div>
                 <div className="ref-text" {...(l.hint?.dir ? { dir: l.hint.dir } : {})} {...(l.hint?.lang ? { lang: l.hint.lang } : {})}>
                   {text === undefined ? (
@@ -567,7 +528,15 @@ export function EditModal(props: EditModalProps) {
                   {columnLabel(c)}{" "}
                   {c.kind === "generated" && <span className={`gen-badge gen-badge-${state}`}>{state === "fresh" ? "最新" : state === "stale" ? "変更あり" : "未生成"}</span>}
                 </div>
-                <div className="ref-text">{option ? <Chip option={option} /> : displayValue(cell?.value) || <span className="muted">（なし）</span>}</div>
+                <div className="ref-text">
+                  {option ? (
+                    <Chip option={option} />
+                  ) : typeof cell?.value === "string" && cell.value !== "" ? (
+                    <TokenText text={cell.value} tokens={refTokens[refKey(c.scope === "language" ? language.id : undefined, cell.value)]} />
+                  ) : (
+                    displayValue(cell?.value) || <span className="muted">（なし）</span>
+                  )}
+                </div>
                 {c.kind === "generated" && typeof cell?.comment === "string" && cell.comment !== "" && <div className="ref-text muted small">{cell.comment}</div>}
               </div>
             );

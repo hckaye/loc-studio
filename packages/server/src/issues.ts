@@ -1,22 +1,26 @@
 /**
  * 本文のセルのバリデーション。結果は本文と基の本文が同じ間、ドキュメントごとに覚えておく。
  */
-import { cellValueText, runResourceValidators, runValidators, stableStringify, validatedMetaColumns } from "@loc-studio/core";
-import type { ValidationTarget } from "@loc-studio/core";
-import type { ColumnDef, EntryData, LanguageDef, LanguageId, RowReader, TextToken } from "@loc-studio/sdk";
+import { cellValueText, computedRowReader, runResourceValidators, runValidators, stableStringify, validatedMetaColumns } from "@loc-studio/core";
+import type { ComputedRowReader, ValidationTarget } from "@loc-studio/core";
+import type { CellValue, ColumnDef, EntryData, LanguageDef, LanguageId, RowReader, TextToken } from "@loc-studio/sdk";
 import { ApiError } from "./api-types.js";
 import type { IssueInfo } from "./api-types.js";
 import type { WsContext } from "./context.js";
 import { defaultValue, errorText, isFileColumn } from "./context.js";
 import type { DocState } from "./documents.js";
 import { cachedIssues, storeIssues } from "./documents.js";
+import { loadSourceValues, rowCellKey } from "./cells.js";
 
 export const issueKey = (key: string, language: string): string => `${key}\u0000${language}`;
 
-/** ファイルから読める値（本文とファイル内の列）だけを返す RowReader。 */
-export function basicRowReader(ctx: WsContext, doc: DocState, data: EntryData, extra?: (columnId: string, language?: string) => unknown): RowReader {
+/**
+ * ファイルから読める値（本文とファイル内の列）と、計算列の値を返す RowReader。
+ * 列ソースの列は、extra が返した値（なければ、列の既定値）。
+ */
+export function basicRowReader(ctx: WsContext, doc: DocState, data: EntryData, extra?: (columnId: string, language?: string) => unknown): ComputedRowReader {
   const rid = doc.resource.id;
-  return {
+  const plain: RowReader = {
     text: (language) => ctx.effectiveText(rid, data, language),
     get: (columnId, language) => {
       const column = ctx.column(columnId);
@@ -27,6 +31,60 @@ export function basicRowReader(ctx: WsContext, doc: DocState, data: EntryData, e
       }
       const v = extra?.(columnId, language);
       return v === undefined ? defaultValue(column) : v;
+    },
+  };
+  // 計算列は、読んだときにその場で計算する。
+  return computedRowReader(plain, { column: (id) => ctx.column(id), language: (id) => ctx.language(id), entry: () => ctx.toEntry(doc, data) });
+}
+
+/**
+ * 本文のセルの「基の値」の読み方。言語の basedOnColumn があればその列の値、なければ基にする言語の本文（未保存の編集を含む）。
+ * 基にする列が列ソースの列なら、その値を、行をまとめて先に読む。
+ */
+export async function baseValueReader(
+  ctx: WsContext,
+  doc: DocState,
+  entries: EntryData[],
+  languages: LanguageDef[],
+): Promise<{
+  /** 基の言語と値。原文の言語と、基の値がない行では undefined。 */
+  baseOf(data: EntryData, language: LanguageDef, row?: RowReader): { language: LanguageDef; value: string } | undefined;
+  /** 同じ行の値を読む窓口（基にする列の、列ソースの値を含む）。 */
+  rowOf(data: EntryData): RowReader;
+}> {
+  const rid = doc.resource.id;
+  const columnOf = new Map<LanguageId, ColumnDef>();
+  const specs = new Map<string, { column: ColumnDef; languages: Set<LanguageId | undefined> }>();
+  for (const language of languages) {
+    const column = language.basedOn !== undefined ? ctx.project.baseColumn(language) : undefined;
+    if (!column) continue;
+    columnOf.set(language.id, column);
+    if (!ctx.columnSource(column)) continue;
+    let s = specs.get(column.id);
+    if (!s) specs.set(column.id, (s = { column, languages: new Set() }));
+    s.languages.add(column.scope === "language" ? language.basedOn : undefined);
+  }
+  const values: Map<string, CellValue> =
+    specs.size > 0 && entries.length > 0
+      ? await loadSourceValues(ctx, rid, entries.map((e) => e.key), [...specs.values()].map((s) => ({ column: s.column, languages: [...s.languages] })))
+      : new Map();
+  const rowOf = (data: EntryData): RowReader =>
+    basicRowReader(ctx, doc, data, (columnId, language) => {
+      const column = ctx.column(columnId);
+      return column ? values.get(rowCellKey(data.key, ctx.cellId(column, language)))?.value : undefined;
+    });
+  return {
+    rowOf,
+    baseOf(data, language, row) {
+      const baseLang = language.basedOn !== undefined ? ctx.language(language.basedOn) : undefined;
+      if (!baseLang) return undefined;
+      const column = columnOf.get(language.id);
+      if (!column) {
+        const text = ctx.effectiveText(rid, data, baseLang.id);
+        return text === undefined ? undefined : { language: baseLang, value: text };
+      }
+      const raw = (row ?? rowOf(data)).get(column.id, column.scope === "language" ? baseLang.id : undefined);
+      return raw === undefined || raw === null ? undefined : { language: baseLang, value: cellValueText(raw) };
     },
   };
 }
@@ -183,6 +241,7 @@ export async function validateEntries(
   const langs = languages.filter((l) => ctx.applies(textCol, l.id));
   const pending: { k: string; value: string; base: string | undefined; target: ValidationTarget }[] = [];
   const tk = await textTokenizer(ctx, doc);
+  const bases = await baseValueReader(ctx, doc, entries, langs);
 
   for (const data of entries) {
     let entry;
@@ -190,8 +249,9 @@ export async function validateEntries(
     for (const language of langs) {
       const k = issueKey(data.key, language.id);
       const value = ctx.effectiveText(rid, data, language.id) ?? "";
-      const baseLang = language.basedOn !== undefined ? ctx.language(language.basedOn) : undefined;
-      const base = baseLang ? ctx.effectiveText(rid, data, baseLang.id) : undefined;
+      const found = bases.baseOf(data, language);
+      const baseLang = found?.language;
+      const base = found?.value;
       const cached = cachedIssues(doc, k, value, base, tk.glossary);
       if (cached) {
         out.set(k, cached);
@@ -202,7 +262,7 @@ export async function validateEntries(
         continue;
       }
       entry ??= ctx.toEntry(doc, data);
-      row ??= basicRowReader(ctx, doc, data);
+      row ??= bases.rowOf(data);
       const target: ValidationTarget = { entry, column: textCol, language, value, row };
       if (baseLang && base !== undefined) target.base = { language: baseLang, value: base };
       pending.push({ k, value, base, target });
@@ -256,17 +316,16 @@ export async function validateText(
   const data = ctx.entryOf(doc, params.key);
   const validators = ctx.project.resolveValidators();
   if (validators.length === 0) return [];
-  const rid = doc.resource.id;
-  const base = basicRowReader(ctx, doc, data);
+  const bases = await baseValueReader(ctx, doc, [data], [language]);
+  const base = bases.rowOf(data);
   // 同じ行のほかの列からは、確かめている値が見えるようにする。
   const row: RowReader = {
     text: (l) => (l === language.id ? params.value : base.text(l)),
     get: (columnId, l) => (columnId === textCol.id && l === language.id ? params.value : base.get(columnId, l)),
   };
   const target: ValidationTarget = { entry: ctx.toEntry(doc, data), column: textCol, language, value: params.value, row };
-  const baseLang = language.basedOn !== undefined ? ctx.language(language.basedOn) : undefined;
-  const baseText = baseLang ? ctx.effectiveText(rid, data, baseLang.id) : undefined;
-  if (baseLang && baseText !== undefined) target.base = { language: baseLang, value: baseText };
+  const found = bases.baseOf(data, language, base);
+  if (found) target.base = found;
   const [result] = await runValidators([target], validators, { tokenize: (await textTokenizer(ctx, doc)).tokenize });
   return (result?.issues ?? []).map(toIssueInfo);
 }

@@ -38,6 +38,7 @@ export function makeInfo(over: Partial<ProjectInfo> = {}): ProjectInfo {
       { id: "tools", kind: "actions", scope: "language", label: "操作", actions: ["ticket"] },
     ],
     languageSets: {},
+    baseColumns: {},
     grid: { pinCommon: true, maxPinnedRatio: 0.9, progressUnit: "rows" },
     editor: { referenceLanguages: [], count: { unit: "codepoints", skipTokens: false } },
     user: { name: "tester", source: "local", locked: false },

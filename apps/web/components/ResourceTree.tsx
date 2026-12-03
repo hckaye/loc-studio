@@ -148,14 +148,17 @@ export function ResourceTree({ nodes, selected, onSelect, statsToken, onError, o
   const totalMatched = matchOf(ids);
   const counted = ids.filter((id) => matches[id] !== undefined).length;
 
+  // 進捗の出どころ: 設定の grid.progress で選んだ進捗の計算（プラグイン）があれば、その結果。なければ、進捗の列の選択肢から数えたもの。
+  const custom = info.grid.progress;
+  const progressUnit = custom ? custom.unit : UNIT_LABEL[info.grid.progressUnit];
   const progressOf = (resourceIds: string[]): ProgressSummary | undefined => {
-    if (!col) return undefined;
+    if (!custom && !col) return undefined;
     let complete = 0;
     let total = 0;
     let any = false;
     const byLang = new Map<string, { complete: number; total: number }>();
     for (const id of resourceIds) {
-      const per = stats[id]?.progress[col.id];
+      const per = custom ? stats[id]?.custom : col ? stats[id]?.progress[col.id] : undefined;
       if (!per) continue;
       any = true;
       for (const [lang, p] of Object.entries(per)) {
@@ -202,7 +205,7 @@ export function ResourceTree({ nodes, selected, onSelect, statsToken, onError, o
               <span className="tree-name">{n.name}</span>
               {n.unsaved ? <span className="tree-unsaved" title={`未保存 ${n.unsaved} 件`}>●{n.unsaved}</span> : null}
               {folderMatch !== undefined && <MatchBadge count={folderMatch} />}
-              {p && <Progress p={p} unit={info.grid.progressUnit} />}
+              {p && <Progress p={p} unit={progressUnit} />}
             </button>
             {!isCollapsed && n.children && (
               <ul role="group" className="tree-list">
@@ -242,7 +245,7 @@ export function ResourceTree({ nodes, selected, onSelect, statsToken, onError, o
               </span>
             )}
             {matched !== undefined && <MatchBadge count={matched} />}
-            {p && <Progress p={p} unit={info.grid.progressUnit} />}
+            {p && <Progress p={p} unit={progressUnit} />}
           </button>
         </li>
       );
@@ -309,9 +312,10 @@ const percent = (c: number, t: number) => (t === 0 ? 0 : Math.round((c / t) * 10
 /** 進捗を数えている単位（設定の grid.progressUnit）。数は、行数か、原文の文字数・語数。 */
 const UNIT_LABEL: Record<"rows" | "characters" | "words", string> = { rows: "行", characters: "文字（原文）", words: "語（原文）" };
 
-function Progress({ p, unit }: { p: ProgressSummary; unit: "rows" | "characters" | "words" }) {
+/** unit は、数の単位の名前（進捗の計算が単位を出さないときは undefined）。 */
+function Progress({ p, unit }: { p: ProgressSummary; unit: string | undefined }) {
   const pct = percent(p.complete, p.total);
-  const title = [`合計 ${p.complete} / ${p.total} ${UNIT_LABEL[unit]}（${pct}%）`, ...p.perLanguage.map((l) => `${l.label}: ${l.complete} / ${l.total}（${percent(l.complete, l.total)}%）`)].join("\n");
+  const title = [`合計 ${p.complete} / ${p.total}${unit ? ` ${unit}` : ""}（${pct}%）`, ...p.perLanguage.map((l) => `${l.label}: ${l.complete} / ${l.total}（${percent(l.complete, l.total)}%）`)].join("\n");
   return (
     <span className="tree-progress" title={title} aria-label={`進捗 ${pct}%`}>
       <span className="bar">

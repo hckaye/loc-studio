@@ -1,5 +1,5 @@
 /**
- * loc-studio の拡張ポイント（11 の interface。画面側の独自描画 CellRenderer を含む）と、設定の型。
+ * loc-studio の拡張ポイント（12 の interface。画面側の独自描画 CellRenderer を含む）と、設定の型。
  *
  * 方針:
  * - アプリ本体は固定値を持たない。言語の一覧、ステータスの選択肢、列の並びなどは、すべて設定から来る。
@@ -22,6 +22,12 @@ export interface LanguageDef {
   label: string;
   /** 基にする言語。省略した言語が原文の扱い。 */
   basedOn?: LanguageId;
+  /**
+   * 基にする列の ID。省略時は本文の列。basedOn の言語の、この列の値を「基の値」として扱う
+   * （行に 1 つの列を指したときは、その行の値）。計算列や、ファイルの中の列、列ソースの列を指せる。
+   * 検証の ctx.base と、編集画面・見比べる画面の参照欄が、この列の値を使う。basedOn のない言語では使わない。
+   */
+  basedOnColumn?: string;
   /** false で読み取り専用。既定は true。 */
   editable?: boolean;
   hint?: { font?: string; dir?: "ltr" | "rtl"; lang?: string };
@@ -333,6 +339,18 @@ export type ColumnType = "string" | "number" | "boolean" | "date" | { enum: Enum
 
 export type ColumnKind = "key" | "text" | "meta" | "computed" | "actions" | "generated" | "review";
 
+/**
+ * セルをダブルクリック（または Enter / F2）したときの動き。
+ * - "edit": 本文の編集画面を開く（言語ごとの列だけ。その言語の本文を編集する）。
+ * - "view": 見比べる画面を開く（セルの値と、基になる言語の値、参照の言語と列を並べる。編集はしない）。
+ * - "text": 値だけを出す画面を開く。
+ * - "expand": その行を、中身がすべて見える高さに広げる（もう一度で戻す）。
+ * - "none": 何もしない。
+ * - { action }: 設定の actions にあるアクション（target が "cell" か "row"）を、そのセルに実行する。
+ * - { renderer }: プラグインの独自描画（CellRenderer）が中身を描く画面を開く（surface は "dialog"）。
+ */
+export type CellOpen = "edit" | "view" | "text" | "expand" | "none" | { action: string } | { renderer: string };
+
 export interface ColumnDef {
   id: string;
   kind: ColumnKind;
@@ -361,8 +379,17 @@ export interface ColumnDef {
    * link: 値を URL として開ける。progress: 0〜1（options.max があれば 0〜max）の棒。color: 色見本。tags: 配列や区切り文字列を札に分ける。
    */
   display?: "link" | "progress" | "color" | "tags";
-  /** 独自の見せ方。プラグインが登録した CellRenderer の id。display より優先する。 */
+  /**
+   * 独自の見せ方。プラグインが登録した CellRenderer の id。display より優先する。
+   * 本文の列（kind: "text"）にも使える（タグを、実際の見た目にして出すなど。値は変えず、見せ方だけを変える）。
+   */
   renderer?: string;
+  /**
+   * セルをダブルクリック（または Enter / F2）したときの動き。省略時は、列の種類ごとの既定
+   * （本文は編集画面、キーはキーの変更、レビュー列は投稿の画面、選択式は選択肢、編集できる文字と数値はその場で編集、
+   * 計算列・生成列・編集できない値は見比べる画面。どれでもない列は、中身が切れている行を広げる）。
+   */
+  open?: CellOpen;
   /**
    * kind: "computed" の値を作る関数。保存はしない。行を表示するたびに計算する。
    * 関数は設定ファイル（JSON）には書けないので、プラグインが列として登録し、設定は `use` で選ぶ。
@@ -562,7 +589,10 @@ export interface Entry {
 export interface RowReader {
   /** その言語の本文。なければ undefined。 */
   text(language: LanguageId): string | undefined;
-  /** 列の値。言語別の列は language を指定する。 */
+  /**
+   * 列の値。言語別の列は language を指定する。計算列（kind: "computed"）は、その場で計算した値
+   * （計算に失敗した列と、計算の途中で自分自身を読んだ列は undefined）。
+   */
   get(columnId: string, language?: LanguageId): unknown;
 }
 
@@ -719,7 +749,10 @@ export interface ValidateContext {
   raw?: unknown;
   /** TextSyntax が分けた変数・タグ・制御コード。 */
   tokens: TextToken[];
-  /** 基になる言語の本文。原文や、基の本文がない場合は undefined。 */
+  /**
+   * 基になる言語の値（本文の列のセルだけ）。言語の basedOnColumn があればその列の値、なければ本文。
+   * 原文や、基の値がない場合は undefined。
+   */
   base?: { language: LanguageDef; value: string; tokens: TextToken[] };
   row: RowReader;
   /** 設定から渡された値。 */
@@ -768,7 +801,8 @@ export interface Validator {
   version: string;
   /**
    * validate の対象の列。省略時は本文（kind: "text"）の列。
-   * 本文以外では、値を持つ列（kind: "meta"）を名指しできる。
+   * 本文以外では、値を持つ列（kind: "meta"）と計算列（kind: "computed"）を名指しできる。
+   * どの列でも、値を文字列にしたものを記法で分けたトークン（ctx.tokens）を受け取る。
    */
   columns?: string[];
   languages?: LanguageId[];
@@ -885,8 +919,18 @@ export interface CellRenderContext {
   resourceId: string;
   theme: "light" | "dark";
   readOnly: boolean;
-  /** 値を保存する。読み取り専用の列や、権限がない場合は undefined。 */
+  /** 値を保存する。読み取り専用の列や、権限がない場合は undefined。本文の列では渡さない（本文は編集画面で変える）。 */
   setValue?(value: unknown): Promise<void>;
+  /**
+   * どこに描くか。cell: 表のセル。dialog: セルを開いた画面（列の open が { renderer } のときの画面と、見比べる画面の値の欄）。
+   * 表のセルは狭く、行の高さに合わせて切られる。画面では、広い場所に全体を描ける。
+   */
+  surface: "cell" | "dialog";
+  /**
+   * 同じ行のほかの値を読む（surface が "dialog" のときだけ渡す）。言語ごとの列は language を指定する。
+   * 本文は、本文の列の ID で読む。読めるのは、いまの利用者に見える列の値。
+   */
+  row?: { get(columnId: string, language?: LanguageId): unknown };
 }
 
 /**
@@ -900,6 +944,42 @@ export interface CellRendererModule<E = unknown> {
    * 後片付けが必要なら関数を返す（次の描画の前と、セルが消えるときに呼ばれる）。
    */
   render(element: E, ctx: CellRenderContext): void | (() => void);
+}
+
+// ---------------------------------------------------------------------------
+// 進捗の計算
+// ---------------------------------------------------------------------------
+
+/** 進捗の計算が受け取る値。 */
+export interface ProgressContext {
+  resource: ResourceRef;
+  /** リソースの全行（リソースの中の並び順）。本文は未保存の編集を含む。列の値は row.get で読む。 */
+  rows: RowSnapshot[];
+  languages: LanguageDef[];
+  columns: ColumnDef[];
+  /** 設定の grid.progress で渡された値。 */
+  options: Options;
+}
+
+/** 進捗の数。complete / total が進捗率になる。どちらも 0 以上の数で、complete は total 以下。 */
+export interface ProgressValue {
+  complete: number;
+  total: number;
+}
+
+/**
+ * リソースの進捗の計算。ツリーに出す進捗率を、スタジオの決まり（どの行を数えるか、何をもって済みとするか、重み）で
+ * 計算する。設定の grid.progress で選ぶ。選ぶと、列の選択肢（complete）から数える既定の進捗の代わりに、これを出す。
+ */
+export interface ProgressCalculator {
+  id: string;
+  /**
+   * リソース 1 つ分の進捗を、言語ごとに返す（キーは言語の ID。進捗を出さない言語は入れない）。
+   * リソース、未保存の編集、列の値、設定のどれかが変わるたびに呼ばれる。
+   */
+  calculate(ctx: ProgressContext): Record<LanguageId, ProgressValue> | Promise<Record<LanguageId, ProgressValue>>;
+  /** 数の単位の名前（ツリーの進捗の説明に出す。例: "文字"）。省略時は単位を出さない。 */
+  unit?: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -926,6 +1006,7 @@ export interface Plugin {
   hooks?: WorkflowHook[];
   renderers?: CellRenderer[];
   glossaries?: GlossaryProvider[];
+  progress?: ProgressCalculator[];
   /**
    * このプラグインの設定の宣言。宣言すると、設定の画面の「プラグインの設定」に入力欄が出て、
    * 値はプロジェクトの `loc-studio-plugin-settings/<プラグインの名前>.json` に保存される。
@@ -1010,6 +1091,7 @@ export interface ColumnUse {
   options?: Options;
   display?: ColumnDef["display"];
   renderer?: string;
+  open?: CellOpen;
 }
 
 export interface FormatUse {
@@ -1142,5 +1224,10 @@ export interface ProjectConfig {
      * 原文は、その言語の基になる言語（basedOn）の本文。基になる言語のない言語と、行に 1 つの列では、最初の原文の言語の本文。
      */
     progressUnit?: "rows" | "characters" | "words";
+    /**
+     * 進捗の計算（プラグインが登録した ProgressCalculator の id）。選ぶと、ツリーの進捗は、この計算の結果になる
+     * （progressColumn と progressUnit は使わない）。
+     */
+    progress?: UseRef;
   };
 }

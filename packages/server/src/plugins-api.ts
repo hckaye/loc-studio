@@ -90,6 +90,9 @@ export async function info(ctx: WsContext): Promise<ProjectInfo> {
   if (wantedUnit !== undefined && wantedUnit !== "rows" && wantedUnit !== "characters" && wantedUnit !== "words") {
     warnings.push(`設定の grid.progressUnit は rows / characters / words のどれかにしてください（"${String(wantedUnit)}"）。行数で数えます。`);
   }
+  // 進捗の計算（設定の grid.progress）。登録されていないときの警告は、プロジェクトを開いたときに出ている。
+  const calculator = project.progressCalculator()?.calculator;
+  const progress = calculator ? { id: calculator.id, ...(typeof calculator.unit === "string" && calculator.unit !== "" ? { unit: calculator.unit } : {}) } : undefined;
   warnings.push(...ctx.runtimeWarnings);
   return {
     name: config.name ?? path.basename(project.root),
@@ -97,7 +100,13 @@ export async function info(ctx: WsContext): Promise<ProjectInfo> {
     languages: project.languages,
     columns: ctx.columns(),
     languageSets: config.languageSets ?? {},
-    grid: { pinCommon: config.grid?.pinCommon ?? true, maxPinnedRatio: config.grid?.maxPinnedRatio ?? 0.6, ...(progressColumn !== undefined ? { progressColumn } : {}), progressUnit: ctx.progressUnit() },
+    baseColumns: Object.fromEntries(
+      project.languages.flatMap((l) => {
+        const column = project.baseColumn(l);
+        return column ? [[l.id, column.id] as const] : [];
+      }),
+    ),
+    grid: { pinCommon: config.grid?.pinCommon ?? true, maxPinnedRatio: config.grid?.maxPinnedRatio ?? 0.6, ...(progressColumn !== undefined ? { progressColumn } : {}), progressUnit: ctx.progressUnit(), ...(progress ? { progress } : {}) },
     editor: { referenceLanguages, ...(referenceColumns ? { referenceColumns } : {}), count: { unit, skipTokens: editor.count?.skipTokens === true } },
     user: { name: user.value, source: user.source, locked: user.locked },
     storage: { path: ctx.storagePath, shared: ctx.storageShared },

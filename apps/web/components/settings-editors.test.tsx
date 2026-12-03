@@ -89,6 +89,48 @@ describe("言語の編集", () => {
     });
   });
 
+  it("基にする列を選ぶと basedOnColumn を書き、「（本文）」に戻すと消す。候補は、いまの設定の、値を持つ列（本文とアクション列は除く）", async () => {
+    const { api } = await setup();
+    const select = screen.getByLabelText("en の基にする列") as HTMLSelectElement;
+    // 候補: 本文（指定なし）と、設定の列（キー、メモ、状態、レビュー、上限、逆翻訳）。本文の列とアクション列は並べない。
+    expect([...select.options].map((o) => o.textContent)).toEqual(["（本文）", "キー（key）", "メモ（note）", "状態（status）", "レビュー（review）", "上限（maxLen）", "逆翻訳（back）"]);
+    expect(select.value).toBe("");
+    // 原文の言語には、基にする列を選べない。
+    expect((screen.getByLabelText("ja の基にする列") as HTMLSelectElement).disabled).toBe(true);
+    fireEvent.change(select, { target: { value: "note" } });
+    await press("言語を保存");
+    await waitFor(() => expect(api.updateProjectSettings).toHaveBeenCalledTimes(1));
+    expect(lastPatch(api)).toEqual({
+      patch: {
+        languages: [
+          { id: "ja", label: "日本語", pinned: true },
+          { id: "en", label: "英語", basedOn: "ja", group: "欧米", basedOnColumn: "note" },
+        ],
+      },
+    });
+  });
+
+  it("設定にある basedOnColumn を出し、「（本文）」に戻すと消す。いまの列にない指定は、ないと分かる形で残す。原文にすると、基にする列も消す", async () => {
+    const { api } = await setup({ languages: [LANGUAGES[0], { ...LANGUAGES[1], basedOnColumn: "gone" }, { id: "ko", label: "韓国語", basedOn: "ja", basedOnColumn: "note" }] });
+    const en = screen.getByLabelText("en の基にする列") as HTMLSelectElement;
+    expect(en.value).toBe("gone");
+    expect([...en.options].at(-1)!.textContent).toBe("gone（ありません）");
+    expect((screen.getByLabelText("ko の基にする列") as HTMLSelectElement).value).toBe("note");
+    fireEvent.change(screen.getByLabelText("ko の基にする列"), { target: { value: "" } });
+    fireEvent.change(screen.getByLabelText("en の基にする言語"), { target: { value: "" } });
+    await press("言語を保存");
+    await waitFor(() => expect(api.updateProjectSettings).toHaveBeenCalledTimes(1));
+    expect(lastPatch(api)).toEqual({
+      patch: {
+        languages: [
+          { id: "ja", label: "日本語", pinned: true },
+          { id: "en", label: "英語", group: "欧米" },
+          { id: "ko", label: "韓国語", basedOn: "ja" },
+        ],
+      },
+    });
+  });
+
   it("誤りがある間は保存できず、理由を出す（使えない ID、基にしている言語の削除）", async () => {
     const { api } = await setup();
     fireEvent.change(screen.getByLabelText("追加する言語の ID"), { target: { value: "ja jp" } });

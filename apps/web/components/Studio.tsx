@@ -6,6 +6,7 @@ import { conflictCurrent, type ConflictCurrent } from "@/lib/client/conflict";
 import {
   buildLayout,
   cellIdOf,
+  columnAppliesTo,
   columnLabel,
   enumOptions,
   initialPartialPins,
@@ -16,9 +17,9 @@ import {
   type GridColumn,
 } from "@/lib/client/model";
 import { EMPTY_FILTERS, normalizeFilters, toRowFilter, type ToolbarFilters } from "@/lib/client/filters";
-import { loadPrefs, prefsFromServer, savePrefs, type Favorite, type GridPrefs, type LastState, type SortState, type TreeViewState } from "@/lib/client/prefs";
+import { densityOf, loadPrefs, prefsFromServer, savePrefs, type Favorite, type GridPrefs, type LastState, type SortState, type TreeViewState } from "@/lib/client/prefs";
 import { StudioProvider, useToasts } from "@/components/context";
-import { Grid, type CellMenuRequest, type GridHandle, type Selection } from "@/components/grid/Grid";
+import { Grid, type CellMenuRequest, type CellOpenMode, type GridHandle, type Selection } from "@/components/grid/Grid";
 import { clampSelection, collapseSelection, isMultiSelection, selectedCellCount, selectedRows, singleSelection } from "@/components/grid/selection";
 import { buildCellMenu } from "@/components/cell-menu";
 import { ContextMenu } from "@/components/ContextMenu";
@@ -30,6 +31,7 @@ import { ColumnsMenu, FavoritesMenu, QueryPanel } from "@/components/FindBar";
 import { MatchActions } from "@/components/MatchActions";
 import { SearchView } from "@/components/SearchView";
 import { EditModal } from "@/components/EditModal";
+import { CellViewDialog } from "@/components/CellViewDialog";
 import { ReviewPanel } from "@/components/ReviewPanel";
 import { ConflictDialog } from "@/components/ConflictDialog";
 import { DetailPanel } from "@/components/DetailPanel";
@@ -44,7 +46,7 @@ import { SaveConflictsDialog, type SaveConflict } from "@/components/SaveConflic
 import { PluginTrustDialog } from "@/components/PluginTrustDialog";
 import { defaultRendererLoader, RendererProvider, type RendererLoader } from "@/components/grid/renderers";
 import { UserMenu } from "@/components/web/UserMenu";
-import { canEdit, canRun, canStructure, roleLabel } from "@/lib/client/permissions";
+import { canEdit, canRun, canRunAction, canStructure, roleLabel } from "@/lib/client/permissions";
 import { StructureDialog, type StructureRequest } from "@/components/StructureDialog";
 import { openExternal } from "@/lib/client/url";
 import { applyUndo, moveUndo, pushUndo, type UndoEntry, type UndoStacks } from "@/lib/client/undo";
@@ -221,7 +223,7 @@ function StudioInner({
   }, [prefs.visibleLanguages, langIds]);
   const pins = useMemo(() => (prefs.pinnedLanguages ?? initialPins(info)).filter((id) => langIds.includes(id)), [prefs.pinnedLanguages, info, langIds]);
   const partialPins = useMemo(() => prefs.partialPins ?? initialPartialPins(info), [prefs.partialPins, info]);
-  const density = prefs.density ?? 1;
+  const density = densityOf(prefs.density);
   const showDetail = prefs.showDetail ?? false;
   const widths = useMemo(() => prefs.widths ?? {}, [prefs.widths]);
   const [viewportWidth, setViewportWidth] = useState(0);
@@ -419,6 +421,8 @@ function StudioInner({
 
   // ---- ダイアログ
   const [edit, setEdit] = useState<{ rowIndex: number; gc: GridColumn } | null>(null);
+  // セルを開く画面（見比べる画面、値だけの画面、独自描画の画面）。
+  const [cellView, setCellView] = useState<{ rowIndex: number; gc: GridColumn; mode: CellOpenMode } | null>(null);
   const [review, setReview] = useState<{ rowKey: string; gc: GridColumn; verdict?: string } | null>(null);
   const [conflict, setConflict] = useState<Conflict | null>(null);
   const [langPicker, setLangPicker] = useState(false);
@@ -639,6 +643,33 @@ function StudioInner({
     [api, resourceId, info, jobs, push, refreshAll, reportError, openResult],
   );
   const onRunAction = useCallback((row: RowInfo, gc: GridColumn, action: ActionInfo) => void runAction(action, [row.key], gc), [runAction]);
+  /** 列の open で選んだアクションを、開いたセルに実行する。使えないときは、理由を知らせる。 */
+  const onOpenAction = useCallback(
+    (row: RowInfo, gc: GridColumn, actionId: string) => {
+      const action = info.actions.find((a) => a.id === actionId);
+      if (!action) return push("warning", `アクション "${actionId}" は、このプロジェクトでは使えません（設定の actions を確かめてください）。`);
+      const allowed = canRunAction(info, action.id);
+      if (!allowed.ok) return push("info", allowed.reason ?? `${action.label} は実行できません`);
+      void runAction(action, [row.key], gc);
+    },
+    [info, push, runAction],
+  );
+  /**
+   * 本文の編集画面を開く。本文の列でないセルから開いたとき（列の open が "edit"、見比べる画面の「本文を編集」）は、
+   * その言語の本文を編集する。
+   */
+  const openEditor = useCallback(
+    (rowIndex: number, gc: GridColumn) => {
+      const textColumn = textColumnOf(info);
+      if (gc.language === undefined || !textColumn || !columnAppliesTo(textColumn, gc.language)) {
+        return push("info", "この列の言語には本文の列がないため、編集画面を開けません。");
+      }
+      setCellView(null);
+      setEdit({ rowIndex, gc: gc.kind === "text" ? gc : { ...gc, col: textColumn, kind: "text", cellId: cellIdOf(textColumn, gc.language) } });
+    },
+    [info, push],
+  );
+  const openCellView = useCallback((rowIndex: number, gc: GridColumn, mode: CellOpenMode) => setCellView({ rowIndex, gc, mode }), []);
 
   const save = useCallback(async () => {
     if (!resourceId) return;
@@ -1092,7 +1123,9 @@ function StudioInner({
                 onSort={toggleSort}
                 selection={selection}
                 onSelectionChange={setSelection}
-                onOpenEditor={(rowIndex, gc) => setEdit({ rowIndex, gc })}
+                onOpenEditor={openEditor}
+                onOpenCell={openCellView}
+                onOpenAction={onOpenAction}
                 onOpenReview={onOpenReview}
                 onRenameKey={onRenameKey}
                 onCellMenu={setCellMenu}
@@ -1223,6 +1256,26 @@ function StudioInner({
           onOpenReview={(row, gc) => setReview({ rowKey: row.key, gc })}
         />
       )}
+      {cellView && resourceId && (
+        <CellViewDialog
+          key={`${cellView.gc.cellId}:${typeof cellView.mode === "string" ? cellView.mode : cellView.mode.renderer}`}
+          resourceId={resourceId}
+          rowIndex={cellView.rowIndex}
+          total={rows.total}
+          gc={cellView.gc}
+          mode={cellView.mode}
+          loadRow={rows.loadRow}
+          onClose={() => {
+            setCellView(null);
+            requestAnimationFrame(() => gridRef.current?.focus());
+          }}
+          onNavigate={(i) => {
+            setSelection((s) => singleSelection(i, s.col));
+            gridRef.current?.scrollToRow(i);
+          }}
+          {...(cellView.gc.language !== undefined && textCol && columnAppliesTo(textCol, cellView.gc.language) ? { onEdit: (i: number) => openEditor(i, cellView.gc) } : {})}
+        />
+      )}
       {cellMenu && resourceId && view === "grid" && (
         <ContextMenu
           x={cellMenu.x}
@@ -1240,7 +1293,8 @@ function StudioInner({
             refresh: refreshAll,
             setCellValue,
             runAction,
-            editText: (rowIndex, gc) => setEdit({ rowIndex, gc }),
+            editText: openEditor,
+            viewCell: (rowIndex, gc) => openCellView(rowIndex, gc, "view"),
             openReview: onOpenReview,
             bulkReview: (column, targets) => setBulkReview({ column, targets }),
             generate: setGenerate,

@@ -14,10 +14,10 @@
 | `validate` | どちらか必須 | `(ctx) => ValidationIssue[]`（`Promise` でもよい） | セルを 1 つずつ検査して、問題の配列を返す。問題がなければ空の配列 |
 | `validateResource` | どちらか必須 | `(ctx) => ResourceIssue[]`（`Promise` でもよい） | リソース全体を見て検査する（[下の節](#リソース全体を見る検証validateresource)） |
 | `severity` | 任意 | `"error" \| "warning" \| "info"` | 既定の重さ。省略すると `"error"` |
-| `columns` | 任意 | `string[]` | `validate` の対象の列の ID。省略すると、本文の列（`kind: "text"`）が対象。値を持つ列（`kind: "meta"`。ステータスや、ファイルの中の列）の ID を書くと、その列のセルが対象になる |
+| `columns` | 任意 | `string[]` | `validate` の対象の列の ID。省略すると、本文の列（`kind: "text"`）が対象。値を持つ列（`kind: "meta"`。ステータスや、ファイルの中の列）と計算列（`kind: "computed"`）の ID を書くと、その列のセルが対象になる |
 | `languages` | 任意 | `string[]` | 対象の言語の ID。省略すると全言語 |
 
-`columns` に書くのは、設定の `columns[].id` に書いた列の ID です（列の登録 ID ではありません）。本文以外で対象にできるのは、値を持つ列（`kind: "meta"`）です。計算列、生成列、レビュー列、キーの列は対象になりません。設定の `validators` の `columns` で、バリデータ自身の指定を置き換えられます。
+`columns` に書くのは、設定の `columns[].id` に書いた列の ID です（列の登録 ID ではありません）。本文以外で対象にできるのは、値を持つ列（`kind: "meta"`）と計算列（`kind: "computed"`）です。生成列、レビュー列、キーの列は対象になりません。計算列のセルでは、計算した値を文字列にしたものが `value` に、それを本文と同じ記法で分けたトークンが `tokens` に入ります（本文から作った計算列の値に、タグが残っていないかを確かめる、などに使えます）。設定の `validators` の `columns` で、バリデータ自身の指定を置き換えられます。
 
 本文以外の列の問題は、その列のセルに印が付き、絞り込み（問題あり）、ツリーの問題の件数、`validate` の結果にも入ります。本文に問題があると完了の状態にできない設定（`validation.blockComplete`）が見るのは、本文の問題だけです。
 
@@ -28,11 +28,11 @@
 | `value` | `string` | 検査する値を文字列にしたもの。本文はそのまま。本文以外の列では、数値や真偽値を文字にしたもの（値のないセルは `""`） |
 | `raw` | 任意の値 | 本文以外の列の、値そのもの（数値や真偽値のまま）。値のないセルと、本文では `undefined` |
 | `tokens` | `TextToken[]` | 記法が `value` を分けたトークン（変数、タグ、制御コード、本文） |
-| `base` | `{ language, value, tokens }` または `undefined` | 基になる言語（設定の `basedOn`）の本文。原文の言語や、基の本文がない場合は `undefined` |
+| `base` | `{ language, value, tokens }` または `undefined` | 基になる言語（設定の `basedOn`）の値。本文の列のセルにだけ入る。言語に `basedOnColumn`（[CONFIG.md の基にする列](../CONFIG.md#基にする列basedoncolumn)）があれば、基になる言語のその列の値（文字列にしたもの）で、なければ本文。原文の言語や、基の値がない場合は `undefined` |
 | `language` | `LanguageDef` または `undefined` | 言語の定義（`id`、`basedOn` など）。型の上では `undefined` がありうるが、本文の列のセルでは常に入る |
 | `entry` | `Entry` | 行の情報（`key`、`resource`、`meta`） |
 | `column` | `ColumnDef` | 検査している列の定義 |
-| `row` | `RowReader` | 同じ行のほかの値を読む。`row.text(言語 ID)` で本文、`row.get(列 ID, 言語 ID?)` で列の値。本文の検証と、コマンドラインの `validate` では、読めるのはファイルの中の列の値（CSV の `MaxLen` など）だけ。本文以外の列の検証（画面と、サービス層を通すコマンド）では、共有 DB や外部の列ソースにある値（ステータスなど）も読める |
+| `row` | `RowReader` | 同じ行のほかの値を読む。`row.text(言語 ID)` で本文、`row.get(列 ID, 言語 ID?)` で列の値。本文の検証と、コマンドラインの `validate` では、読めるのはファイルの中の列の値（CSV の `MaxLen` など）と、計算列の値だけ。本文以外の列の検証（画面と、サービス層を通すコマンド）では、共有 DB や外部の列ソースにある値（ステータスなど）も読める |
 | `options` | `Record<string, unknown>` | 設定の `options` に書いた値。書かなければ空のオブジェクト |
 
 ## validate が返す値（ValidationIssue）
@@ -181,7 +181,7 @@ node apps/cli/dist/index.js validate --project <プロジェクト> --resources 
 - 設定で選んでいないバリデータは、登録されていても呼ばれません。
 - 検証の結果はキャッシュされます。キャッシュの鍵には `version` が入っているので、`validate` の中身を変えたら `version` を上げます。
 - バリデータには `ctx.host` が渡されません。DB や外部の API は使えません。
-- コマンドラインの `validate` は、共有 DB を開かずに検証します。本文と、ファイルの中の列（`source` が `file` の列）のセル、`validateResource` は検証しますが、列ソースの列（ステータスなど）のセルごとの検証はしません。列ソースの列まで含めた件数は、サービス層を通す `status` コマンドと画面で見られます。
+- コマンドラインの `validate` は、共有 DB を開かずに検証します。本文と、ファイルの中の列（`source` が `file` の列）のセル、計算列のセル、`validateResource` は検証しますが、列ソースの列（ステータスなど）のセルごとの検証はしません。言語の `basedOnColumn` が列ソースの列を指しているときは、コマンドラインの `validate` では、その値を読めないので、基の値がないものとして検証します。列ソースの列まで含めた件数は、サービス層を通す `status` コマンドと画面で見られます。
 
 ## 参考になる実装
 

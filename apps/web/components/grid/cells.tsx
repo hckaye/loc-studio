@@ -146,7 +146,8 @@ export function ValueView({ info, row, gc, handlers, resourceId, className }: { 
     <span className={className ?? "cell-value"}>{displayValue(cell?.value)}</span>
   );
   if (!gc.col.renderer) return plain;
-  const readOnly = gc.kind === "computed" || gc.kind === "generated" || !canEditCell(info, gc).ok || !handlers?.setCellValue;
+  // 本文は編集画面で変えるので、独自描画には値を見せるだけにする。
+  const readOnly = gc.kind === "text" || gc.kind === "computed" || gc.kind === "generated" || !canEditCell(info, gc).ok || !handlers?.setCellValue;
   const lang = gc.language ? info.languages.find((l) => l.id === gc.language) : undefined;
   return (
     <RenderedCell
@@ -159,6 +160,7 @@ export function ValueView({ info, row, gc, handlers, resourceId, className }: { 
         ...(lang ? { language: { id: lang.id, label: lang.label } } : {}),
         entryKey: row.key,
         resourceId: resourceId ?? "",
+        surface: "cell",
         readOnly,
         ...(readOnly ? {} : { setValue: async (v: unknown) => void (await handlers!.setCellValue!(row, gc, v)) }),
       }}
@@ -212,7 +214,14 @@ const CellBody = memo(function CellBody({ info, row, gc, editing, handlers, acti
       const v = textValue(cell);
       return (
         <>
-          <span className={v === "" ? "cell-text empty" : "cell-text"}>{v === "" ? "（未翻訳）" : v}</span>
+          {gc.col.renderer && v !== "" ? (
+            // 本文の独自描画（タグを実際の見た目にして出すなど）。値は変えず、見せ方だけを変える。
+            <span className="cell-grow">
+              <ValueView info={info} row={row} gc={gc} handlers={handlers} className="cell-text" {...(resourceId ? { resourceId } : {})} />
+            </span>
+          ) : (
+            <span className={v === "" ? "cell-text empty" : "cell-text"}>{v === "" ? "（未翻訳）" : v}</span>
+          )}
           <TextMarks cell={cell} me={info.user.name} />
         </>
       );

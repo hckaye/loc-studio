@@ -261,6 +261,7 @@ const REQUIRED_FUNCTIONS: Record<ExtensionKind, string[]> = {
   hook: [],
   renderer: [],
   glossary: ["terms"],
+  progress: ["calculate"],
 };
 
 /** 種類ごとに必須の文字列。 */
@@ -276,6 +277,7 @@ const REQUIRED_STRINGS: Record<ExtensionKind, string[]> = {
   hook: [],
   renderer: ["module"],
   glossary: [],
+  progress: [],
 };
 
 /**
@@ -401,6 +403,9 @@ export function validatePluginShape(plugin: unknown): string[] {
       }
       if (kind === "glossary" && obj.cacheSeconds !== undefined && (typeof obj.cacheSeconds !== "number" || !Number.isFinite(obj.cacheSeconds) || obj.cacheSeconds < 0)) {
         problems.push(`${label} の cacheSeconds は 0 以上の数にしてください。`);
+      }
+      if (kind === "progress" && obj.unit !== undefined && typeof obj.unit !== "string") {
+        problems.push(`${label} の unit は文字列にしてください。`);
       }
       if (kind === "action" && obj.runBatch !== undefined && typeof obj.runBatch !== "function") {
         problems.push(`${label} の runBatch は関数にしてください。`);

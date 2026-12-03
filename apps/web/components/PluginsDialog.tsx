@@ -23,6 +23,7 @@ const KIND_LABEL: Record<string, string> = {
   hook: "フック",
   renderer: "独自描画",
   glossary: "用語ソース",
+  progress: "進捗の計算",
 };
 
 export function PluginsDialog({ onClose, onUntrusted }: { onClose(): void; onUntrusted(): void }) {

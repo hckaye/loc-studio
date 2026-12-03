@@ -14,6 +14,7 @@
 | glossary（用語ソース） | あり | `GlossaryProviderContext.host` |
 | validator、format、syntax | なし | 渡されるのは本文や `options` だけ |
 | column（計算列の `compute`） | なし | 渡されるのは行の値と `options` だけ |
+| progress（進捗の計算） | なし | 渡されるのはリソースの行と `options` だけ |
 | renderer | なし | ブラウザで動くため。受け取るのは `CellRenderContext`（[renderer.md](renderer.md)） |
 
 ## メンバー

@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import type { ActionInfo } from "@loc-studio/server";
 import { Chip } from "@/components/EnumSelect";
 import type { ToolbarFilters } from "@/lib/client/filters";
+import { DENSITIES, type Density } from "@/lib/client/prefs";
 import { cellIdOf, columnAppliesTo, columnLabel, enumOptions, gridKind, SEVERITY_LABEL, type ColumnDef, type LanguageDef, type Severity } from "@/lib/client/model";
 
 /* ツールバー: 上の段に検索と絞り込み、下の段に行とリソースの操作、表示、保存。役目ごとのまとまりに見出しを付ける。 */
@@ -16,8 +17,8 @@ export interface ToolbarProps {
   filters: ToolbarFilters;
   onFilters(f: ToolbarFilters): void;
   onOpenLanguages(): void;
-  density: 1 | 3 | 5;
-  onDensity(d: 1 | 3 | 5): void;
+  density: Density;
+  onDensity(d: Density): void;
   unsaved: number;
   onSave(): void;
   showDetail: boolean;
@@ -419,17 +420,21 @@ export function Toolbar(props: ToolbarProps) {
             行の高さ
           </span>
           <div className="seg" role="group" aria-label="表示密度">
-            {([1, 3, 5] as const).map((d) => (
+            {DENSITIES.map((d) => (
               <button
                 key={d}
                 type="button"
                 className={`seg-btn${props.density === d ? " on" : ""}`}
                 aria-pressed={props.density === d}
-                aria-label={`${d} 行表示`}
-                title={`1 つの行に、本文を ${d} 行まで表示する`}
+                aria-label={d === "all" ? "全行表示" : `${d} 行表示`}
+                title={
+                  d === "all"
+                    ? "行の高さを中身に合わせ、本文とほかの列の値を、切らずにすべて表示する"
+                    : `1 つの行に、本文を ${d} 行まで表示する（切れた行は、セルのダブルクリックで広げられます）`
+                }
                 onClick={() => props.onDensity(d)}
               >
-                {d} 行
+                {d === "all" ? "全行" : `${d} 行`}
               </button>
             ))}
           </div>

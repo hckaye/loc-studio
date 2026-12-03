@@ -434,6 +434,67 @@ describe("編集モーダル: 参照欄", () => {
     ]);
   });
 
+  /** 計算列「ルビなし」（言語ごと）と、行に 1 つの計算列「話者」を足した設定。 */
+  const withPlain = (baseColumns: Record<string, string>) => ({
+    columns: [
+      ...makeInfo().columns,
+      { id: "plain", kind: "computed" as const, scope: "language" as const, label: "ルビなし" },
+      { id: "speaker", kind: "computed" as const, scope: "entry" as const, label: "話者" },
+    ],
+    baseColumns,
+  });
+
+  it("言語の「基にする列」があれば、参照欄の基の値に、基にする言語のその列の値を出す（本文ではなく）。名前に、言語と列を出す", async () => {
+    await open(0, "en", withRow({ "plain@ja": { value: "やあ {name}" }, "plain@en": { value: "英語のルビなし" } }), withPlain({ en: "plain" }));
+    await waitFor(() => expect(refs().getByText(/やあ/)).toBeTruthy());
+    const base = screen.getByRole("region", { name: "参照" }).querySelector("[data-base]")!;
+    expect(base.querySelector(".ref-label")!.textContent!.trim()).toBe("日本語 / ルビなし （基になる列）");
+    expect(base.querySelector(".ref-text")!.textContent).toBe("やあ {name}");
+    // 日本語の本文（"日本語0"）と、編集中の言語の同じ列の値は、基の値として出さない。
+    expect(refs().queryByText("日本語0")).toBeNull();
+    expect(refs().queryByText("英語のルビなし")).toBeNull();
+  });
+
+  it("基にする列の値も、記法で色を分け、変数を本文に入れるボタンを出す（基の言語の値として分ける）", async () => {
+    const { api, textarea } = await open(0, "en", withRow({ "plain@ja": { value: "やあ {name}" } }), withPlain({ en: "plain" }));
+    const name = await refs().findByRole("button", { name: "{name} を本文に入れる" });
+    expect([...screen.getByRole("region", { name: "参照" }).querySelectorAll("[data-base] [data-token]")].map((e) => [e.getAttribute("data-token"), e.textContent])).toEqual([["variable", "{name}"]]);
+    expect(api.tokens).toHaveBeenCalledWith({ resourceId: "res.csv", texts: ["やあ {name}"], language: "ja" });
+    // 日本語の本文そのもの（"日本語0"）は、基の値ではないので、トークンを頼まない。
+    expect(api.tokens.mock.calls.some(([p]) => p.texts.includes("日本語0"))).toBe(false);
+    textarea.setSelectionRange(0, 0);
+    fireEvent.click(name);
+    expect(textarea.value).toBe("{name}English 0");
+  });
+
+  it("基にする列が行に 1 つの列なら、その行の値を出し、名前は列の名前にする", async () => {
+    await open(0, "en", withRow({ speaker: { value: "村長" } }), withPlain({ en: "speaker" }));
+    await waitFor(() => expect(refs().getByText("村長")).toBeTruthy());
+    expect(screen.getByRole("region", { name: "参照" }).querySelector("[data-base] .ref-label")!.textContent!.trim()).toBe("話者 （基になる列）");
+  });
+
+  it("基にする列のある言語では、referenceLanguages に書いた基の言語の本文も、並べて出せる", async () => {
+    await open(0, "en", withRow({ "plain@ja": { value: "やあ" } }), { ...withPlain({ en: "plain" }), editor: { referenceLanguages: ["ja"], count: { unit: "codepoints", skipTokens: false } } });
+    await waitFor(() => expect(refs().getByText("やあ")).toBeTruthy());
+    expect([...screen.getByRole("region", { name: "参照" }).querySelectorAll(".ref-label")].map((e) => e.textContent!.trim())).toEqual(["日本語 / ルビなし （基になる列）", "日本語", "逆翻訳 変更あり"]);
+    expect(refs().getByText("日本語0")).toBeTruthy();
+  });
+
+  it("ほかの言語の「基にする列」は、編集中の言語には効かない（本文を基の値にする）", async () => {
+    await open(0, "en", withRow({ "plain@ja": { value: "やあ" } }), withPlain({ zh: "plain" }));
+    await waitFor(() => expect(refs().getByText("日本語0")).toBeTruthy());
+    expect(screen.getByRole("region", { name: "参照" }).querySelector("[data-base] .ref-label")!.textContent!.trim()).toBe("日本語 （基になる言語）");
+    expect(refs().queryByText("やあ")).toBeNull();
+  });
+
+  it("参照欄の列の値（計算列など、文字の値）も、記法で色を分ける", async () => {
+    await open(0, "en", withRow({ "plain@en": { value: "Hello {name}" } }), { ...withPlain({}), editor: { referenceLanguages: [], referenceColumns: ["plain", "maxLen"], count: { unit: "codepoints", skipTokens: false } } });
+    await waitFor(() => expect(screen.getByRole("region", { name: "参照" }).querySelector("[data-token]")).not.toBeNull());
+    const blocks = [...screen.getByRole("region", { name: "参照" }).querySelectorAll(".ref-block")];
+    expect(blocks.map((e) => e.textContent!.replace(/\s+/g, " ").trim())).toEqual(["日本語 （基になる言語）日本語0", "ルビなし Hello {name}", "上限 10"]);
+    expect([...blocks[1]!.querySelectorAll("[data-token]")].map((e) => [e.getAttribute("data-token"), e.textContent])).toEqual([["variable", "{name}"]]);
+  });
+
   it("referenceColumns が空の配列なら、列は 1 つも出さない", async () => {
     await open(0, "en", undefined, { editor: { referenceLanguages: [], referenceColumns: [], count: { unit: "codepoints", skipTokens: false } } });
     await waitFor(() => expect(refs().getByText("日本語0")).toBeTruthy());

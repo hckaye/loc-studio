@@ -7,6 +7,7 @@ import type {
   Generator,
   GlossaryProvider,
   Plugin,
+  ProgressCalculator,
   TextSyntax,
   TreeProvider,
   Validator,
@@ -27,6 +28,7 @@ export interface ExtensionTypeMap {
   hook: WorkflowHook;
   renderer: CellRenderer;
   glossary: GlossaryProvider;
+  progress: ProgressCalculator;
 }
 
 /** 種類と、Plugin のどの欄に並ぶかの対応。 */
@@ -42,6 +44,7 @@ export const EXTENSION_FIELDS = {
   hook: "hooks",
   renderer: "renderers",
   glossary: "glossaries",
+  progress: "progress",
 } as const satisfies Record<ExtensionKind, keyof Plugin>;
 
 export const EXTENSION_KINDS = Object.keys(EXTENSION_FIELDS) as ExtensionKind[];

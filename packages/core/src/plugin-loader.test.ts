@@ -263,6 +263,17 @@ describe("validatePluginShape", () => {
     ]);
     expect(validatePluginShape({ name: "bad", glossaries: {} })).toEqual(["glossaries は配列にしてください。"]);
   });
+
+  it("進捗の計算には関数 calculate が要り、unit は書くなら文字列にする", () => {
+    const calculate = () => ({});
+    expect(validatePluginShape({ name: "ok", progress: [{ id: "p", calculate }, { id: "q", calculate, unit: "文字" }] })).toEqual([]);
+    expect(validatePluginShape({ name: "bad", progress: [{ id: "p" }, { id: "q", calculate, unit: 3 }, { calculate }] })).toEqual([
+      'progress[0]（"p"） に関数 calculate がありません。',
+      'progress[1]（"q"） の unit は文字列にしてください。',
+      "progress[2] の id は空でない文字列にしてください。",
+    ]);
+    expect(validatePluginShape({ name: "bad", progress: {} })).toEqual(["progress は配列にしてください。"]);
+  });
 });
 
 describe("秘密情報の宣言（Plugin.secrets）の形", () => {

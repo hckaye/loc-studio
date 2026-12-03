@@ -68,6 +68,7 @@ export async function openRestricted(
       languages: [],
       columns: [],
       languageSets: {},
+      baseColumns: {},
       grid: { pinCommon: true, maxPinnedRatio: 0.6, progressUnit: "rows" },
       editor: { referenceLanguages: [], count: { unit: "codepoints", skipTokens: false } },
       user: { name: "", source: "app", locked: false },

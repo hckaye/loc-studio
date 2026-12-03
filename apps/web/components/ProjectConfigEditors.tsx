@@ -90,7 +90,16 @@ function JsonDetail({ label, value, allowString, disabled, onApply }: { label: s
 // 言語
 // ---------------------------------------------------------------------------
 
-export function LanguagesEditor({ languages, locked, busy, onSave }: EditorProps & { languages: LanguageDef[]; onSave(languages: LanguageDef[]): void }) {
+/**
+ * columns は、「基にする列」に選べる列（いまの設定の、値を持つ列）。本文の列は「（本文）」として選ぶので、入れない。
+ */
+export function LanguagesEditor({
+  languages,
+  columns,
+  locked,
+  busy,
+  onSave,
+}: EditorProps & { languages: LanguageDef[]; columns: { id: string; label: string }[]; onSave(languages: LanguageDef[]): void }) {
   const [draft, setDraft] = useState<LanguageDef[]>(languages);
   const [newId, setNewId] = useState("");
   const [newLabel, setNewLabel] = useState("");
@@ -108,6 +117,7 @@ export function LanguagesEditor({ languages, locked, busy, onSave }: EditorProps
             <th>ID</th>
             <th>表示名</th>
             <th>基にする言語</th>
+            <th title="基にする言語の、どの列の値を基の値にするか。編集画面の参照欄と、検証が、この列の値を使います。">基にする列</th>
             <th>固定</th>
             <th>並びと削除</th>
           </tr>
@@ -127,8 +137,9 @@ export function LanguagesEditor({ languages, locked, busy, onSave }: EditorProps
                   disabled={off}
                   onChange={(e) =>
                     patch(i, (x) => {
-                      const { basedOn: _basedOn, ...rest } = x;
-                      return e.target.value === "" ? rest : { ...rest, basedOn: e.target.value };
+                      // 原文にしたら、基にする列も外す（基にする言語がないと使わないため）。
+                      const { basedOn: _basedOn, basedOnColumn, ...rest } = x;
+                      return e.target.value === "" ? rest : { ...rest, basedOn: e.target.value, ...(basedOnColumn !== undefined ? { basedOnColumn } : {}) };
                     })
                   }
                 >
@@ -141,6 +152,29 @@ export function LanguagesEditor({ languages, locked, busy, onSave }: EditorProps
                       </option>
                     ))}
                   {l.basedOn !== undefined && !draft.some((o) => o.id === l.basedOn) && <option value={l.basedOn}>{l.basedOn}（ありません）</option>}
+                </select>
+              </td>
+              <td>
+                <select
+                  className="input"
+                  aria-label={`${l.id} の基にする列`}
+                  value={l.basedOnColumn ?? ""}
+                  disabled={off || l.basedOn === undefined}
+                  title={l.basedOn === undefined ? "原文の言語には、基にする列はありません" : "基にする言語の、この列の値を基の値にします（編集画面の参照欄と、検証が使います）"}
+                  onChange={(e) =>
+                    patch(i, (x) => {
+                      const { basedOnColumn: _column, ...rest } = x;
+                      return e.target.value === "" ? rest : { ...rest, basedOnColumn: e.target.value };
+                    })
+                  }
+                >
+                  <option value="">（本文）</option>
+                  {columns.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.label}（{c.id}）
+                    </option>
+                  ))}
+                  {l.basedOnColumn !== undefined && !columns.some((c) => c.id === l.basedOnColumn) && <option value={l.basedOnColumn}>{l.basedOnColumn}（ありません）</option>}
                 </select>
               </td>
               <td>

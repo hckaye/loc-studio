@@ -8,7 +8,7 @@ import { ApiError } from "./api-types.js";
 import type { ProgressCount, ResourceStats, RowFilter, RowInfo, RowsRequest, RowsResponse, TreeNodeInfo } from "./api-types.js";
 import { buildCells, metaIssuesOf } from "./cells.js";
 import type { WsContext } from "./context.js";
-import { enumOf } from "./context.js";
+import { enumOf, errorText } from "./context.js";
 import { lowerOf } from "./documents.js";
 import type { DocState } from "./documents.js";
 import { issueKey, validateEntries } from "./issues.js";
@@ -318,7 +318,44 @@ async function computeStats(ctx: WsContext, doc: DocState): Promise<ResourceStat
   for (const cells of (await metaIssuesOf(ctx, doc, doc.entries, languages)).values()) {
     for (const list of cells.values()) for (const iss of list) issues[iss.severity]++;
   }
-  return { resourceId: doc.resource.id, entries: doc.entries.length, unsaved: ctx.drafts.count(doc.resource.id), progress, issues };
+  const stats: ResourceStats = { resourceId: doc.resource.id, entries: doc.entries.length, unsaved: ctx.drafts.count(doc.resource.id), progress, issues };
+  const custom = await customProgress(ctx, doc);
+  if (custom) stats.custom = custom;
+  return stats;
+}
+
+/**
+ * 設定の grid.progress で選んだ進捗の計算（ProgressCalculator）の結果。計算を選んでいなければ undefined。
+ * 計算が失敗したら、警告にして空を返す（列の選択肢から数える進捗には、黙って戻さない）。
+ */
+async function customProgress(ctx: WsContext, doc: DocState): Promise<Record<string, ProgressCount> | undefined> {
+  const spec = ctx.project.progressCalculator();
+  if (!spec) return undefined;
+  const { calculator, options } = spec;
+  const where = `進捗の計算 "${calculator.id}"（リソース ${doc.resource.path}）`;
+  const out: Record<string, ProgressCount> = {};
+  try {
+    const rows = await ctx.project.host.project.rows(doc.resource.id);
+    const result: unknown = await calculator.calculate({ resource: doc.resource, rows, languages: ctx.project.languages, columns: ctx.columns(), options });
+    if (typeof result !== "object" || result === null || Array.isArray(result)) throw new Error("結果が、言語の ID をキーにしたオブジェクトではありません");
+    for (const [lang, value] of Object.entries(result as Record<string, unknown>)) {
+      if (!ctx.language(lang)) {
+        ctx.warn(`${where}が返した言語 "${lang}" は、プロジェクトにありません。この言語の進捗は出しません。`);
+        continue;
+      }
+      const { complete, total } = (value ?? {}) as { complete?: unknown; total?: unknown };
+      const ok = typeof complete === "number" && typeof total === "number" && Number.isFinite(complete) && Number.isFinite(total) && complete >= 0 && total >= 0 && complete <= total;
+      if (!ok) {
+        ctx.warn(`${where}が言語 "${lang}" に返した値が、{ complete, total }（0 以上の数で、complete は total 以下）の形ではありません。この言語の進捗は出しません。`);
+        continue;
+      }
+      out[lang] = { complete, total };
+    }
+  } catch (err) {
+    ctx.warn(`${where}が失敗しました: ${errorText(err)}`);
+    return {};
+  }
+  return out;
 }
 
 // ---------------------------------------------------------------------------

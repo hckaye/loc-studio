@@ -8,7 +8,7 @@ import type {
   ResourceRef,
   RowReader,
 } from "@loc-studio/sdk";
-import { FILE_SOURCE } from "./columns.js";
+import { computedRowReader, FILE_SOURCE, resolveBaseColumn } from "./columns.js";
 import { isTermEntry } from "./glossary.js";
 import type { Project } from "./project.js";
 import type { CellValidation, ResolvedValidator, ValidationTarget } from "./types.js";
@@ -30,18 +30,27 @@ export interface ResourceValidation {
   results: CellValidation[];
 }
 
-/** 同じ行のほかの列・ほかの言語を読むための窓口を、ファイルから読んだ 1 行分のデータで作る。 */
-function rowReader(data: EntryData): RowReader {
-  return {
+/**
+ * 同じ行のほかの列・ほかの言語を読むための窓口を、ファイルから読んだ 1 行分のデータで作る。
+ * 本文、キー、ファイルの中の列、計算列を読める（列ソースの列は、ここでは読めない）。
+ */
+function rowReader(data: EntryData, entry: Entry, columns: Map<string, ColumnDef>, languages: Map<LanguageId, LanguageDef>): RowReader {
+  const plain: RowReader = {
     text: (language) => data.text[language],
-    get: (columnId, language) =>
-      language === undefined ? data.meta?.[columnId] : data.languageMeta?.[language]?.[columnId],
+    get: (columnId, language) => {
+      const column = columns.get(columnId);
+      if (column?.kind === "text") return language === undefined ? undefined : data.text[language];
+      if (column?.kind === "key") return data.key;
+      return language === undefined ? data.meta?.[columnId] : data.languageMeta?.[language]?.[columnId];
+    },
   };
+  return computedRowReader(plain, { column: (id) => columns.get(id), language: (id) => languages.get(id), entry: () => entry });
 }
 
 /**
  * 1 つのリソースから、バリデーションの対象になるセルを作る。
- * 対象は、本文（kind: "text"）の列と、バリデータが名指しした列のうちリソースの中に値がある列（出所 file）。
+ * 対象は、本文（kind: "text"）の列と、バリデータが名指しした列のうちリソースの中に値がある列（出所 file）と計算列。
+ * 本文のセルの基の値は、言語の basedOnColumn があればその列の値、なければ基にする言語の本文。
  * 列ソースの列（ステータスなど）は、共有 DB を開くサービス層（画面と、CLI の status など）で確かめる。
  */
 export function buildValidationTargets(
@@ -55,19 +64,26 @@ export function buildValidationTargets(
   const byId = new Map(languages.map((language) => [language.id, language]));
   const wanted = scope.languages ? new Set(scope.languages) : undefined;
   const textColumns = columns.filter((column) => column.kind === "text");
-  const fileColumns = validatedMetaColumns(columns, validators).filter((c) => c.source === undefined || c.source === FILE_SOURCE);
+  const fileColumns = validatedMetaColumns(columns, validators).filter((c) => c.kind === "computed" || c.source === undefined || c.source === FILE_SOURCE);
+  const columnById = new Map(columns.map((c) => [c.id, c]));
+  const baseColumns = new Map(languages.map((l) => [l.id, resolveBaseColumn(l, columns).column]));
   const targets: ValidationTarget[] = [];
 
   for (const data of entries) {
     const entry: Entry = { key: data.key, stableId: data.stableId, resource, meta: data.meta };
     if (isTermEntry(resource, data)) entry.term = true;
-    const row = rowReader(data);
+    const row = rowReader(data, entry, columnById, byId);
     for (const column of textColumns) {
       for (const language of languages) {
         if (wanted && !wanted.has(language.id)) continue;
         if (column.languages && !column.languages.includes(language.id)) continue;
         const baseLanguage = language.basedOn ? byId.get(language.basedOn) : undefined;
-        const baseValue = baseLanguage ? data.text[baseLanguage.id] : undefined;
+        const baseColumn = baseColumns.get(language.id);
+        let baseValue: string | undefined;
+        if (baseLanguage && baseColumn) {
+          const raw = row.get(baseColumn.id, baseColumn.scope === "language" ? baseLanguage.id : undefined);
+          if (raw !== undefined && raw !== null) baseValue = cellValueText(raw);
+        } else if (baseLanguage) baseValue = data.text[baseLanguage.id];
         targets.push({
           entry,
           column,
@@ -86,7 +102,7 @@ export function buildValidationTargets(
       for (const language of column.scope === "entry" ? [undefined] : languages) {
         if (language && wanted && !wanted.has(language.id)) continue;
         if (language && column.languages && !column.languages.includes(language.id)) continue;
-        const raw = language ? data.languageMeta?.[language.id]?.[column.id] : data.meta?.[column.id];
+        const raw = column.kind === "computed" ? row.get(column.id, language?.id) : language ? data.languageMeta?.[language.id]?.[column.id] : data.meta?.[column.id];
         targets.push({ entry, column, ...(language ? { language } : {}), value: cellValueText(raw), ...(raw !== undefined && raw !== null ? { raw } : {}), row });
       }
     }

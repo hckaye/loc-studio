@@ -272,6 +272,7 @@ function prepareWebMode() {
 let webServer;
 let firstServer;
 let llmServer;
+let viewServer;
 let mockLlm;
 let exitCode = 1;
 try {
@@ -1504,6 +1505,268 @@ try {
     llmServer.kill();
   }
 
+  console.log("== 行の高さ、セルを開いたときの動き、基にする列、本文の独自描画、進捗の計算 ==");
+  {
+    // 小さなプロジェクト。本文にルビのタグがあり、本文の列は独自描画でルビにして出す。計算列「ルビなし」を、英語の「基にする列」にする。
+    // 列の open で、値だけの画面と、独自描画の画面を選ぶ。ツリーの進捗は、プラグインの計算（原文のルビなしの文字数）で出す。
+    const vproject = path.join(tmp, "view-project");
+    const pack = path.join(vproject, "loc-studio-plugins", "view-pack");
+    mkdirSync(path.join(vproject, "text"), { recursive: true });
+    mkdirSync(pack, { recursive: true });
+    const LONG = ["長い文の 1 行目", "2 行目", "3 行目", "4 行目", "5 行目", "6 行目"].join("\n");
+    writeFileSync(
+      path.join(vproject, "text", "a.csv"),
+      `ID,JP,EN\nV_SHORT,<ruby=けってい>決定</ruby>,OK\nV_LONG,"${LONG}",Long\nV_GOLD,<ruby=かね>金</ruby>：{gold},\n`,
+    );
+    writeFileSync(path.join(pack, "plugin.json"), JSON.stringify({ name: "view-pack", version: "1.0.0", apiVersion: 1, main: "index.mjs" }));
+    writeFileSync(
+      path.join(pack, "index.mjs"),
+      `const plain = (text) => String(text ?? "").replace(/<ruby=[^>]*>|<\\/ruby>/g, "");
+export default {
+  columns: [{ id: "view.plain", kind: "computed", scope: "language", label: "ルビなし", compute: ({ text }) => ({ value: plain(text) }) }],
+  renderers: [{ id: "view.ruby", module: "ruby.js" }, { id: "view.card", module: "card.js" }],
+  progress: [{
+    id: "view.progress",
+    unit: "文字",
+    // 原文のルビなしの文字数で数える。訳文のある行を、済みとする。
+    calculate(ctx) {
+      const out = {};
+      for (const l of ctx.languages) {
+        if (l.basedOn === undefined) continue;
+        let complete = 0;
+        let total = 0;
+        for (const r of ctx.rows) {
+          const n = Array.from(String(r.row.get("plain", l.basedOn) ?? "")).length;
+          total += n;
+          if ((r.row.text(l.id) ?? "") !== "") complete += n;
+        }
+        out[l.id] = { complete, total };
+      }
+      return out;
+    },
+  }],
+};
+`,
+    );
+    writeFileSync(
+      path.join(pack, "ruby.js"),
+      `// <ruby=よみ>漢字</ruby> を、実際のルビにして出す。値（本文）は変えない。
+export default {
+  render(el, ctx) {
+    el.replaceChildren();
+    const text = String(ctx.value ?? "");
+    let pos = 0;
+    for (const m of text.matchAll(/<ruby=([^>]*)>(.*?)<\\/ruby>/gs)) {
+      if (m.index > pos) el.append(text.slice(pos, m.index));
+      const ruby = document.createElement("ruby");
+      const rt = document.createElement("rt");
+      rt.textContent = m[1];
+      ruby.append(m[2], rt);
+      el.append(ruby);
+      pos = m.index + m[0].length;
+    }
+    if (pos < text.length) el.append(text.slice(pos));
+  },
+};
+`,
+    );
+    writeFileSync(
+      path.join(pack, "card.js"),
+      `export default {
+  render(el, ctx) {
+    el.textContent = "[" + ctx.surface + "] " + String(ctx.value) + " / 原文: " + String(ctx.row ? ctx.row.get("text", "ja") : "なし");
+  },
+};
+`,
+    );
+    writeFileSync(
+      path.join(vproject, "loc-studio.project.json"),
+      JSON.stringify(
+        {
+          name: "View",
+          languages: [
+            { id: "ja", label: "日本語", pinned: true },
+            { id: "en", label: "英語", basedOn: "ja", basedOnColumn: "plain" },
+          ],
+          tree: { use: "builtin.globTree", options: { include: ["text/*.csv"] } },
+          formats: [{ use: "builtin.csv", match: "**/*.csv", options: { key: "ID", text: { ja: "JP", en: "EN" } } }],
+          syntaxes: ["builtin.braces", "builtin.tags"],
+          columns: [
+            { use: "builtin.key", id: "key" },
+            { use: "builtin.text", id: "text", renderer: "view.ruby" },
+            { use: "view.plain", id: "plain" },
+            { use: "view.plain", id: "plainText", label: "値だけ", open: "text", languages: ["ja"] },
+            { use: "view.plain", id: "plainCard", label: "独自", open: { renderer: "view.card" }, languages: ["ja"] },
+          ],
+          grid: { progress: "view.progress" },
+        },
+        null,
+        2,
+      ),
+    );
+    const vport = await freePort();
+    const vbase = `http://127.0.0.1:${vport}`;
+    const venv = { ...process.env, NODE_ENV: "production", PORT: String(vport), LOC_STUDIO_MODE: "local", LOC_STUDIO_LOCAL_TOKEN: TOKEN, LOC_STUDIO_PROJECT: vproject, LOC_STUDIO_USER_DATA_DIR: path.join(tmp, "view-user") };
+    viewServer = spawn(process.execPath, [launcher], { env: venv, stdio: ["ignore", "pipe", "pipe"] });
+    viewServer.stdout.on("data", (d) => (serverLog += d));
+    viewServer.stderr.on("data", (d) => (serverLog += d));
+    for (let i = 0; ; i++) {
+      try {
+        await fetch(vbase);
+        break;
+      } catch {
+        if (i > 100) throw new Error(`表示の確認用のサーバーが起動しませんでした:\n${serverLog.slice(-500)}`);
+        await sleep(300);
+      }
+    }
+    await send("Page.navigate", { url: `${vbase}/?token=${TOKEN}` }, sessionId);
+    await until("document.readyState === 'complete'", "ページの読み込み");
+    await evaluate(HELPERS);
+    await until(
+      `(async () => {
+        const b = __t.button(/^(信頼して開く|信頼して読み込む)$/);
+        if (b) {
+          if (!b.disabled) b.click();
+          return false;
+        }
+        if (!document.querySelector('[data-row="0"] .k-key')) return false;
+        const info = await fetch("/api/rpc/info", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ params: {} }) }).then((r) => r.json());
+        return info.result?.restricted !== true && info.result?.untrustedPlugins === 0;
+      })()`,
+      "信頼の確認を済ませて、表が出る",
+      60_000,
+    );
+    await until(`__t.keys().join(",") === "V_SHORT,V_LONG,V_GOLD"`, "a.csv の行が出る");
+    const viewWarnings = await evaluate(`fetch("/api/rpc/info", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ params: {} }) }).then((r) => r.json()).then((j) => j.result.warnings)`);
+    check(viewWarnings.length === 0, "基にする列、列の open、本文の独自描画、進捗の計算を書いた設定を、警告なしで読み込む", viewWarnings);
+
+    // ---- 行の高さ: 全行表示が既定。行ごとに、中身の高さになる。
+    /** 行の位置と高さ（上端、下端、高さ）。 */
+    const rowBoxes = `__t.all("[data-row]").map((r) => { const b = r.getBoundingClientRect(); return { top: Math.round(b.top), bottom: Math.round(b.bottom), height: Math.round(b.height) }; })`;
+    /** 行が重ならず、すきまなく並んでいるか。 */
+    const stacked = (boxes) => boxes.every((b, i) => i === 0 || Math.abs(b.top - boxes[i - 1].bottom) <= 1);
+    /** 本文のセルの中身が、切れているか（中身の高さが、見えている高さより大きい）。 */
+    const clipped = (row) => `(() => { const c = __t.all('[data-row="${row}"] .k-text')[0]; return [c, ...c.querySelectorAll("*")].some((e) => e.scrollHeight > e.clientHeight + 1); })()`;
+    await until(`__t.button(/^全行表示$/)?.getAttribute("aria-pressed") === "true"`, "全行表示が選ばれている");
+    check(true, "はじめて開いたプロジェクトは、全行表示（行の高さを中身に合わせる）になっている");
+    await until(`(() => { const b = ${rowBoxes}; return b.length === 3 && b[1].height > b[0].height * 3; })()`, "長い本文の行が、高くなる");
+    let boxes = await evaluate(rowBoxes);
+    check(boxes[1].height >= 6 * 20 && boxes[0].height < 60, "全行表示では、6 行の本文の行が 6 行分の高さになり、短い行は低いまま", boxes);
+    check(stacked(boxes), "高さの違う行が、重ならずに並ぶ", boxes);
+    check((await evaluate(clipped(1))) === false, "全行表示では、長い本文も切れずに、すべて見える");
+    await shot("view-all-lines");
+
+    // ---- 本文の独自描画: ルビのタグが、実際のルビになる。
+    const rubyOf = (row) => `(() => { const c = __t.all('[data-row="${row}"] .k-text')[0]; return [...c.querySelectorAll("ruby")].map((r) => r.querySelector("rt").textContent + ":" + r.firstChild.textContent).join(","); })()`;
+    await until(`${rubyOf(0)} === "けってい:決定"`, "本文のルビが、独自描画で出る");
+    check((await evaluate(rubyOf(2))) === "かね:金", "本文の列の独自描画が、ルビのタグを実際のルビにして出す（ほかの文字は、そのまま並ぶ）", await evaluate(`__t.all('[data-row="2"] .k-text')[0].textContent`));
+    check((await evaluate(`__t.all('[data-row="2"] .k-text')[1].textContent`)).includes("未翻訳"), "空の本文は、独自描画にせず、未翻訳と出す");
+
+    // ---- 1 行表示にすると、そろえた高さになり、長い本文は切れる。行番号のダブルクリックで、その行だけを広げる。
+    await click(`__t.button(/^1 行表示$/)`, "1 行表示");
+    await until(`(() => { const b = ${rowBoxes}; return b.every((x) => x.height === b[0].height); })()`, "行の高さがそろう");
+    boxes = await evaluate(rowBoxes);
+    check(boxes[0].height === 32 && stacked(boxes), "1 行表示では、どの行も同じ高さ（1 行分）になる", boxes);
+    check((await evaluate(clipped(1))) === true, "1 行表示では、長い本文は切れる");
+    await evaluate(`document.querySelector('[data-row="1"] .g-gutter').dispatchEvent(new MouseEvent("dblclick", { bubbles: true })), true`);
+    await until(`(() => { const b = ${rowBoxes}; return b[1].height > b[0].height * 3; })()`, "広げた行が、高くなる");
+    // 待たずに読む。行の高さの表示を切り替えた直後に広げても、その場で測り直して、下の行の位置を合わせる
+    // （大きさが変わったという通知だけに頼ると、切り替えと同じ描画の間に広げた行を、測り損ねる）。
+    boxes = await evaluate(rowBoxes);
+    check(boxes[0].height === 32 && boxes[2].height === 32 && stacked(boxes), "行番号のダブルクリックで、その行だけが中身の高さに広がり、下の行は、その分だけ下にずれる", boxes);
+    check((await evaluate(clipped(1))) === false, "広げた行は、長い本文も切れずに見える");
+    // 行を広げたまま、3 行表示に切り替える。広げた行の高さは変わらず、ほかの行の高さだけが変わる。
+    await click(`__t.button(/^3 行表示$/)`, "3 行表示");
+    await until(`(() => { const b = ${rowBoxes}; return b[0].height === 72 && b[2].height === 72; })()`, "ほかの行が、3 行分の高さになる");
+    boxes = await evaluate(rowBoxes);
+    check(boxes[1].height > 100 && stacked(boxes), "行を広げたまま、行の高さの表示を切り替えても、行が重ならずに並ぶ（広げた行は、広げたまま）", boxes);
+    await click(`__t.button(/^1 行表示$/)`, "1 行表示");
+    await until(`(() => { const b = ${rowBoxes}; return b[0].height === 32 && b[2].height === 32; })()`, "1 行表示に戻る");
+    boxes = await evaluate(rowBoxes);
+    check(boxes[1].height > 100 && stacked(boxes), "1 行表示に戻しても、行が重ならずに並ぶ", boxes);
+    await evaluate(`document.querySelector('[data-row="1"] .g-gutter').dispatchEvent(new MouseEvent("dblclick", { bubbles: true })), true`);
+    await until(`(() => { const b = ${rowBoxes}; return b.every((x) => x.height === 32); })()`, "広げた行が、元の高さに戻る");
+    check(stacked(await evaluate(rowBoxes)), "もう一度のダブルクリックで、元の高さに戻る");
+    // ページを開き直しても、選んだ行の高さ（1 行表示）を覚えている。そのあと、全行表示に戻す。
+    await sleep(700);
+    await send("Page.reload", {}, sessionId);
+    await until("document.readyState === 'complete'", "ページの読み込み");
+    await evaluate(HELPERS);
+    await until(`__t.keys().join(",") === "V_SHORT,V_LONG,V_GOLD"`, "開き直して、行が出る");
+    check((await evaluate(`__t.button(/^1 行表示$/).getAttribute("aria-pressed")`)) === "true", "選んだ行の高さは、ページを開き直しても覚えている");
+    await click(`__t.button(/^全行表示$/)`, "全行表示");
+    await until(`(() => { const b = ${rowBoxes}; return b[1].height > b[0].height * 3; })()`, "全行表示に戻る");
+
+    // ---- 計算列のセルを開く: 見比べる画面。
+    const computed = (row, n) => `__t.all('[data-row="${row}"] .k-computed')[${n}]`;
+    const dbl = (finder) => evaluate(`${finder}.dispatchEvent(new MouseEvent("dblclick", { bubbles: true })), true`);
+    const viewValue = (re) => `__t.dialog(${re})?.querySelector("[data-view-value]")?.textContent`;
+    // 日本語の列は、ルビなし、値だけ、独自の順。英語の列は、ルビなしだけ。
+    check((await evaluate(`${computed(0, 0)}.textContent`)) === "決定", "計算列（ルビなし）のセルに、タグを除いた値が出る");
+    await dbl(computed(0, 3));
+    await until(`${viewValue("/^値を見比べる$/")} === "OK"`, "見比べる画面が開く");
+    const viewDialog = await evaluate(`(() => {
+      const d = __t.dialog(/^値を見比べる$/);
+      return {
+        base: d.querySelector("[data-base] .ref-label").textContent.replace(/\\s+/g, " ").trim(),
+        baseText: d.querySelector("[data-base] .ref-text").textContent,
+        own: d.querySelector("[data-own-text]").textContent,
+        inputs: d.querySelectorAll("textarea, input").length,
+      };
+    })()`);
+    check(
+      viewDialog.base === "日本語 / ルビなし （基になる列）" && viewDialog.baseText === "決定" && viewDialog.own === "英語 の本文OK" && viewDialog.inputs === 0,
+      "計算列のセルのダブルクリックで、見比べる画面が開き、値、その言語の本文、基になる言語の値（基にする列の値）が並ぶ（編集欄はない）",
+      viewDialog,
+    );
+    await shot("view-compare");
+    await click(`__t.button(/^次の行$/, __t.dialog(/^値を見比べる$/))`, "次の行");
+    await until(`${viewValue("/^値を見比べる$/")} === "Long"`, "次の行の値が出る");
+    check(true, "見比べる画面の「次の行」で、次の行の値に移る");
+    await click(`__t.button(/^閉じる Esc$/, __t.dialog(/^値を見比べる$/))`, "閉じる");
+    await until(`!__t.dialog(/^値を見比べる$/)`, "見比べる画面が閉じる");
+
+    // ---- 列の open: 値だけの画面と、独自描画の画面。
+    await dbl(computed(0, 1));
+    await until(`${viewValue("/^セルの値$/")} === "決定"`, "値だけの画面が開く");
+    check((await evaluate(`!!__t.dialog(/^セルの値$/).querySelector('[aria-label="参照"]')`)) === false, '列の open が "text" なら、値だけの画面が開く（参照は並べない）');
+    await click(`__t.button(/^閉じる Esc$/, __t.dialog(/^セルの値$/))`, "閉じる");
+    await until(`!__t.dialog(/^セルの値$/)`, "値だけの画面が閉じる");
+    await dbl(computed(0, 2));
+    await until(`${viewValue("/^セルの独自の表示$/")} === "[dialog] 決定 / 原文: <ruby=けってい>決定</ruby>"`, "独自描画の画面が開く");
+    check(true, "列の open が { renderer } なら、プラグインの独自描画が中身を描く画面が開く（画面であることと、同じ行の本文を受け取る）");
+    await click(`__t.button(/^閉じる Esc$/, __t.dialog(/^セルの独自の表示$/))`, "閉じる");
+    await until(`!__t.dialog(/^セルの独自の表示$/)`, "独自描画の画面が閉じる");
+
+    // ---- 編集画面の参照欄: 基にする列（計算列）の値が、基の値として出る。変数のボタンも、その値から作る。
+    await dbl(`__t.all('[data-row="2"] .k-text')[1]`);
+    await until(`!!document.querySelector("#edit-textarea") && !!__t.button(/^\\{gold\\} を本文に入れる$/)`, "編集画面が開き、変数のボタンが出る");
+    const editRefs = await evaluate(`(() => {
+      const d = __t.dialog(/^本文の編集$/);
+      return { label: d.querySelector("[data-base] .ref-label").textContent.replace(/\\s+/g, " ").trim(), text: d.querySelector("[data-base] .ref-text").textContent, tokens: [...d.querySelectorAll("[data-base] [data-token]")].map((e) => e.textContent).join(",") };
+    })()`);
+    check(
+      editRefs.label === "日本語 / ルビなし （基になる列）" && editRefs.text === "金：{gold}" && editRefs.tokens === "{gold}",
+      "編集画面の参照欄に、基にする列（計算列）の値が、変数に色を付けて出る（ルビのタグの付いた本文ではなく）",
+      editRefs,
+    );
+    await click(`__t.button(/^\\{gold\\} を本文に入れる$/)`, "変数のボタン");
+    await until(`document.querySelector("#edit-textarea").value === "{gold}"`, "変数が本文に入る");
+    check(true, "基にする列の値の変数を、ボタンで本文に入れられる");
+    await evaluate(`document.querySelector("#edit-textarea").dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, bubbles: true })), true`);
+    await until(`!document.querySelector("#edit-textarea")`, "確定して、編集画面が閉じる");
+
+    // ---- ツリーの進捗: プラグインの計算（原文のルビなしの文字数。訳文のある行が済み）。
+    // 原文のルビなし: 決定（2）、長い文（改行を含む）、金：{gold}（8）。英語は、いま 3 行とも訳文がある。
+    const plainLengths = [2, Array.from(LONG).length, 8];
+    const totalPlain = plainLengths.reduce((a, b) => a + b, 0);
+    const progressTitle = `__t.all(".tree-row.resource").find((b) => /a\\.csv/.test(b.textContent))?.querySelector(".tree-progress")?.title.split("\\n")[0]`;
+    await until(`${progressTitle} === "合計 ${totalPlain} / ${totalPlain} 文字（100%）"`, "ツリーに、進捗の計算の結果が出る");
+    check(true, "ツリーの進捗は、設定で選んだ進捗の計算（プラグイン）の結果を、計算の単位で出す。未保存の本文も数える");
+    const viewErrors = await evaluate(`__t.toasts().filter((t) => /できませんでした|失敗/.test(t))`);
+    check(viewErrors.length === 0, "操作の途中で、失敗の通知は出ていない", viewErrors);
+  }
+
   console.log("== Web モード（ログインと、役割による操作の絞り込み） ==");
   const web = prepareWebMode();
   const wport = await freePort();
@@ -1574,6 +1837,7 @@ try {
   server.kill();
   firstServer?.kill();
   llmServer?.kill();
+  viewServer?.kill();
   mockLlm?.closeAllConnections();
   mockLlm?.close();
   webServer?.kill();

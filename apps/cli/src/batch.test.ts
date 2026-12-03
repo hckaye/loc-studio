@@ -145,6 +145,9 @@ describe("status", () => {
     expect(ui.issues).toEqual(expect.objectContaining({ error: expect.any(Number), warning: expect.any(Number), info: expect.any(Number) }));
     expect(ui.progress["textStatus"]!["ko"]).toEqual({ complete: 0, total: 4, percent: 0 });
     expect(Object.keys(ui.progress["reviewStatus"]!)).toContain("ja");
+    // 進捗の計算（設定の grid.progress）を選んでいないプロジェクトでは、その結果の欄を出さない。
+    expect("custom" in ui).toBe(false);
+    expect("progressCalculator" in data).toBe(false);
   });
 
   it("--resources と --languages で絞り、テキストにも進捗が出る", async () => {

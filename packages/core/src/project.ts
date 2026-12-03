@@ -17,6 +17,7 @@ import type {
   Plugin,
   PluginHost,
   PluginSetupContext,
+  ProgressCalculator,
   ProjectConfig,
   ResourceRef,
   RoleDef,
@@ -29,7 +30,7 @@ import type {
   UseRef,
   ValidatorUse,
 } from "@loc-studio/sdk";
-import { cloneColumn, DEFAULT_COLUMNS, resolveColumns, resolveColumnSource } from "./columns.js";
+import { cloneColumn, DEFAULT_COLUMNS, resolveBaseColumn, resolveColumns, resolveColumnSource } from "./columns.js";
 import type { ResolvedColumnSource } from "./columns.js";
 import { loadProjectConfig } from "./config.js";
 import { collectGlossary, loadProviderTerms } from "./glossary.js";
@@ -166,6 +167,13 @@ export interface Project {
   glossaryProviders(): { provider: GlossaryProvider; options: Options }[];
   /** 用語ソースを呼ぶときに渡す文脈。 */
   glossaryContext(options: Options): GlossaryProviderContext;
+  /** 設定の grid.progress で選んだ進捗の計算。選んでいない、登録されていない場合は undefined（警告は開いたときに出している）。 */
+  progressCalculator(): { calculator: ProgressCalculator; options: Options } | undefined;
+  /**
+   * その言語の「基にする列」（LanguageDef.basedOnColumn）。指定がない、使えない、本文の列を指している場合は undefined
+   * （基の値は、基にする言語の本文）。使えない指定の警告は、開いたときに出している。
+   */
+  baseColumn(language: LanguageDef): ColumnDef | undefined;
   resolveValidators(): ResolvedValidator[];
   /** 役割の定義（同梱の役割に設定の `roles` を重ねたもの）。 */
   roles(): Record<string, RoleDef>;
@@ -319,7 +327,18 @@ async function buildState(root: string, opts: OpenProjectOptions): Promise<Proje
 
   const resolved = resolveColumns(config, registry);
   const roles = resolveRoles(config, resolved.columns);
-  const warnings = [...loaded.local.warnings, ...dirWarnings, ...registry.warnings, ...checkConfigRefs(config, registry), ...resolved.warnings, ...roles.warnings, ...pluginSettings.warnings];
+  // 言語の「基にする列」の、使えない指定。
+  const baseColumnWarnings = config.languages.flatMap((l) => resolveBaseColumn(l, resolved.columns).problem ?? []);
+  const warnings = [
+    ...loaded.local.warnings,
+    ...dirWarnings,
+    ...registry.warnings,
+    ...checkConfigRefs(config, registry),
+    ...resolved.warnings,
+    ...baseColumnWarnings,
+    ...roles.warnings,
+    ...pluginSettings.warnings,
+  ];
   if (loaded.codeError) warnings.unshift(loaded.codeError);
   if (loaded.untrustedCode) untrusted.unshift(loaded.untrustedCode);
   return {
@@ -387,6 +406,16 @@ function checkConfigRefs(config: ProjectConfig, registry: PluginRegistry): strin
   config.validators?.forEach((v, i) => missing("validator", typeof v === "string" ? v : v.use, `validators[${i}]`));
   config.hooks?.forEach((h, i) => missing("hook", normalizeUse(h).use, `hooks[${i}]`));
   config.glossaries?.forEach((g, i) => missing("glossary", normalizeUse(g).use, `glossaries[${i}]`));
+  const progress: unknown = config.grid?.progress;
+  if (progress !== undefined) {
+    const use = typeof progress === "string" ? progress : typeof progress === "object" && progress !== null ? (progress as { use?: unknown }).use : undefined;
+    if (typeof use !== "string" || use === "") {
+      warnings.push(`設定の grid.progress は、進捗の計算の ID か { "use": "ID", "options": { … } } の形にしてください。列の選択肢から数える、既定の進捗を出します。`);
+    } else if (registry.get("progress", use) === undefined) {
+      const ids = registry.list("progress").map((e) => `"${e.id}"`);
+      warnings.push(`設定の grid.progress にある進捗の計算 "${use}" は登録されていません（使える進捗の計算: ${ids.join(", ") || "なし"}）。列の選択肢から数える、既定の進捗を出します。`);
+    }
+  }
   for (const [name, ref] of Object.entries(config.sources ?? {})) missing("source", normalizeUse(ref).use, `sources.${name}`);
   return warnings;
 }
@@ -634,6 +663,18 @@ class ProjectImpl implements Project {
 
   glossaryContext(options: Options): GlossaryProviderContext {
     return { projectRoot: this.root, options, languages: this.languages, host: this.host };
+  }
+
+  progressCalculator(): { calculator: ProgressCalculator; options: Options } | undefined {
+    const ref: unknown = this.config.grid?.progress;
+    if (typeof ref !== "string" && (typeof ref !== "object" || ref === null || typeof (ref as { use?: unknown }).use !== "string")) return undefined;
+    const { use, options } = normalizeUse(ref as UseRef);
+    const calculator = this.registry.get("progress", use);
+    return calculator ? { calculator, options } : undefined;
+  }
+
+  baseColumn(language: LanguageDef): ColumnDef | undefined {
+    return resolveBaseColumn(language, this.columns()).column;
   }
 
   tokenizer(format?: Format): Tokenizer {

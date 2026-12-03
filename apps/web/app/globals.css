@@ -2852,3 +2852,82 @@ input[type="checkbox"]:disabled {
   margin-bottom: 4px;
   white-space: nowrap;
 }
+
+/* ---------- 中身に合わせた高さの行（全行表示と、広げた行） ---------- */
+/* 本文とほかの列の値を、切らずにすべて出す。行の高さは、いちばん背の高いセルで決まる。 */
+.g-row.auto .cell-text,
+.g-row.auto .review-note {
+  display: block;
+  -webkit-line-clamp: unset;
+  line-clamp: unset;
+  max-height: none;
+  overflow: visible;
+}
+.g-row.auto .cell-value,
+.g-row.auto .cell-key,
+.g-row.auto .cell-link {
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+  text-overflow: clip;
+}
+.g-row.auto .cell-grow,
+.g-row.auto .rendered-cell {
+  overflow: visible;
+  align-items: flex-start;
+}
+.g-row.auto .rendered-cell {
+  display: block;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+/* そろえた高さの表示で広げた行は、行番号の欄に印を付ける。 */
+.g-row[data-expanded] .g-gutter {
+  box-shadow: inset 3px 0 0 var(--accent-border);
+}
+/* 本文の独自描画（.cell-grow の中）は、本文と同じ幅と折り返しにする。 */
+.g-cell.k-text .cell-grow {
+  flex: 1;
+}
+.g-cell.k-text .rendered-cell {
+  display: block;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: calc(var(--lines, 1) * 20px);
+}
+.g-row.auto .g-cell.k-text .rendered-cell {
+  max-height: none;
+}
+
+/* ---------- セルを開く画面（見比べる画面、値だけの画面、独自描画の画面） ---------- */
+.view-main {
+  gap: 10px;
+  overflow: auto;
+}
+.view-value {
+  flex: 1;
+  min-height: 120px;
+  overflow: auto;
+  font-size: 15px;
+}
+.view-plain {
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.view-text {
+  white-space: pre-wrap;
+  word-break: break-word;
+  line-height: 1.7;
+  min-height: 80px;
+  max-height: 60vh;
+  overflow: auto;
+}
+.view-custom {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+.rendered-dialog {
+  display: block;
+  min-height: 24px;
+}

@@ -114,7 +114,20 @@ export interface ProjectInfo {
   /** 解決済み。並び順どおり。 */
   columns: ColumnDef[];
   languageSets: Record<string, LanguageId[]>;
-  grid: { pinCommon: boolean; maxPinnedRatio: number; progressColumn?: string; progressUnit: "rows" | "characters" | "words" };
+  /**
+   * 言語の「基にする列」（設定の languages の basedOnColumn を解決したもの。言語の ID → 列の ID）。
+   * 入っている言語は、基の値に、基にする言語のその列の値を使う。入っていない言語は、基にする言語の本文を使う
+   * （指定がない、使えない指定、本文の列を指している場合）。
+   */
+  baseColumns: Record<LanguageId, string>;
+  grid: {
+    pinCommon: boolean;
+    maxPinnedRatio: number;
+    progressColumn?: string;
+    progressUnit: "rows" | "characters" | "words";
+    /** 設定の grid.progress で選んだ進捗の計算（登録されているときだけ）。あれば、ツリーの進捗は ResourceStats.custom を出す。 */
+    progress?: { id: string; unit?: string };
+  };
   /** 本文の編集画面の設定（設定の editor を解決したもの。プロジェクトにない言語や列は除いてある）。 */
   editor: {
     referenceLanguages: LanguageId[];
@@ -174,6 +187,11 @@ export interface ResourceStats {
    * 対象の値が変わった印の付いた値は complete に数えない。entry スコープの列は言語の位置に "*" を使う。
    */
   progress: Record<string, Record<LanguageId, ProgressCount>>;
+  /**
+   * 設定の grid.progress で選んだ進捗の計算の結果（言語ごと）。計算を選んでいるときだけ入る。
+   * 計算に失敗したリソースと、正しくない数を返した言語は、入れない（警告に理由が出る）。
+   */
+  custom?: Record<LanguageId, ProgressCount>;
   issues: { error: number; warning: number; info: number };
 }
 

@@ -76,7 +76,9 @@ export interface ProjectInfo {
   languages: LanguageDef[];
   columns: ColumnDef[];                       // 解決済み。並び順どおり
   languageSets: Record<string, LanguageId[]>;
-  grid: { pinCommon: boolean; maxPinnedRatio: number; progressColumn?: string; progressUnit: "rows" | "characters" | "words" };   // progressUnit は進捗の数（stats の progress）の単位
+  baseColumns: Record<LanguageId, string>;    // 言語の「基にする列」（basedOnColumn を解決したもの。言語の ID → 列の ID）。使えない指定と、本文の列を指した指定は入らない
+  // progressUnit は進捗の数（stats の progress）の単位。progress は、設定の grid.progress で選んだ進捗の計算（登録されているときだけ）。あれば、ツリーの進捗は stats の custom を出す
+  grid: { pinCommon: boolean; maxPinnedRatio: number; progressColumn?: string; progressUnit: "rows" | "characters" | "words"; progress?: { id: string; unit?: string } };
   user: { name: string; source: SettingSource; locked: boolean };
   storage: { path: string; shared: boolean };
   actions: ActionInfo[];
@@ -104,6 +106,8 @@ export interface ResourceStats {
   unsaved: number;
   /** enum 型の列（レビュー列を含む）ごと・言語ごとの進捗。complete の選択肢の数 / 全体。対象の値が変わった印の付いた値は complete に数えない。entry スコープの列は言語の位置に "*"。 */
   progress: Record<string /* columnId */, Record<LanguageId, { complete: number; total: number }>>;
+  /** 設定の grid.progress で選んだ進捗の計算（ProgressCalculator）の結果。計算を選んでいるときだけ入る。計算に失敗したリソースでは空で、正しくない数を返した言語は入らない（警告に理由が出る）。 */
+  custom?: Record<LanguageId, { complete: number; total: number }>;
   issues: { error: number; warning: number; info: number };
 }
 

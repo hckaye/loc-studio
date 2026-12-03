@@ -22,7 +22,7 @@ function fakeModule() {
   return { mod, cleanups, renders };
 }
 
-const baseCtx = { column: { id: "c" }, entryKey: "K", resourceId: "r", readOnly: true };
+const baseCtx = { column: { id: "c" }, entryKey: "K", resourceId: "r", readOnly: true, surface: "cell" as const };
 
 describe("独自描画", () => {
   it("読み込んで描き、値が変わる前と消えるときに後片付けを呼ぶ（モジュールはハッシュごとに 1 回）", async () => {

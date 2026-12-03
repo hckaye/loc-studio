@@ -3,7 +3,7 @@
  * リソースは Project（TreeProvider と Format）経由でしか読まないので、リソースが外部の API にあっても同じに動く。
  */
 import type { CellRef, ColumnDef, Entry, EntryData, Glossary, LanguageId, ProjectReader, ResourceRef, RowReader, RowSnapshot } from "@loc-studio/sdk";
-import { columnAppliesTo, FILE_SOURCE } from "./columns.js";
+import { columnAppliesTo, computedRowReader, FILE_SOURCE } from "./columns.js";
 import { collectGlossary, isTermEntry } from "./glossary.js";
 import type { ResolvedColumnSource } from "./columns.js";
 import type { Project } from "./project.js";
@@ -104,7 +104,7 @@ export function createProjectReader(deps: ProjectReaderDeps): ProjectReader {
     );
 
     const textOf = (data: EntryData, language: LanguageId): string | undefined => deps.draftText?.(resource.id, data.key, language) ?? data.text[language];
-    const reader = (data: EntryData): RowReader => ({
+    const plainReader = (data: EntryData): RowReader => ({
       text: (language) => textOf(data, language),
       get(columnId, language) {
         const column = byId.get(columnId);
@@ -123,7 +123,9 @@ export function createProjectReader(deps: ProjectReaderDeps): ProjectReader {
       if (isTermEntry(resource, data)) entry.term = true;
       if (data.stableId !== undefined) entry.stableId = data.stableId;
       if (data.meta !== undefined) entry.meta = data.meta;
-      return { entry, row: reader(data) };
+      // 計算列は、読んだときにその場で計算する。
+      const row = computedRowReader(plainReader(data), { column: (id) => byId.get(id), language: (id) => project.language(id), entry: () => entry });
+      return { entry, row };
     });
   }
 

@@ -293,6 +293,25 @@ Assets/Text/chapter01.csv
 
 進捗の分子は、`complete` の選択肢（既定では「確定」「承認」）の数です。設定の `grid.progressUnit` が `characters` か `words` のときは、行数ではなく原文の文字数（語数）で数え、先頭に「進捗は、原文の文字数で数えています。」と出ます（`--json` では、全体の `progressUnit` に単位が入ります）。言語 ID の位置の `-` は、行に 1 つの列（言語がない）を表します（`--json` では、言語 ID の位置が `"*"` になります）。`--resources` に一致するリソースがないときは、「対象のリソースがありません。」と出て、終了コードは 0 です。`--json` は `{ "resources": [{ "path", "entries", "unsaved", "issues", "progress": { 列 ID: { 言語 ID: { "complete", "total", "percent" } } } }] }` です。問題があっても終了コードは 0 です。読めないリソース（UTF-8 でない CSV など）は `パス  (読めません: 理由)` と出て（`--json` では該当リソースに `error`、全体に `unreadable`）、ほかのリソースは数え、終了コードは 1 です。
 
+設定の `grid.progress` で進捗の計算（プラグイン。[plugins/progress.md](plugins/progress.md)）を選んでいるときは、リソースごとに、その結果の行が足されます。列ごとの行は、これまでどおり出ます。次は、[plugins/progress.md の例](plugins/progress.md#例)のプラグインを置いて、設定に `"grid": { "progress": "mystudio.weightedProgress" }` を書いたときの出力です（2026-12-03 に、サンプルプロジェクトの一時コピーで実行）。
+
+```
+$ node apps/cli/dist/index.js status --project /tmp/sample --user-data-dir /tmp/ud
+Assets/Text/system/ui.csv
+  エントリ 4 / 未保存 0 / 問題 error 1 warning 0 info 0
+  textStatus: ja 0/4 (0%)  JaEnglish 0/4 (0%)  zh-Hans 0/4 (0%)  ko 0/4 (0%)
+  reviewStatus: ja 0/4 (0%)  JaEnglish 0/4 (0%)  zh-Hans 0/4 (0%)  ko 0/4 (0%)
+  進捗の計算 mystudio.weightedProgress（文字）: JaEnglish 27/27 (100%)  zh-Hans 27/27 (100%)  ko 27/27 (100%)
+
+Assets/Text/chapter01.csv
+  エントリ 8 / 未保存 0 / 問題 error 5 warning 6 info 0
+  textStatus: ja 0/8 (0%)  JaEnglish 0/8 (0%)  zh-Hans 0/8 (0%)  ko 0/8 (0%)
+  reviewStatus: ja 0/8 (0%)  JaEnglish 0/8 (0%)  zh-Hans 0/8 (0%)  ko 0/8 (0%)
+  進捗の計算 mystudio.weightedProgress（文字）: JaEnglish 102/102 (100%)  zh-Hans 102/102 (100%)  ko 94/102 (92.2%)
+```
+
+`--json` では、リソースに `custom`（`{ 言語 ID: { "complete", "total", "percent" } }`）が、全体に `progressCalculator`（`{ "id", "unit"? }`）が入ります。`--languages` は、この行の言語も絞ります。`plugins` コマンドでは、登録された計算が `progress:` の下に出ます。
+
 ### query
 
 条件に合う行を、リソースをまたいで数え、欄の値ごとに集計し、CSV / TSV に書き出します。条件は、画面の「条件」と同じ式です（書き方は [QUERY.md](QUERY.md#条件式の書き方)）。

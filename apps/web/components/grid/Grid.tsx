@@ -4,6 +4,7 @@ import { createPortal } from "react-dom";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import type { ActionInfo, ProjectInfo, RowInfo } from "@loc-studio/server";
 import { columnLabel, defaultWidth, MIN_COL_WIDTH, type GridColumn, type GridLayout } from "@/lib/client/model";
+import type { Density } from "@/lib/client/prefs";
 
 const MAX_COL_WIDTH = 1200;
 import type { RowPages } from "./useRowPages";
@@ -15,7 +16,8 @@ import { clickSelection, isCellSelected, isRowSelected, moveSelection, singleSel
  * 多言語の表。行と列の両方向を仮想化する。
  * - 固定の列（共通グループとピン留めの言語）は position: sticky で左に留める。
  * - 横スクロールする列は見えている範囲だけ描き、前に空白の要素を置いて位置を合わせる。
- * - 行の高さは固定（表示密度で 1 / 3 / 5 行）。
+ * - 行の高さは、全行表示では中身に合わせ（行ごとに測る）、1 / 3 / 5 行の表示ではそろえる。
+ *   そろえた高さの表示でも、広げた行（ダブルクリック）だけは、中身に合わせる。
  */
 
 export const GUTTER_WIDTH = 52;
@@ -24,8 +26,21 @@ export const COLUMN_HEADER_H = 28;
 export const HEADER_H = GROUP_HEADER_H + COLUMN_HEADER_H;
 const LINE_H = 20;
 
-export function rowHeightFor(density: number): number {
-  return density * LINE_H + 12;
+/** 行の高さ。全行表示（"all"）では、行のいちばん低い高さ（1 行分）。 */
+export function rowHeightFor(density: Density): number {
+  return (density === "all" ? 1 : density) * LINE_H + 12;
+}
+
+/** セルを開く画面の種類（見比べる画面、値だけの画面、プラグインの独自描画の画面）。 */
+export type CellOpenMode = "view" | "text" | { renderer: string };
+
+/** セルの中身が、セルの大きさに収まらずに切れているか。 */
+function isTruncated(cell: HTMLElement | null): boolean {
+  if (!cell) return false;
+  for (const el of [cell, ...cell.querySelectorAll<HTMLElement>("*")]) {
+    if (el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1) return true;
+  }
+  return false;
 }
 
 export type { Selection } from "./selection";
@@ -47,10 +62,15 @@ export interface GridProps extends Omit<CellHandlers, "onCancelEdit"> {
   resourceId?: string;
   layout: GridLayout;
   rows: RowPages;
-  density: number;
+  density: Density;
   selection: Selection;
   onSelectionChange(sel: Selection): void;
+  /** 本文の編集画面を開く。gc は、開いたセルの列（本文の列とは限らない。言語ごとの列）。 */
   onOpenEditor(rowIndex: number, gc: GridColumn): void;
+  /** セルを開く画面（見比べる画面、値だけの画面、独自描画の画面）を開く。 */
+  onOpenCell(rowIndex: number, gc: GridColumn, mode: CellOpenMode): void;
+  /** 列の open で選んだアクションを、そのセルに実行する。 */
+  onOpenAction(row: RowInfo, gc: GridColumn, actionId: string): void;
   /** セルや行番号の欄の右クリック（と、メニューキー、Shift+F10）。渡さなければ、ブラウザのメニューのまま。 */
   onCellMenu?(request: CellMenuRequest): void;
   /** キーのセルをダブルクリックした（キーの変更を始める）。 */
@@ -86,6 +106,9 @@ export const Grid = forwardRef<GridHandle, GridProps>(function Grid(props, ref) 
   const { info, layout, rows, density, selection, onSelectionChange } = props;
   const scrollRef = useRef<HTMLDivElement>(null);
   const rowH = rowHeightFor(density);
+  const allLines = density === "all";
+  // 広げた行（行のキー）。そろえた高さの表示で、この行だけ中身に合わせた高さにする。
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
   const [editing, setEditing] = useState<{ row: number; cellId: string } | null>(null);
   const [dragWidth, setDragWidth] = useState<{ cellId: string; width: number } | null>(null);
 
@@ -118,6 +141,12 @@ export const Grid = forwardRef<GridHandle, GridProps>(function Grid(props, ref) 
     count: rows.total,
     getScrollElement: () => scrollRef.current,
     estimateSize: () => rowH,
+    // 行の高さは、描いた行を測って決める（全行表示と、広げた行は、中身で高さが変わる）。
+    // 高さを測れない環境（まだ配置されていない要素）では、見積もりの高さを使う。
+    measureElement: (el, entry) => {
+      const h = entry?.borderBoxSize?.[0]?.blockSize ?? (el as HTMLElement).offsetHeight;
+      return h > 0 ? Math.round(h) : rowH;
+    },
     overscan: 8,
     paddingStart: HEADER_H,
     scrollPaddingStart: HEADER_H,
@@ -133,11 +162,30 @@ export const Grid = forwardRef<GridHandle, GridProps>(function Grid(props, ref) 
     initialRect: { width: 1200, height: 800 },
   });
 
+  /**
+   * 描いている行の高さを測って、仮想化に知らせる。
+   * 仮想化は、行の大きさが変わったという通知（ResizeObserver）でも測り直すが、通知は「前に知らせた大きさから変わった」ときにしか来ない。
+   * 高さの表示を切り替えても高さの変わらない行（広げたままの行、本文がちょうどその行数の行）は、通知が来ないので、ここで測る。
+   */
+  const remeasureRows = () => {
+    scrollRef.current?.querySelectorAll<HTMLElement>("[data-index]").forEach((el) => {
+      const index = Number(el.dataset["index"]);
+      const h = el.offsetHeight;
+      if (Number.isInteger(index) && h > 0) rowVirtualizer.resizeItem(index, h);
+    });
+  };
   useLayoutEffect(() => {
+    // 行の高さの表示が変わったら、覚えた高さを見積もりに戻し（描いていない行のため）、位置を計算し直してから、描いている行を測り直す。
     rowVirtualizer.measure();
-    // 行の高さが変わったら測り直す
+    rowVirtualizer.getVirtualItems();
+    remeasureRows();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rowH]);
+  }, [density]);
+  useLayoutEffect(() => {
+    // 行を広げた・戻したら、その場で測り直す（下の行の位置を、すぐに合わせる）。
+    remeasureRows();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [expanded]);
   useLayoutEffect(() => {
     colVirtualizer.measure();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -237,15 +285,52 @@ export const Grid = forwardRef<GridHandle, GridProps>(function Grid(props, ref) 
   const cellElement = (row: number, col: number) =>
     scrollRef.current?.querySelector<HTMLElement>(`[data-row="${row}"] [data-col="${col}"]`) ?? null;
 
-  /** Enter / F2: 本文は編集モーダル、選択式はドロップダウン、文字と数値はその場で編集。 */
+  /**
+   * 行を広げる・戻す（そろえた高さの表示のとき）。always でなければ、中身が切れているセルのときだけ広げる。
+   * 全行表示では、すべての行が中身に合わせた高さなので、何もしない。
+   */
+  const toggleExpand = (rowIndex: number, colIndex: number | undefined, always: boolean) => {
+    const row = rows.getRow(rowIndex);
+    if (!row || allLines) return;
+    const open = expanded.has(row.key);
+    if (!open && !always && !(colIndex !== undefined && isTruncated(cellElement(rowIndex, colIndex)))) return;
+    const next = new Set(expanded);
+    if (open) next.delete(row.key);
+    else next.add(row.key);
+    setExpanded(next);
+  };
+
+  /**
+   * 列の open（セルを開いたときの動き）が設定に書いてあれば、そのとおりにする。書いてなければ false（列の種類ごとの既定の動きにする）。
+   */
+  const openConfigured = (rowIndex: number, colIndex: number, gc: GridColumn): boolean => {
+    const open = gc.col.open;
+    if (open === undefined) return false;
+    if (open === "none") return true;
+    if (open === "expand") toggleExpand(rowIndex, colIndex, true);
+    else if (open === "edit") {
+      if (gc.language !== undefined) props.onOpenEditor(rowIndex, gc);
+    } else if (open === "view" || open === "text") props.onOpenCell(rowIndex, gc, open);
+    else if ("action" in open) {
+      const row = rows.getRow(rowIndex);
+      if (row) props.onOpenAction(row, gc, open.action);
+    } else props.onOpenCell(rowIndex, gc, { renderer: open.renderer });
+    return true;
+  };
+
+  /** 値を見るだけの列（計算列と、編集できない文字・数値の列）か。開くと、見比べる画面が出る。 */
+  const viewOnly = (gc: GridColumn): boolean => gc.kind === "computed" || ((gc.kind === "string" || gc.kind === "number") && !canEditCell(info, gc).ok);
+
+  /** Enter / F2: 本文は編集モーダル、選択式はドロップダウン、文字と数値はその場で編集、値を見るだけの列は見比べる画面。 */
   const activate = (rowIndex: number, colIndex: number) => {
     const gc = effLayout.all[colIndex];
     const row = rows.getRow(rowIndex);
     if (!gc || !row) return;
+    if (openConfigured(rowIndex, colIndex, gc)) return;
     if (gc.kind === "text") props.onOpenEditor(rowIndex, gc);
-    else if (gc.kind === "string" || gc.kind === "number") {
-      if (canEditCell(info, gc).ok) setEditing({ row: rowIndex, cellId: gc.cellId });
-    } else cellElement(rowIndex, colIndex)?.querySelector<HTMLElement>("[data-cell-primary]")?.click();
+    else if (viewOnly(gc)) props.onOpenCell(rowIndex, gc, "view");
+    else if (gc.kind === "string" || gc.kind === "number") setEditing({ row: rowIndex, cellId: gc.cellId });
+    else cellElement(rowIndex, colIndex)?.querySelector<HTMLElement>("[data-cell-primary]")?.click();
   };
 
   const onKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
@@ -356,12 +441,18 @@ export const Grid = forwardRef<GridHandle, GridProps>(function Grid(props, ref) 
     props.onCellMenu({ x: e.clientX, y: e.clientY, rowIndex, colIndex, selection: next });
   };
 
-  /** ダブルクリック: 本文は編集モーダル、キーはキーの変更、レビュー列は投稿パネル、選択式はドロップダウン、文字と数値はその場で編集。 */
+  /**
+   * ダブルクリック: 列の open が設定に書いてあれば、その動き。なければ、本文は編集モーダル、キーはキーの変更、レビュー列は投稿パネル、
+   * 選択式はドロップダウン、文字と数値はその場で編集、計算列・生成列・編集できない値は見比べる画面。
+   * どれでもないセルは、中身が切れていれば、その行を広げる（広げた行は、もう一度で戻す）。
+   */
   const onCellDoubleClick = (rowIndex: number, colIndex: number) => {
     const gc = effLayout.all[colIndex];
     if (!gc) return;
+    if (openConfigured(rowIndex, colIndex, gc)) return;
     if (gc.kind === "text") props.onOpenEditor(rowIndex, gc);
-    else if ((gc.kind === "string" || gc.kind === "number") && canEditCell(info, gc).ok) setEditing({ row: rowIndex, cellId: gc.cellId });
+    else if (viewOnly(gc) || gc.kind === "generated") props.onOpenCell(rowIndex, gc, "view");
+    else if (gc.kind === "string" || gc.kind === "number") setEditing({ row: rowIndex, cellId: gc.cellId });
     else if (gc.kind === "key") {
       const row = rows.getRow(rowIndex);
       if (row) props.onRenameKey?.(row);
@@ -372,7 +463,7 @@ export const Grid = forwardRef<GridHandle, GridProps>(function Grid(props, ref) 
     } else if (gc.kind === "enum") {
       // 選べない人のセルは、ボタンが無効なので何も起きない。独自描画のセルには、このボタンがない。
       cellElement(rowIndex, colIndex)?.querySelector<HTMLElement>("button[data-cell-primary][aria-haspopup='listbox'][aria-expanded='false']")?.click();
-    }
+    } else toggleExpand(rowIndex, colIndex, false);
   };
 
   const handlers: CellHandlers = useMemo(
@@ -581,7 +672,8 @@ export const Grid = forwardRef<GridHandle, GridProps>(function Grid(props, ref) 
       aria-activedescendant={rows.getRow(selection.row) ? activeCellId : undefined}
       tabIndex={0}
       onKeyDown={onKeyDown}
-      style={{ ["--row-h" as string]: `${rowH}px`, ["--lines" as string]: density }}
+      data-density={density}
+      style={{ ["--row-h" as string]: `${rowH}px`, ["--lines" as string]: allLines ? 1 : density }}
     >
       <div className="grid-inner" style={{ width: totalW, height: rowVirtualizer.getTotalSize() }}>
         <div className="g-header" role="rowgroup" style={{ width: totalW }}>
@@ -608,21 +700,29 @@ export const Grid = forwardRef<GridHandle, GridProps>(function Grid(props, ref) 
         {vRows.map((vr) => {
           const row = rows.getRow(vr.index);
           const inSel = isRowSelected(selection, vr.index);
+          const isExpanded = !allLines && row !== undefined && expanded.has(row.key);
+          // 中身に合わせた高さの行（全行表示と、広げた行）。
+          const auto = allLines || isExpanded;
           return (
             <div
               key={vr.key}
-              className={`g-row${inSel ? " row-selected" : ""}${vr.index % 2 ? " odd" : ""}`}
+              ref={rowVirtualizer.measureElement}
+              data-index={vr.index}
+              className={`g-row${auto ? " auto" : ""}${inSel ? " row-selected" : ""}${vr.index % 2 ? " odd" : ""}`}
               role="row"
               aria-rowindex={vr.index + 3}
               aria-selected={inSel}
               data-row={vr.index}
-              style={{ top: vr.start, height: rowH, width: totalW }}
+              {...(isExpanded ? { "data-expanded": "" } : {})}
+              style={{ top: vr.start, ...(auto ? { minHeight: rowH } : { height: rowH }), width: totalW }}
             >
               <div
                 className="g-gutter frozen"
                 style={{ left: 0 }}
                 role="rowheader"
+                {...(allLines ? {} : { title: isExpanded ? "ダブルクリックで、この行を元の高さに戻す" : "ダブルクリックで、この行を広げて、中身をすべて表示する" })}
                 onMouseDown={(e) => onCellMouseDown(e, vr.index, selection.col)}
+                onDoubleClick={() => toggleExpand(vr.index, undefined, true)}
                 onContextMenu={(e) => onCellContextMenu(e, vr.index, selection.col, true)}
               >
                 {vr.index + 1}

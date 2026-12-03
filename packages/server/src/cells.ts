@@ -2,7 +2,8 @@
  * セルの値の読み出し: 列ソースの値をページ単位でまとめて読み、本文・ドラフト・生成結果・
  * 変更あり（stale）・要再確認（needsRecheck）・バリデーションの結果を CellInfo にまとめる。
  */
-import type { CellRef, CellValue, ColumnDef, ComputeContext, EntryData, GeneratorInput, Glossary, LanguageDef, LanguageId, RowReader } from "@loc-studio/sdk";
+import type { ComputedRowReader } from "@loc-studio/core";
+import type { CellRef, CellValue, ColumnDef, EntryData, GeneratorInput, Glossary, LanguageDef, LanguageId, RowReader } from "@loc-studio/sdk";
 import type { CellInfo, IssueInfo } from "./api-types.js";
 import type { WsContext } from "./context.js";
 import { defaultValue, errorText, GENERATED_CELLS_NS, GENERATED_NS, isFileColumn, TEXT_BASIS_NS } from "./context.js";
@@ -80,7 +81,7 @@ export async function loadSourceValues(
 }
 
 /** ページで読んだ値も返す RowReader。 */
-export function pageRowReader(ctx: WsContext, doc: DocState, data: EntryData, values: ColumnValues): RowReader {
+export function pageRowReader(ctx: WsContext, doc: DocState, data: EntryData, values: ColumnValues): ComputedRowReader {
   return basicRowReader(ctx, doc, data, (columnId, language) => {
     const column = ctx.column(columnId);
     if (!column) return undefined;
@@ -103,6 +104,8 @@ export function currentValue(
       return data.key;
     case "text":
       return language === undefined ? undefined : (ctx.effectiveText(rid, data, language) ?? "");
+    case "computed":
+      return pageRowReader(ctx, doc, data, values).get(column.id, language);
     default:
       if (isFileColumn(column)) {
         const v = language === undefined ? data.meta?.[column.id] : data.languageMeta?.[language]?.[column.id];
@@ -433,22 +436,9 @@ function computeCell(
   lang: LanguageId | undefined,
   values: ColumnValues,
 ): CellInfo {
-  if (typeof column.compute !== "function") return { value: undefined };
-  const language = lang !== undefined ? ctx.language(lang) : undefined;
-  const cctx: ComputeContext = { entry: ctx.toEntry(doc, data), row: pageRowReader(ctx, doc, data, values), options: column.options ?? {} };
-  if (language) {
-    cctx.language = language;
-    cctx.text = ctx.effectiveText(doc.resource.id, data, language.id) ?? "";
-  }
-  try {
-    const r = column.compute(cctx);
-    if (typeof r !== "object" || r === null) throw new Error("compute の戻り値が { value } の形ではありません。");
-    const cell: CellInfo = { value: r.value };
-    if (r.error !== undefined) cell.error = String(r.error);
-    return cell;
-  } catch (err) {
-    return { value: undefined, error: `計算列 "${column.id}" の計算に失敗しました: ${errorText(err)}` };
-  }
+  // row.get で読んだときと同じ計算（互いを読む計算列の止まり方も同じ）にする。
+  const r = pageRowReader(ctx, doc, data, values).compute(column, lang);
+  return r.error !== undefined ? { value: r.value, error: r.error } : { value: r.value };
 }
 
 /** 1 つのセルの CellInfo。 */

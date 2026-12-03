@@ -393,8 +393,14 @@ describe("validatedMetaColumns", () => {
     expect(validatedMetaColumns(all, [rv({ columns: ["note"] }, { columns: ["status"] }), rv({ columns: ["comment"] })]).map((c) => c.id)).toEqual(["comment", "status"]);
   });
 
-  it("本文・計算列・存在しない列は、名指しされても対象にしない。validateResource だけのバリデータの columns は数えない", () => {
-    expect(validatedMetaColumns(all, [rv({ columns: ["text", "len", "nope"] })])).toEqual([]);
+  it("計算列も、名指しされたら対象にする（値を記法で分けて確かめられる）", () => {
+    expect(validatedMetaColumns(all, [rv({ columns: ["len"] })]).map((c) => c.id)).toEqual(["len"]);
+    expect(validatedMetaColumns(all, [rv({ columns: ["note", "len"] })]).map((c) => c.id)).toEqual(["note", "len"]);
+  });
+
+  it("本文・アクション列・存在しない列は、名指しされても対象にしない。validateResource だけのバリデータの columns は数えない", () => {
+    const actionsCol: ColumnDef = { id: "tools", kind: "actions", scope: "language" };
+    expect(validatedMetaColumns([...all, actionsCol], [rv({ columns: ["text", "tools", "nope"] })])).toEqual([]);
     const resourceOnly: Validator = { id: "r", label: "R", version: "1", columns: ["note"], validateResource: () => [] };
     expect(validatedMetaColumns(all, [{ validator: resourceOnly, options: {} }])).toEqual([]);
   });

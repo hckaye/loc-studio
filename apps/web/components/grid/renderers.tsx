@@ -19,6 +19,10 @@ export interface RenderContext {
   theme: "light" | "dark";
   readOnly: boolean;
   setValue?(value: unknown): Promise<void>;
+  /** どこに描くか。cell: 表のセル。dialog: セルを開いた画面。 */
+  surface: "cell" | "dialog";
+  /** 同じ行のほかの値（surface が "dialog" のときだけ）。 */
+  row?: { get(columnId: string, language?: string): unknown };
 }
 
 export interface RendererModule {
@@ -78,7 +82,7 @@ function stableKey(v: unknown): string {
 }
 
 /** 独自描画のセル。失敗したら fallback（ふつうの値の表示）と失敗の印を出す。 */
-export function RenderedCell({ rendererId, ctx, fallback }: { rendererId: string; ctx: Omit<RenderContext, "theme">; fallback: ReactNode }) {
+export function RenderedCell({ rendererId, ctx, fallback, className }: { rendererId: string; ctx: Omit<RenderContext, "theme">; fallback: ReactNode; className?: string }) {
   const env = useRendererEnv();
   const ref = useRef<HTMLSpanElement>(null);
   const cleanupRef = useRef<(() => void) | undefined>(undefined);
@@ -86,7 +90,7 @@ export function RenderedCell({ rendererId, ctx, fallback }: { rendererId: string
   ctxRef.current = ctx;
   const [failure, setFailure] = useState<string | null>(null);
   const hash = env?.hashes.get(rendererId);
-  const key = `${stableKey(ctx.value)}|${ctx.error ?? ""}|${ctx.readOnly}|${ctx.entryKey}|${ctx.language?.id ?? ""}`;
+  const key = `${stableKey(ctx.value)}|${ctx.error ?? ""}|${ctx.readOnly}|${ctx.entryKey}|${ctx.language?.id ?? ""}|${ctx.surface}`;
 
   const runCleanup = () => {
     const c = cleanupRef.current;
@@ -146,5 +150,5 @@ export function RenderedCell({ rendererId, ctx, fallback }: { rendererId: string
       </>
     );
   }
-  return <span ref={ref} className="rendered-cell" data-renderer={rendererId} />;
+  return <span ref={ref} className={className ?? "rendered-cell"} data-renderer={rendererId} />;
 }

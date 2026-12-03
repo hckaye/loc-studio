@@ -1,4 +1,17 @@
-import type { ColumnDef, ColumnSource, ColumnUse, LanguageId, Options, ProjectConfig, UseRef } from "@loc-studio/sdk";
+import type {
+  ColumnDef,
+  ColumnSource,
+  ColumnUse,
+  ComputeContext,
+  ComputedValue,
+  Entry,
+  LanguageDef,
+  LanguageId,
+  Options,
+  ProjectConfig,
+  RowReader,
+  UseRef,
+} from "@loc-studio/sdk";
 import type { PluginRegistry } from "./registry.js";
 
 /** 設定の `columns` を省略したときの列。 */
@@ -105,6 +118,14 @@ export function resolveColumns(config: ProjectConfig, registry: PluginRegistry):
       const ids = registry.list("renderer").map((e) => `"${e.id}"`).join(", ") || "なし";
       warnings.push(`設定の ${where} の renderer "${column.renderer}" は登録されていません（使える renderer: ${ids}）。既定の見せ方で表示します。`);
     }
+    if (column.open !== undefined) {
+      const problem = openProblem(column, config, registry);
+      if (problem !== undefined) {
+        // 書き方の誤った open は使わず、列の種類ごとの既定の動きにする。
+        warnings.push(`設定の ${where} の open は使えません: ${problem}。この列は、既定の動きにします。`);
+        delete column.open;
+      }
+    }
     if (needsSource(column) && column.source !== undefined && lookupSource(column.source, config, registry) === undefined) {
       // 列は出すが、値は読み書きできない。
       warnings.push(`設定の ${where} の出所 "${column.source}" は、設定の sources にも登録された列ソースにもありません。`);
@@ -115,6 +136,128 @@ export function resolveColumns(config: ProjectConfig, registry: PluginRegistry):
 }
 
 const needsSource = (column: ColumnDef): boolean => !KINDS_WITHOUT_SOURCE.has(column.kind) && column.source !== FILE_SOURCE;
+
+const OPEN_MODES = ["edit", "view", "text", "expand", "none"] as const;
+
+/** 列の open（セルを開いたときの動き）の書き方を確かめる。問題があれば理由を返す。 */
+function openProblem(column: ColumnDef, config: ProjectConfig, registry: PluginRegistry): string | undefined {
+  const open: unknown = column.open;
+  const forms = `${OPEN_MODES.map((m) => `"${m}"`).join(" / ")} か、{ "action": "アクションの ID" }、{ "renderer": "独自描画の ID" }`;
+  if (typeof open === "string") {
+    if (!(OPEN_MODES as readonly string[]).includes(open)) return `"${open}" という動きはありません（${forms} のどれかにしてください）`;
+    if (open === "edit" && column.scope !== "language") return `"edit"（本文の編集画面）は、言語ごとの列（scope: "language"）にだけ使えます`;
+    return undefined;
+  }
+  if (typeof open !== "object" || open === null || Array.isArray(open)) return `${forms} のどれかにしてください`;
+  const { action, renderer } = open as { action?: unknown; renderer?: unknown };
+  if ((action === undefined) === (renderer === undefined)) return `action か renderer のどちらか 1 つを書いてください`;
+  if (action !== undefined) {
+    if (typeof action !== "string" || action === "") return "action はアクションの ID（文字列）にしてください";
+    const registered = registry.get("action", action);
+    if (!registered) {
+      const ids = registry.list("action").map((e) => `"${e.id}"`).join(", ") || "なし";
+      return `アクション "${action}" は登録されていません（使えるアクション: ${ids}）`;
+    }
+    if (registered.target !== "cell" && registered.target !== "row") return `アクション "${action}" の対象（target: "${registered.target}"）は、セルにも行にも実行できません（"cell" か "row" のアクションにしてください）`;
+    const configured = (config.actions ?? []).some((ref) => normalizeUse(ref).use === action);
+    if (!configured) return `アクション "${action}" が設定の actions にありません（actions に足してください）`;
+    return undefined;
+  }
+  if (typeof renderer !== "string" || renderer === "") return "renderer は独自描画の ID（文字列）にしてください";
+  if (registry.get("renderer", renderer) === undefined) {
+    const ids = registry.list("renderer").map((e) => `"${e.id}"`).join(", ") || "なし";
+    return `独自描画 "${renderer}" は登録されていません（使える renderer: ${ids}）`;
+  }
+  return undefined;
+}
+
+/**
+ * 言語の「基にする列」（LanguageDef.basedOnColumn）を、列の定義に解決する。
+ * 指定がない、本文の列を指している、basedOn がない場合は column が undefined（基の値は本文）。
+ * 使えない指定は、本文を基の値にして、problem に理由を入れる。
+ */
+export function resolveBaseColumn(language: LanguageDef, columns: ColumnDef[]): { column?: ColumnDef; problem?: string } {
+  const id: unknown = language.basedOnColumn;
+  if (id === undefined) return {};
+  const fallback = "基の値には、本文を使います。";
+  if (typeof id !== "string" || id === "") return { problem: `言語 "${language.id}" の basedOnColumn は、列の ID（文字列）にしてください。${fallback}` };
+  if (language.basedOn === undefined) return { problem: `言語 "${language.id}" には basedOn がないため、basedOnColumn "${id}" は使いません（basedOn に、基にする言語を書いてください）。` };
+  const column = columns.find((c) => c.id === id);
+  if (!column) {
+    const ids = columns.filter((c) => c.kind !== "actions" && c.kind !== "generated").map((c) => `"${c.id}"`).join(", ") || "なし";
+    return { problem: `言語 "${language.id}" の basedOnColumn "${id}" という列は、設定の columns にありません（使える列: ${ids}）。${fallback}` };
+  }
+  // アクション列は値を持たない。生成列の値は、行の値を読む窓口（RowReader）からは読めないので、検証の基の値にできない。
+  if (column.kind === "actions" || column.kind === "generated") {
+    return { problem: `言語 "${language.id}" の basedOnColumn "${id}" は${column.kind === "actions" ? "アクション列で、値を持ちません" : "生成列で、基の値には使えません"}。${fallback}` };
+  }
+  if (column.scope === "language" && !columnAppliesTo(column, language.basedOn)) {
+    return { problem: `言語 "${language.id}" の basedOnColumn "${id}" は、基にする言語 "${language.basedOn}" にはない列です（列の languages を確かめてください）。${fallback}` };
+  }
+  if (column.kind === "text") return {};
+  return { column };
+}
+
+/** 計算列の値を求める。compute が投げても例外にせず、error に理由を入れる。 */
+export function computeColumnValue(column: ColumnDef, ctx: Omit<ComputeContext, "options">): ComputedValue {
+  if (typeof column.compute !== "function") return { value: undefined };
+  try {
+    const r = column.compute({ ...ctx, options: column.options ?? {} });
+    if (typeof r !== "object" || r === null) throw new Error("compute の戻り値が { value } の形ではありません。");
+    return r.error !== undefined ? { value: r.value, error: String(r.error) } : { value: r.value };
+  } catch (err) {
+    return { value: undefined, error: `計算列 "${column.id}" の計算に失敗しました: ${err instanceof Error ? err.message : String(err)}` };
+  }
+}
+
+export interface ComputedReaderDeps {
+  column(id: string): ColumnDef | undefined;
+  language(id: LanguageId): LanguageDef | undefined;
+  /** その行の情報（計算列を読んだときにだけ呼ぶ）。 */
+  entry(): Entry;
+}
+
+/** 計算列も読める RowReader。compute は、計算列のセルの値と、計算に失敗したときの理由を返す。 */
+export interface ComputedRowReader extends RowReader {
+  /** 計算列のセルを計算する。その言語にない列、計算の途中で自分自身を読んだ列は { value: undefined }。 */
+  compute(column: ColumnDef, language?: LanguageId): ComputedValue;
+}
+
+/**
+ * 計算列（kind: "computed"）も読める RowReader にする。計算列を読むと、その場で compute を呼ぶ。
+ * 計算の途中で同じセルをもう一度読んだとき（列どうしが互いを読むとき）は、undefined を返して止める。
+ */
+export function computedRowReader(base: RowReader, deps: ComputedReaderDeps): ComputedRowReader {
+  const running = new Set<string>();
+  const reader: ComputedRowReader = {
+    text: (language) => base.text(language),
+    get(columnId, language) {
+      const column = deps.column(columnId);
+      if (column?.kind !== "computed") return base.get(columnId, language);
+      return reader.compute(column, language).value;
+    },
+    compute(column, language) {
+      const lang = column.scope === "language" ? language : undefined;
+      if (column.scope === "language" && (lang === undefined || !columnAppliesTo(column, lang))) return { value: undefined };
+      const languageDef = lang !== undefined ? deps.language(lang) : undefined;
+      if (lang !== undefined && !languageDef) return { value: undefined };
+      const k = `${column.id}\u0000${lang ?? ""}`;
+      if (running.has(k)) return { value: undefined };
+      running.add(k);
+      try {
+        const ctx: Omit<ComputeContext, "options"> = { entry: deps.entry(), row: reader };
+        if (languageDef) {
+          ctx.language = languageDef;
+          ctx.text = base.text(languageDef.id) ?? "";
+        }
+        return computeColumnValue(column, ctx);
+      } finally {
+        running.delete(k);
+      }
+    },
+  };
+  return reader;
+}
 
 function lookupSource(
   name: string,
