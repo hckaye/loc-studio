@@ -111,6 +111,7 @@ export function PluginTrustDialog(props: PluginTrustDialogProps) {
 
   return (
     <Dialog
+      sizeKey="trust"
       title={title}
       className="trust-dialog"
       onClose={props.onSkip}

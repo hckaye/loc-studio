@@ -14,7 +14,7 @@ const defaults = { translateTo: "日本語", translatePrompt: DEFAULT_TRANSLATE_
 const gen = createTranslateGenerator(settingsOf(defaults));
 
 describe("plugin", () => {
-  it("生成器 2 つ、列 2 つ、設定 7 つを公開する", () => {
+  it("生成器 2 つ、列 2 つ、設定 8 つを公開する", () => {
     const plugin = llmPlugin({ settings: settingsOf(defaults) });
     expect(plugin.name).toBe("@loc-studio/plugin-llm");
     expect(plugin.generators?.map((g) => g.id)).toEqual(["llm.translate", "llm.evaluate"]);
@@ -38,7 +38,14 @@ describe("plugin", () => {
       ["translateGlossaryPrompt", "string", true],
       ["evaluateSource", "string", false],
       ["evaluatePrompt", "string", true],
+      ["reasoningEffort", "enum", false],
     ]);
+    expect(plugin.settings?.[7]).toMatchObject({ default: "default", options: [
+        { value: "default", label: "指定しない（モデルの既定）" },
+        { value: "low", label: "low（弱い）" },
+        { value: "medium", label: "medium（中くらい）" },
+        { value: "high", label: "high（強い）" },
+      ] });
     expect(plugin.settings?.[0]?.default).toBe("日本語");
     expect(plugin.settings?.[1]?.default).toBe(DEFAULT_TRANSLATE_PROMPT);
     expect(plugin.settings?.[2]?.default).toBe(true);
@@ -52,6 +59,69 @@ describe("plugin", () => {
     expect(gen.id).toBe("llm.translate");
     expect(gen.version).toBe("1");
     expect([gen.batchSize, gen.concurrency, gen.retries]).toEqual([1, 2, 2]);
+  });
+});
+
+describe("実行のたびに変えられる値と、推論の強さ", () => {
+  const options = { endpoint: "http://llm.local/v1", model: "m1" };
+
+  it("プロンプト、用語集を渡すか、推論の強さを宣言する。初めの値は、いまの設定の値（options、なければプラグインの設定）", () => {
+    expect(gen.params!(options)).toEqual([
+      { key: "prompt", label: "プロンプト", description: "{to} は、訳し先の言語の名前に置き換わります。", type: "string", multiline: true, default: DEFAULT_TRANSLATE_PROMPT },
+      { key: "glossary", label: "用語集の訳語をプロンプトに渡す", type: "boolean", default: true },
+      {
+        key: "reasoningEffort",
+        label: "推論の強さ（effort）",
+        description: "モデルに求める推論の強さ（要求の reasoning_effort）です。「指定しない」では、要求に書きません。",
+        type: "enum",
+        options: [
+          { value: "default", label: "指定しない（モデルの既定）" },
+          { value: "low", label: "low（弱い）" },
+          { value: "medium", label: "medium（中くらい）" },
+          { value: "high", label: "high（強い）" },
+        ],
+        default: "default",
+      },
+    ]);
+    const tuned = createTranslateGenerator(settingsOf({ ...defaults, translatePrompt: "{to}に訳す。", translateGlossary: false, reasoningEffort: "high" }));
+    expect(tuned.params!(options).map((p) => p.default)).toEqual(["{to}に訳す。", false, "high"]);
+    // options の値は、プラグインの設定より優先される。
+    expect(tuned.params!({ ...options, prompt: "別の指示", glossary: true, reasoningEffort: "low" }).map((p) => p.default)).toEqual(["別の指示", true, "low"]);
+  });
+
+  it("モデルは、options の models（設定に並べた候補）があるときだけ、その中から選べる", () => {
+    expect(gen.params!(options).map((p) => p.key)).toEqual(["prompt", "glossary", "reasoningEffort"]);
+    const listed = gen.params!({ ...options, models: ["m2", "m1", "", 3] });
+    expect(listed.map((p) => p.key)).toEqual(["prompt", "glossary", "model", "reasoningEffort"]);
+    expect(listed[2]).toEqual({
+      key: "model",
+      label: "モデル",
+      description: "設定の generators の options の models に並べたモデルから選べます。",
+      type: "enum",
+      options: [{ value: "m1" }, { value: "m2" }],
+      default: "m1",
+    });
+  });
+
+  it("推論の強さを指定すると、要求に reasoning_effort を付け、キャッシュの鍵に入れる。指定しなければ、どちらにも入れない", async () => {
+    const send = async (g: typeof gen, opts: Record<string, unknown>) => {
+      const { ctx, calls } = makeCtx(reply("訳"), opts);
+      await g.run([{ text: "Hello", language: "en" }], ctx);
+      return JSON.parse(String(calls[0]!.init.body)) as Record<string, unknown>;
+    };
+    expect("reasoning_effort" in (await send(gen, options))).toBe(false);
+    expect("reasoningEffort" in gen.cacheParams(options)).toBe(false);
+    // options の値。
+    expect((await send(gen, { ...options, reasoningEffort: "low" }))["reasoning_effort"]).toBe("low");
+    expect(gen.cacheParams({ ...options, reasoningEffort: "low" })["reasoningEffort"]).toBe("low");
+    // プラグインの設定の値。options の "default" は、設定の値より優先して「指定しない」にする。
+    const bySetting = createTranslateGenerator(settingsOf({ ...defaults, reasoningEffort: "high" }));
+    expect((await send(bySetting, options))["reasoning_effort"]).toBe("high");
+    expect(bySetting.cacheParams(options)["reasoningEffort"]).toBe("high");
+    expect("reasoning_effort" in (await send(bySetting, { ...options, reasoningEffort: "default" }))).toBe(false);
+    expect("reasoningEffort" in bySetting.cacheParams({ ...options, reasoningEffort: "default" })).toBe(false);
+    // 知らない値は、指定しないものとして扱う。
+    expect("reasoning_effort" in (await send(gen, { ...options, reasoningEffort: "max" }))).toBe(false);
   });
 });
 

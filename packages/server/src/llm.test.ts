@@ -20,13 +20,16 @@ interface ChatRequest {
 /** 手元の OpenAI 互換のサーバー。受けた要求を覚え、reply が返した文字列を返事にする。 */
 class MockLlm {
   readonly requests: ChatRequest[] = [];
+  /** 受けた要求ごとの、モデルと推論の強さ（reasoning_effort。なければ undefined）。 */
+  readonly calls: { model: string; effort: string | undefined }[] = [];
   /** 返事を作る関数（テストごとに差し替えられる）。 */
   reply: (req: ChatRequest) => string = defaultReply;
   private server = http.createServer((req, res) => {
     let raw = "";
     req.on("data", (chunk: Buffer) => (raw += chunk.toString("utf8")));
     req.on("end", () => {
-      const body = JSON.parse(raw) as { messages: { role: string; content: string }[] };
+      const body = JSON.parse(raw) as { model: string; reasoning_effort?: string; messages: { role: string; content: string }[] };
+      this.calls.push({ model: body.model, effort: body.reasoning_effort });
       const request: ChatRequest = { system: body.messages[0]?.content ?? "", user: body.messages[1]?.content ?? "", authorization: req.headers.authorization };
       this.requests.push(request);
       res.writeHead(200, { "Content-Type": "application/json" });
@@ -135,6 +138,34 @@ describe("機械翻訳の列（llm.translation）", () => {
     expect(llm.requests).toHaveLength(4);
   });
 
+  it("生成の確認に出す値（プロンプト、用語集を渡すか、推論の強さ）を返し、その実行だけ変えた値で、LLM に送る", async () => {
+    const ws = await tp.open();
+    const one = { columnId: "mt", scope: "cell" as const, resourceId: UI, keys: ["UI_OK"], languages: ["JaEnglish"] };
+    const dry = await ws.generate({ ...one, dryRun: true });
+    // モデルは、設定の generators の options に models（候補）を並べたときだけ、選べる（ここでは、並べていない）。
+    expect(dry.params?.map((p) => [p.key, p.type, p.default])).toEqual([
+      ["prompt", "string", "ユーザーが送る文章を{to}に翻訳してください。\n{name} のようなプレースホルダーや <b> のようなタグは、一切変更せずそのまま残してください。\n翻訳結果だけを出力し、説明や引用符、前置きは付けないでください。"],
+      ["glossary", "boolean", true],
+      ["reasoningEffort", "enum", "default"],
+    ]);
+    await generate(ws, { ...one, overrides: { prompt: "{to}に、短く訳す。", reasoningEffort: "low" } });
+    expect(llm.requests.at(-1)).toMatchObject({ system: "日本語に、短く訳す。", user: "OK" });
+    expect(llm.calls.at(-1)).toEqual({ model: "test-model", effort: "low" });
+    expect((await cellsOf(ws, UI, "mt@JaEnglish", ["JaEnglish"]))["UI_OK"]).toEqual({ value: "訳:OK", generated: "fresh" });
+    // 変えなければ、設定の値（既定のプロンプト、推論の強さは付けない）で送る。
+    await generate(ws, one);
+    expect(llm.requests.at(-1)!.system).toContain("ユーザーが送る文章を日本語に翻訳してください。");
+    expect(llm.calls.at(-1)).toEqual({ model: "test-model", effort: undefined });
+    // 設定にないモデルは、その実行だけの値としても、指定できない。
+    await expect(ws.generate({ ...one, overrides: { model: "other-model" } })).rejects.toMatchObject({ code: "invalid", message: expect.stringContaining('実行のたびに変えられる値 "model" がありません') });
+    // 設定に候補を並べると、その中から選べる。候補にないモデルは、選べない。
+    await tp.patchConfig({ generators: { mt: { use: "llm.translate", options: { endpoint: llm.url, model: "test-model", models: ["big-model"] } }, check: { use: "llm.evaluate", options: { endpoint: llm.url, model: "test-model" } } } });
+    await ws.reloadPlugins();
+    await generate(ws, { ...one, overrides: { model: "big-model" } });
+    expect(llm.calls.at(-1)).toEqual({ model: "big-model", effort: undefined });
+    await expect(ws.generate({ ...one, overrides: { model: "other-model" } })).rejects.toMatchObject({ code: "invalid", message: 'overrides の "model"（モデル）: 選択肢（test-model / big-model）にありません。' });
+  });
+
   it("本文が変わると、結果は「変更あり」になり（値は残る）、生成し直すと最新になる", async () => {
     const ws = await tp.open();
     await generate(ws, { columnId: "mt", scope: "resource", resourceId: UI, languages: ["JaEnglish"] });
@@ -159,7 +190,7 @@ describe("機械翻訳の列（llm.translation）", () => {
     expect(keys).toHaveLength(8);
 
     const dry = await ws.generate({ columnId: "mt", scope: "resource", resourceId: CHAPTER, languages: ["JaEnglish"], batchSize: 3, dryRun: true });
-    expect(dry).toEqual({ total: 8, cached: 0, toRun: 8, batchSize: 3 });
+    expect(dry).toMatchObject({ total: 8, cached: 0, toRun: 8, skipped: 0, batchSize: 3 });
     expect(llm.requests).toHaveLength(0);
 
     const run = await generate(ws, { columnId: "mt", scope: "resource", resourceId: CHAPTER, languages: ["JaEnglish"], batchSize: 3 });
@@ -370,7 +401,9 @@ describe("プラグインの設定（プロンプト、訳し先、比べる原�
       ["translateGlossaryPrompt", "string", true, false],
       ["evaluateSource", "string", false, false],
       ["evaluatePrompt", "string", true, false],
+      ["reasoningEffort", "enum", false, false],
     ]);
+    expect(llmSettings.items[7]?.value).toBe("default");
     expect(llmSettings.items[0]?.value).toBe("日本語");
     expect(String(llmSettings.items[1]?.value)).toContain("ユーザーが送る文章を{to}に翻訳してください。");
     expect(llmSettings.items[2]?.value).toBe(true);

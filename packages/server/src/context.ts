@@ -223,6 +223,9 @@ export class WsContext {
   /** 設定やプラグインを読み直したあとの後始末。 */
   async afterReload(): Promise<void> {
     this.configGen++;
+    // 読み直す前の設定とプラグインについての警告は、もう当たらないので捨てる（まだ当たる警告は、読み直したあとで出し直される）。
+    // たとえば、ツリーを出すプラグインを信頼する前の「ツリーが登録されていません」の警告を、信頼したあとに残さない。
+    this.runtimeWarnings.length = 0;
     this.termsCache = new Map();
     this.glossaryCache = new Map();
     this.providerCache = new Map();

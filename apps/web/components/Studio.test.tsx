@@ -25,6 +25,14 @@ function cell(container: HTMLElement, row: number, selector: string, nth = 0): H
   return el;
 }
 
+/** 印にカーソルを合わせて、すぐに出る説明の文字を読む（読んだら、カーソルを離す）。 */
+function tipText(mark: HTMLElement): string {
+  fireEvent.mouseEnter(mark);
+  const text = screen.getByRole("tooltip").textContent ?? "";
+  fireEvent.mouseLeave(mark);
+  return text;
+}
+
 describe("表", () => {
   it("列の種類ごとにセルを描く", async () => {
     const { container } = await renderStudio();
@@ -35,7 +43,7 @@ describe("表", () => {
     expect(cell(container, 1, ".k-text", 1).textContent).toContain("未翻訳");
     const marked = cell(container, 2, ".k-text", 1);
     expect(within(marked).getByLabelText("未保存")).toBeTruthy();
-    expect(within(marked).getByLabelText("エラー: 1 件").getAttribute("title")).toContain("変数が足りません");
+    expect(tipText(within(marked).getByLabelText("エラー: 1 件"))).toBe("[エラー] 変数が足りません");
     expect(marked.className).toContain("unsaved");
     // 選択式（ラベル）とレビュー（変更あり）
     expect(within(cell(container, 0, ".k-enum", 0)).getByText("未着手")).toBeTruthy();
@@ -76,10 +84,16 @@ describe("表", () => {
         return { ...res, rows };
       });
     });
-    // いちばん重い問題の印を出し、ツールチップに全件を並べる。
+    // いちばん重い問題の印を出し、カーソルを合わせると、すぐに全件を並べる。
+    const tipLines = (mark: HTMLElement): string[] => {
+      fireEvent.mouseEnter(mark);
+      const lines = [...screen.getByRole("tooltip").querySelectorAll("li")].map((li) => li.textContent ?? "");
+      fireEvent.mouseLeave(mark);
+      return lines;
+    };
     const number = within(cell(container, 1, ".k-number")).getByLabelText("エラー: 2 件");
-    expect(number.getAttribute("title")).toBe("[警告] 上限が大きすぎます\n[エラー] 数字ではありません");
-    expect(within(cell(container, 1, ".k-enum", 1)).getByLabelText("警告: 1 件").getAttribute("title")).toBe("[警告] 本文が空のまま完了です");
+    expect(tipLines(number)).toEqual(["[警告] 上限が大きすぎます", "[エラー] 数字ではありません"]);
+    expect(tipLines(within(cell(container, 1, ".k-enum", 1)).getByLabelText("警告: 1 件"))).toEqual(["[警告] 本文が空のまま完了です"]);
     expect(within(cell(container, 1, ".k-enum", 0)).queryByLabelText(/件$/)).toBeNull();
     expect(within(cell(container, 0, ".k-number")).queryByLabelText(/件$/)).toBeNull();
   });
@@ -174,12 +188,12 @@ describe("ツールバーのまとまり", () => {
     expect(names("列の値で絞り込む")).toEqual(["状態 ▾", "レビュー ▾", "メモ ▾", "上限 ▾"]);
     expect(names("行の状態で絞り込む")).toEqual(["未翻訳のみ", "問題あり", "要確認", "未保存"]);
     expect(names("行とリソースの操作")).toEqual(["＋ 行を追加", "行を削除", "一括アクション ▾", "元に戻す", "やり直す", "再読み込み"]);
-    expect(names("表示")).toEqual(["列 7 / 7 ▾", "言語 2 / 2", "全行", "1 行", "3 行", "5 行", "詳細"]);
+    expect(names("表示")).toEqual(["列 7 / 7 ▾", "言語 2 / 2", "全行", "1 行", "3 行", "5 行", "印", "列", "詳細"]);
     expect(names("保存")).toEqual(["取り消す", "保存"]);
     // 見出しは、画面に文字として出ている。
     const toolbar = screen.getByRole("toolbar", { name: "表の操作" });
     expect([...toolbar.querySelectorAll(".tb-caption")].map((c) => c.textContent)).toEqual(["検索", "列の値で絞り込む", "行の状態で絞り込む", "操作", "表示"]);
-    expect(toolbar.querySelector(".tb-label")!.textContent).toBe("行の高さ");
+    expect([...toolbar.querySelectorAll(".tb-label")].map((l) => l.textContent)).toEqual(["行の高さ", "検証の結果"]);
   });
 
   it("ボタンのツールチップは、何をするボタンかを文で説明する", async () => {
@@ -507,7 +521,7 @@ describe("生成列とアクション列", () => {
     const { container, api } = await renderStudio();
     fireEvent.click(within(cell(container, 0, ".k-generated")).getByRole("button", { name: /を生成/ }));
     const dialog = await screen.findByRole("dialog", { name: "生成: 逆翻訳" });
-    await waitFor(() => expect(api.generate).toHaveBeenCalledWith({ columnId: "back", scope: "cell", resourceId: "res.csv", keys: ["KEY_0"], languages: ["en"], dryRun: true }));
+    await waitFor(() => expect(api.generate).toHaveBeenCalledWith({ columnId: "back", scope: "cell", resourceId: "res.csv", keys: ["KEY_0"], languages: ["en"], force: true, dryRun: true }));
     const start = await within(dialog).findByRole("button", { name: "1 件を生成" });
     fireEvent.click(start);
     await waitFor(() => expect(api.generate).toHaveBeenLastCalledWith(expect.objectContaining({ dryRun: false })));
@@ -515,7 +529,7 @@ describe("生成列とアクション列", () => {
 
   it("生成の確認では、まとめて送る件数に、生成器の既定が入っている。書き換えた数を、生成に渡す", async () => {
     const { container, api } = await renderStudio({}, (api) => {
-      api.generate.mockResolvedValue({ total: 9, cached: 1, toRun: 8, batchSize: 4 });
+      api.generate.mockResolvedValue({ total: 9, cached: 1, toRun: 8, skipped: 0, batchSize: 4 });
     });
     fireEvent.click(within(cell(container, 0, ".k-generated")).getByRole("button", { name: /を生成/ }));
     const dialog = await screen.findByRole("dialog", { name: "生成: 逆翻訳" });
@@ -531,7 +545,7 @@ describe("生成列とアクション列", () => {
     const start = within(dialog).getByRole("button", { name: "8 件を生成" }) as HTMLButtonElement;
     await waitFor(() => expect(start.disabled).toBe(false));
     fireEvent.click(start);
-    await waitFor(() => expect(api.generate).toHaveBeenLastCalledWith({ columnId: "back", scope: "cell", resourceId: "res.csv", keys: ["KEY_0"], languages: ["en"], batchSize: 20, dryRun: false }));
+    await waitFor(() => expect(api.generate).toHaveBeenLastCalledWith({ columnId: "back", scope: "cell", resourceId: "res.csv", keys: ["KEY_0"], languages: ["en"], force: true, batchSize: 20, dryRun: false }));
     // 件数を数える呼び出しには、まとめて送る件数を付けない。
     expect(api.generate.mock.calls.filter((c) => c[0].dryRun === true).every((c) => c[0].batchSize === undefined)).toBe(true);
   });
@@ -800,7 +814,7 @@ describe("計算列とすべて保存の競合", () => {
     fireEvent.doubleClick(ja);
     expect(within(ja).queryByRole("textbox")).toBeNull();
     const en = cell(container, 0, ".k-computed", 1);
-    expect(within(en).getByLabelText(/計算できませんでした/).getAttribute("title")).toBe("本文を数えられませんでした");
+    expect(tipText(within(en).getByLabelText(/計算できませんでした/))).toBe("本文を数えられませんでした");
   });
 
   it("すべて保存の競合はリソースごとにまとめて一覧にする", async () => {

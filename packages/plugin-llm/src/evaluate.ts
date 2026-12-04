@@ -4,7 +4,7 @@
  * 生成器の options で使う場所ごとに上書きできる。
  */
 import type { Generator, GeneratorCellContext, GeneratorInput, GeneratorOutput, Options, PluginSettingsReader } from "@loc-studio/sdk";
-import { chat, itemsById, parseJsonReply, resolveChatOptions, textOption } from "./chat.js";
+import { chat, chatParams, effortOf, itemsById, parseJsonReply, resolveChatOptions, textOption } from "./chat.js";
 
 export const EVALUATE_ID = "llm.evaluate";
 
@@ -86,7 +86,20 @@ export function createEvaluateGenerator(settings: PluginSettingsReader): Generat
         prompt: r.prompt,
         instructions: options["instructions"],
         temperature: options["temperature"],
+        // 推論の強さは、指定したときだけ鍵に入れる（指定しない設定の結果を、そのまま使えるように）。
+        ...(effortOf(options, settings) !== undefined ? { reasoningEffort: effortOf(options, settings) } : {}),
       };
+    },
+
+    /**
+     * 実行のたびに変えられる値（生成を確かめる画面の「この実行だけの設定」）。キーは、生成器の options と同じ
+     * （変えた値は、options に重なって届き、プラグインの設定より優先される）。
+     */
+    params(options) {
+      return [
+        { key: "prompt", label: "プロンプト", description: "判定の基準の指示です。返事の形の指示は、この後ろに自動で足します。", type: "string", multiline: true, default: resolve(options).prompt },
+        ...chatParams(options, settings),
+      ];
     },
 
     input(ctx: GeneratorCellContext): GeneratorInput | null {
@@ -102,7 +115,7 @@ export function createEvaluateGenerator(settings: PluginSettingsReader): Generat
     },
 
     async run(inputs, ctx) {
-      const opts = resolveChatOptions(EVALUATE_ID, ctx.options);
+      const opts = resolveChatOptions(EVALUATE_ID, ctx.options, settings);
       const r = resolve(ctx.options);
       ctx.signal?.throwIfAborted();
       if (inputs.length === 0) return [];

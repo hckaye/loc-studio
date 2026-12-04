@@ -31,4 +31,15 @@ function materialize(dir) {
   }
 }
 materialize(path.join(target, "node_modules"));
+
+// コマンドライン（apps/cli）も入れる。配布物の loc-studio-cli（.cmd）が、アプリの Node（Electron）で動かす。
+// 置き場所は server/apps/cli。サービス層のパッケージ（@loc-studio/*）は、サーバーと同じ server/node_modules から解決される。
+const cliDir = path.join(desktopDir, "..", "cli");
+if (!existsSync(path.join(cliDir, "dist", "index.js"))) {
+  console.error(`コマンドラインのビルドが見つかりません: ${path.join(cliDir, "dist")}
+先に npm run build を実行してください。`);
+  process.exit(1);
+}
+cpSync(path.join(cliDir, "dist"), path.join(target, "apps", "cli", "dist"), { recursive: true });
+cpSync(path.join(cliDir, "package.json"), path.join(target, "apps", "cli", "package.json"));
 console.log(`サーバーを配置しました: ${target}`);

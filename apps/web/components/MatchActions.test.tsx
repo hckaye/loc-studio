@@ -117,7 +117,7 @@ describe("一括アクションのメニュー", () => {
 describe("生成列の生成を、条件に合う行にまとめて実行する", () => {
   it("生成を選ぶと、まとめて送る行数を選べる。実行すると、リソースごとに条件と言語を渡して generate を呼び、結果を数で出す", async () => {
     const { api, onDone, onJob } = renderMenu();
-    api.generate.mockResolvedValueOnce({ total: 6, cached: 2, toRun: 4, batchSize: 5, jobId: "g1" }).mockResolvedValueOnce({ total: 3, cached: 3, toRun: 0, batchSize: 5 });
+    api.generate.mockResolvedValueOnce({ total: 6, cached: 2, toRun: 4, skipped: 0, batchSize: 5, jobId: "g1" }).mockResolvedValueOnce({ total: 3, cached: 3, toRun: 0, skipped: 0, batchSize: 5 });
     api.job.mockResolvedValue({ id: "g1", kind: "generate", label: "生成", status: "done", total: 4, done: 4, failed: 0, skipped: 0, startedBy: "tester", startedAt: 0 } as never);
     openMenu();
     fireEvent.click(screen.getByRole("menuitem", { name: "逆翻訳 を生成（英語）" }));

@@ -2,6 +2,7 @@
 import { memo, useEffect, useRef, useState } from "react";
 import type { ActionInfo, CellInfo, ProjectInfo, RowInfo } from "@loc-studio/server";
 import { Chip, EnumSelect } from "@/components/EnumSelect";
+import { Tip } from "@/components/Tip";
 import { canEditCell, canGenerate, canRunAction, optionProblem } from "@/lib/client/permissions";
 import { DisplayValue } from "./display";
 import { RenderedCell } from "./renderers";
@@ -10,10 +11,12 @@ import {
   enumDefault,
   enumOptions,
   findOption,
+  languageIssues,
   SEVERITY_LABEL,
   textValue,
   worstSeverity,
   type GridColumn,
+  type Severity,
 } from "@/lib/client/model";
 
 /* 表のセルの中身。列の種類ごとに出し分ける。 */
@@ -52,18 +55,14 @@ export function TextMarks({ cell, me }: { cell: CellInfo | undefined; me?: strin
   return (
     <span className="marks">
       {cell.draft && (
-        <span
-          className={`mark mark-unsaved${other ? " other" : ""}`}
-          title={other ? `${other}さんが編集中（未保存）` : "未保存の変更があります"}
-          aria-label={other ? `${other}さんが編集中` : "未保存"}
-        >
+        <Tip className={`mark mark-unsaved${other ? " other" : ""}`} content={other ? `${other}さんが編集中（未保存）` : "未保存の変更があります"} label={other ? `${other}さんが編集中` : "未保存"}>
           ●
-        </span>
+        </Tip>
       )}
       {cell.needsRecheck && (
-        <span className="mark mark-recheck" title="基になる言語の本文が変わりました（要確認）" aria-label="要確認">
+        <Tip className="mark mark-recheck" content="基になる言語の本文が変わりました（要確認）" label="要確認">
           ↻
-        </span>
+        </Tip>
       )}
       <IssueMark issues={cell.issues} />
     </span>
@@ -156,6 +155,7 @@ export function ValueView({ info, row, gc, handlers, resourceId, className }: { 
       ctx={{
         value: cell?.value,
         ...(cell?.error ? { error: cell.error } : {}),
+        ...(cell?.tokens ? { tokens: cell.tokens } : {}),
         column: { id: gc.col.id, ...(gc.col.label ? { label: gc.col.label } : {}), ...(gc.col.type ? { type: gc.col.type } : {}), ...(gc.col.options ? { options: gc.col.options } : {}) },
         ...(lang ? { language: { id: lang.id, label: lang.label } } : {}),
         entryKey: row.key,
@@ -168,15 +168,28 @@ export function ValueView({ info, row, gc, handlers, resourceId, className }: { 
   );
 }
 
-/** 検証で見つかった問題の印（いちばん重い問題の記号。ツールチップに全件）。 */
+/** 検証で見つかった問題の一覧（重さと、指摘の文）。印に合わせたときの説明と、検証の列に出す。 */
+export function IssueList({ issues }: { issues: { severity: Severity; message: string; column?: string }[] }) {
+  return (
+    <ul className="issue-list">
+      {issues.map((i, n) => (
+        <li key={n} className={`issue-item sev-${i.severity}`}>
+          <span className="issue-sev">[{SEVERITY_LABEL[i.severity]}]</span> {i.column !== undefined && <span className="issue-col">{i.column}: </span>}
+          {i.message}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** 検証で見つかった問題の印（いちばん重い問題の記号）。カーソルを合わせると、すぐに、全件の説明が出る。 */
 export function IssueMark({ issues }: { issues: CellInfo["issues"] }) {
   const worst = worstSeverity(issues);
   if (!worst) return null;
-  const title = issues!.map((i) => `[${SEVERITY_LABEL[i.severity]}] ${i.message}`).join("\n");
   return (
-    <span className={`mark mark-${worst}`} title={title} aria-label={`${SEVERITY_LABEL[worst]}: ${issues!.length} 件`}>
+    <Tip className={`mark mark-${worst}`} content={<IssueList issues={issues!} />} label={`${SEVERITY_LABEL[worst]}: ${issues!.length} 件`}>
       {worst === "error" ? "!" : worst === "warning" ? "▲" : "i"}
-    </span>
+    </Tip>
   );
 }
 
@@ -337,6 +350,11 @@ const CellBody = memo(function CellBody({ info, row, gc, editing, handlers, acti
         </>
       );
     }
+    case "issues": {
+      // 検証の列: その言語のセルの、検証の指摘を文で出す（指摘がなければ、空）。
+      const found = gc.language !== undefined ? languageIssues(info, row, gc.language) : [];
+      return found.length > 0 ? <IssueList issues={found} /> : null;
+    }
     case "actions":
       return (
         <span className="cell-actions">
@@ -373,9 +391,9 @@ const CellBody = memo(function CellBody({ info, row, gc, editing, handlers, acti
           </span>
           {cell?.error && (
             <span className="marks">
-              <span className="mark mark-error" title={cell.error} aria-label={`計算できませんでした: ${cell.error}`}>
+              <Tip className="mark mark-error" content={cell.error} label={`計算できませんでした: ${cell.error}`}>
                 !
-              </span>
+              </Tip>
             </span>
           )}
         </>

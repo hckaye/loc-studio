@@ -4,7 +4,7 @@
  * 本文に用語集の用語が出てくれば、その用語と訳語（訳し先の言語の表記）をプロンプトに足す。
  */
 import type { Generator, GeneratorCellContext, GeneratorInput, GeneratorOutput, GeneratorRunContext, Options, PluginSettingsReader } from "@loc-studio/sdk";
-import { chat, itemsById, parseJsonReply, resolveChatOptions, textOption } from "./chat.js";
+import { chat, chatParams, effortOf, itemsById, parseJsonReply, resolveChatOptions, textOption } from "./chat.js";
 
 export const TRANSLATE_ID = "llm.translate";
 
@@ -151,7 +151,22 @@ export function createTranslateGenerator(settings: PluginSettingsReader): Genera
         temperature: options["temperature"],
         // 既定のプロンプトのままなら鍵に入れない（プロンプトを設定に出す前の結果を、そのまま使えるように）。
         ...(r.prompt !== DEFAULT_TRANSLATE_PROMPT ? { prompt: r.prompt } : {}),
+        // 推論の強さも、指定したときだけ鍵に入れる（指定しない設定の結果を、そのまま使えるように）。
+        ...(effortOf(options, settings) !== undefined ? { reasoningEffort: effortOf(options, settings) } : {}),
       };
+    },
+
+    /**
+     * 実行のたびに変えられる値（生成を確かめる画面の「この実行だけの設定」）。キーは、生成器の options と同じ
+     * （変えた値は、options に重なって届き、プラグインの設定より優先される）。
+     */
+    params(options) {
+      const r = resolve(options);
+      return [
+        { key: "prompt", label: "プロンプト", description: "{to} は、訳し先の言語の名前に置き換わります。", type: "string", multiline: true, default: r.prompt },
+        { key: "glossary", label: "用語集の訳語をプロンプトに渡す", type: "boolean", default: r.glossary },
+        ...chatParams(options, settings),
+      ];
     },
 
     input(ctx: GeneratorCellContext): GeneratorInput | null {
@@ -170,7 +185,7 @@ export function createTranslateGenerator(settings: PluginSettingsReader): Genera
     },
 
     async run(inputs, ctx) {
-      const opts = resolveChatOptions(TRANSLATE_ID, ctx.options);
+      const opts = resolveChatOptions(TRANSLATE_ID, ctx.options, settings);
       const r = resolve(ctx.options);
       ctx.signal?.throwIfAborted();
       if (inputs.length === 0) return [];

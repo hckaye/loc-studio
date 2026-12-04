@@ -1,0 +1,22 @@
+[
+  {
+    "label": "MENU_START",
+    "languages": [
+      { "kind": "Japanese", "text": "はじめる", "status": "approved", "modifiedAt": "2026-11-18T09:00:00.000Z" },
+      { "kind": "Korean", "text": "시작", "status": "approved", "modifiedAt": "2026-11-19T08:00:00.000Z" },
+      { "kind": "British", "text": "Start", "status": "approved", "modifiedAt": "2026-11-19T02:05:00.000Z" },
+      { "kind": "English", "text": "Start", "status": "approved", "modifiedAt": "2026-11-19T02:00:00.000Z" },
+      { "kind": "Spanish", "text": "Empezar", "status": "approved", "modifiedAt": "2026-11-24T10:05:00.000Z" },
+      { "kind": "Chinese", "text": "开始", "status": "approved", "modifiedAt": "2026-11-22T03:10:00.000Z" },
+      { "kind": "Taiwanese", "text": "開始", "status": "approved", "modifiedAt": "2026-11-23T03:05:00.000Z" }
+    ]
+  },
+  {
+    "label": "MENU_ITEMS",
+    "languages": [
+      { "kind": "Japanese", "text": "<icon=bag>もちもの", "status": "approved", "modifiedAt": "2026-11-18T09:01:00.000Z" },
+      { "kind": "Korean", "text": "소지품", "status": "in-review", "modifiedAt": "2026-12-02T08:50:00.000Z" },
+      { "kind": "English", "text": "<icon=bag>Items", "status": "in-review", "modifiedAt": "2026-12-02T03:30:00.000Z" }
+    ]
+  }
+]

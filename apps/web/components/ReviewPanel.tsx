@@ -138,6 +138,7 @@ export function ReviewPanel({ resourceId, rowKey, gc, initialVerdict, onClose, o
 
   return (
     <Dialog
+      sizeKey="review"
       title={`レビュー: ${columnLabel(gc.col)}`}
       className="review-panel"
       onClose={onClose}

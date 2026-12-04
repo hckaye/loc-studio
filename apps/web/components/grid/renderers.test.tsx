@@ -24,6 +24,14 @@ function fakeModule() {
 
 const baseCtx = { column: { id: "c" }, entryKey: "K", resourceId: "r", readOnly: true, surface: "cell" as const };
 
+/** 印にカーソルを合わせて、すぐに出る説明の文字を読む（読んだら、カーソルを離す）。 */
+function tipText(mark: HTMLElement): string {
+  fireEvent.mouseEnter(mark);
+  const text = screen.getByRole("tooltip").textContent ?? "";
+  fireEvent.mouseLeave(mark);
+  return text;
+}
+
 describe("独自描画", () => {
   it("読み込んで描き、値が変わる前と消えるときに後片付けを呼ぶ（モジュールはハッシュごとに 1 回）", async () => {
     const { mod, cleanups } = fakeModule();
@@ -68,10 +76,12 @@ describe("独自描画", () => {
       </div>,
     );
     const a = await screen.findByTestId("a");
-    await waitFor(() => expect(within(a).getByLabelText(/独自描画の失敗/).getAttribute("title")).toContain("boom"));
+    await waitFor(() => expect(within(a).getByLabelText(/独自描画の失敗/)).toBeTruthy());
+    expect(tipText(within(a).getByLabelText(/独自描画の失敗/))).toContain("boom");
     expect(a.textContent).toContain("v1");
     const b = screen.getByTestId("b");
-    await waitFor(() => expect(within(b).getByLabelText(/独自描画の失敗/).getAttribute("title")).toContain("404"));
+    await waitFor(() => expect(within(b).getByLabelText(/独自描画の失敗/)).toBeTruthy());
+    expect(tipText(within(b).getByLabelText(/独自描画の失敗/))).toContain("404");
     expect(screen.getByTestId("c").textContent).toBe("ok");
     void container;
   });

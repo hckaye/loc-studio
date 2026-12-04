@@ -59,6 +59,16 @@ export function densityOf(value: unknown): Density {
   return DENSITIES.includes(value as Density) ? (value as Density) : "all";
 }
 
+/**
+ * 検証の結果の出し方。"mark": セルの印（カーソルを合わせると、指摘が出る）。"column": 印に加えて、言語ごとの「検証」の列に、指摘の文を出す。
+ */
+export type IssueDisplay = "mark" | "column";
+
+/** 保存してあった出し方。覚えていない、知らない値のときは、印（"mark"）。 */
+export function issueDisplayOf(value: unknown): IssueDisplay {
+  return value === "column" ? "column" : "mark";
+}
+
 export interface GridPrefs {
   widths?: Record<string, number>;
   visibleLanguages?: string[];
@@ -66,6 +76,7 @@ export interface GridPrefs {
   /** 一部の列だけ固定する言語（言語 ID → 列 ID）。 */
   partialPins?: Record<string, string[]>;
   density?: Density;
+  issueDisplay?: IssueDisplay;
   languageSets?: Record<string, string[]>;
   showDetail?: boolean;
   /** 隠した列（列の ID）。 */
@@ -74,6 +85,8 @@ export interface GridPrefs {
   columnSets?: Record<string, string[]>;
   favorites?: Favorite[];
   last?: LastState;
+  /** 利用者が変えたダイアログの大きさ（ダイアログの種類 → 幅と高さ）。 */
+  dialogSizes?: Record<string, { width?: number; height?: number }>;
 }
 
 function storageKey(project: string): string {

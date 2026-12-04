@@ -11,7 +11,7 @@ const job = (over: Partial<JobInfo>): JobInfo => ({ id: "j1", kind: "action", la
 function fakeApi() {
   return {
     runAction: vi.fn(async (_p: unknown) => ({ patched: 1, matched: 1 }) as { patched: number; matched?: number; jobId?: string; message?: string; errors?: string[] }),
-    generate: vi.fn(async (_p: unknown) => ({ total: 1, cached: 0, toRun: 1, batchSize: 1 }) as { total: number; cached: number; toRun: number; batchSize: number; jobId?: string }),
+    generate: vi.fn(async (_p: unknown) => ({ total: 1, cached: 0, toRun: 1, skipped: 0, batchSize: 1 }) as { total: number; cached: number; toRun: number; skipped: number; batchSize: number; jobId?: string }),
     job: vi.fn(async (_p: { id: string }) => job({})),
     cancelJob: vi.fn(async (_p: { id: string }) => job({ status: "cancelled" })),
   };
@@ -65,6 +65,8 @@ describe("選択肢", () => {
     expect(generateChoices(info, ["ja", "en"]).map(({ column, id: _id, ...rest }) => ({ columnId: column.id, ...rest }))).toEqual([
       // 逆翻訳の列は、英語だけにある。
       { columnId: "back", cellId: "back@en", language: "en", label: "逆翻訳 を生成（英語）" },
+      // 表示中の言語の 2 つ以上にある列には、まとめて生成する選択肢が、先頭に付く。
+      { columnId: "check", cellId: "check@*", languages: ["ja", "en"], label: "翻訳の評価 を生成（表示中のすべての言語）" },
       { columnId: "check", cellId: "check@ja", language: "ja", label: "翻訳の評価 を生成（日本語）" },
       { columnId: "check", cellId: "check@en", language: "en", label: "翻訳の評価 を生成（英語）" },
       { columnId: "summary", cellId: "summary", label: "要約 を生成" },
@@ -134,10 +136,23 @@ describe("実行", () => {
     expect(api.runAction.mock.calls[0]![0]).toEqual({ actionId: "mark", resourceId: "a.csv", filter: FILTER, cellId: "status@en", language: "en", batchSize: 25 });
   });
 
+  it("「表示中のすべての言語」の生成の選択肢では、その言語をまとめて generate に渡す（言語ごとに呼び分けない）", async () => {
+    const api = fakeApi();
+    const info = makeInfo({ columns: [...makeInfo().columns, { id: "check", kind: "generated", scope: "language", label: "翻訳の評価", generator: "llm" }] });
+    const all = generateChoices(info, ["ja", "en"]).find((c) => c.languages !== undefined)!;
+    expect(all.label).toBe("翻訳の評価 を生成（表示中のすべての言語）");
+    const filter = { languages: ["ja", "en"] };
+    await runOnMatches(api, all, filter, [{ resourceId: "a.csv", path: "a.csv" }, { resourceId: "b.csv", path: "b.csv" }]);
+    expect(api.generate.mock.calls.map(([p]) => p)).toEqual([
+      { columnId: "check", scope: "resource", resourceId: "a.csv", filter, languages: ["ja", "en"] },
+      { columnId: "check", scope: "resource", resourceId: "b.csv", filter, languages: ["ja", "en"] },
+    ]);
+  });
+
   it("生成の選択肢では、リソースごとに、条件と言語を渡して generate を呼び、対象、キャッシュ済み、生成した数を足し上げる", async () => {
     const api = fakeApi();
     const [gen] = generateChoices(makeInfo(), ["en"]) as [GenerateChoice];
-    api.generate.mockResolvedValueOnce({ total: 6, cached: 2, toRun: 4, batchSize: 5, jobId: "g1" }).mockResolvedValueOnce({ total: 3, cached: 3, toRun: 0, batchSize: 5 });
+    api.generate.mockResolvedValueOnce({ total: 6, cached: 2, toRun: 4, skipped: 0, batchSize: 5, jobId: "g1" }).mockResolvedValueOnce({ total: 3, cached: 3, toRun: 0, skipped: 0, batchSize: 5 });
     api.job.mockResolvedValue(job({ id: "g1", kind: "generate", status: "done", total: 4, done: 3, failed: 1, error: '生成器 "llm" が失敗しました' }));
     const onJob = vi.fn();
     const r = await runOnMatches(api, gen, FILTER, TARGETS, { pollMs: 0, onJob, batchSize: 5 });

@@ -1,5 +1,6 @@
 "use client";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import type { CellCard } from "@loc-studio/sdk";
 import type { CellInfo, RowInfo } from "@loc-studio/server";
 import { Dialog } from "@/components/Dialog";
 import { Chip } from "@/components/EnumSelect";
@@ -7,6 +8,7 @@ import { useStudio, useToasts } from "@/components/context";
 import { DisplayValue } from "@/components/grid/display";
 import type { CellOpenMode } from "@/components/grid/Grid";
 import { RenderedCell } from "@/components/grid/renderers";
+import type { RenderRowCell } from "@/components/grid/renderers";
 import { referenceLanguageItems, refKey, TokenText, useTokens, type Token } from "@/components/reference";
 import {
   cellIdOf,
@@ -28,6 +30,7 @@ import {
  * - view: 見比べる画面。左に参照（基になる言語の値、参照の言語と列）、右にセルの値と、その言語の本文。
  * - text: 値だけの画面。
  * - { renderer }: プラグインの独自描画（CellRenderer）が中身を描く画面。
+ * - { cards }: 同じ行のセルを、カードにして並べた画面（段ごとに、横に並べる）。
  * Alt+↓ / Alt+↑ で次 / 前の行、Esc で閉じる。
  */
 
@@ -44,6 +47,18 @@ export interface CellViewDialogProps {
   onNavigate(index: number): void;
   /** 本文の編集画面に移る（言語ごとの列で、その言語に本文の列があるときだけ渡す）。 */
   onEdit?(rowIndex: number): void;
+}
+
+/** カードを並べた画面の、1 枚のカード（出す列、言語、セルを決めたもの）。 */
+interface ResolvedCard {
+  card: CellCard;
+  column: ColumnDef;
+  language?: LanguageDef;
+  title: string;
+  renderer?: string;
+  cell?: CellInfo | undefined;
+  /** セルを出せない理由（言語が決まらない、その言語にこの列がない）。 */
+  missing?: string;
 }
 
 /** セルの値を文字にしたもの（本文の列は本文、ほかは値）。 */
@@ -101,6 +116,30 @@ export function CellViewDialog(props: CellViewDialogProps) {
     return cols.filter((c) => c.id !== col.id);
   }, [info, language, col.id]);
   const refCellOf = (c: ColumnDef): CellInfo | undefined => detail?.cells[cellIdOf(c, c.scope === "language" ? language?.id : undefined)];
+  // カードを並べた画面: カードごとに、出す列、言語、セルを決める。いまの利用者に見えない列のカードは、出さない。
+  const cardRows = useMemo(() => {
+    if (typeof mode !== "object" || !("cards" in mode)) return [];
+    return mode.cards
+      .map((row) =>
+        row.flatMap((card): ResolvedCard[] => {
+          const column = info.columns.find((c) => c.id === card.column);
+          if (!column || column.kind === "actions") return [];
+          const renderer = card.renderer ?? column.renderer;
+          const name = columnLabel(column);
+          const title = (lang: LanguageDef | undefined): string =>
+            card.label !== undefined ? card.label.replaceAll("{language}", lang?.label ?? "").replaceAll("{column}", name) : lang ? `${lang.label} の${name}` : name;
+          const base = { card, column, ...(renderer !== undefined ? { renderer } : {}) };
+          if (column.scope !== "language") return [{ ...base, title: title(undefined), cell: detail?.cells[cellIdOf(column, undefined)] }];
+          // 言語ごとの列: カードの言語、開いたセルの言語の基にする言語、開いたセルの言語の順で決める。
+          const id = card.language ?? (card.basedOn ? language?.basedOn : language?.id);
+          const lang = id !== undefined ? info.languages.find((l) => l.id === id) : undefined;
+          if (!lang) return [{ ...base, title: title(undefined), missing: card.basedOn && language ? "この言語には、基になる言語がありません。" : "出す言語が決まりません（カードに language を書いてください）。" }];
+          if (!columnAppliesTo(column, lang.id)) return [{ ...base, language: lang, title: title(lang), missing: "この言語には、この列がありません。" }];
+          return [{ ...base, language: lang, title: title(lang), cell: detail?.cells[cellIdOf(column, lang.id)] }];
+        }),
+      )
+      .filter((row) => row.length > 0);
+  }, [mode, info, language, detail]);
   // その言語の本文（開いている列が本文の列でないとき）。
   const ownText = language && textColumn && col.kind !== "text" && columnAppliesTo(textColumn, language.id) && detail ? textValue(detail.cells[cellIdOf(textColumn, language.id)]) : undefined;
 
@@ -114,7 +153,12 @@ export function CellViewDialog(props: CellViewDialogProps) {
       return typeof v === "string" && !findOption(c, v) ? [{ language: c.scope === "language" ? language?.id : undefined, text: v }] : [];
     }),
   ];
-  const tokens = useTokens(api, resourceId, mode === "view" ? tokenItems : [], (err) => reportError(err, "変数・タグ・用語の読み込み"));
+  // カードの値のうち、既定の見せ方で出す文字の値（独自描画、選択肢、同梱の見せ方のないもの）。
+  const cardTokenItems = cardRows.flat().flatMap((c) => {
+    const v = cellText(c.column, c.cell);
+    return v !== "" && c.renderer === undefined && !findOption(c.column, c.cell?.value) && !c.column.display ? [{ language: c.language?.id, text: v }] : [];
+  });
+  const tokens = useTokens(api, resourceId, mode === "view" ? tokenItems : cardTokenItems, (err) => reportError(err, "変数・タグ・用語の読み込み"));
 
   const go = useCallback(
     (step: 1 | -1) => {
@@ -175,17 +219,34 @@ export function CellViewDialog(props: CellViewDialogProps) {
       if (c.kind === "key") return detail.key;
       return detail.cells[cellIdOf(c, c.scope === "language" ? lang : undefined)]?.value;
     },
+    cell: (columnId: string, lang?: string): RenderRowCell | undefined => {
+      const c = info.columns.find((x) => x.id === columnId);
+      if (!c || !detail) return undefined;
+      if (c.kind === "key") return { value: detail.key };
+      const found = detail.cells[cellIdOf(c, c.scope === "language" ? lang : undefined)];
+      if (!found) return undefined;
+      return {
+        value: found.value,
+        ...(found.tokens ? { tokens: found.tokens } : {}),
+        ...(found.issues ? { issues: found.issues.map((i) => ({ validatorId: i.validatorId, code: i.code, message: i.message, severity: i.severity, ...(i.range ? { range: i.range } : {}) })) } : {}),
+        ...(found.generated ? { generated: found.generated } : {}),
+        ...(found.comment ? { comment: found.comment } : {}),
+        ...(found.error ? { error: found.error } : {}),
+      };
+    },
   };
-  const rendered = (rendererId: string, fallback: React.ReactNode) => (
+  /** 独自描画で、セルを描く（開いたセルか、カードのセル）。 */
+  const renderedFor = (rendererId: string, c: ColumnDef, lang: LanguageDef | undefined, target: CellInfo | undefined, fallback: React.ReactNode) => (
     <RenderedCell
       rendererId={rendererId}
       className="rendered-dialog"
       fallback={fallback}
       ctx={{
-        value: cell?.value,
-        ...(cell?.error ? { error: cell.error } : {}),
-        column: { id: col.id, ...(col.label ? { label: col.label } : {}), ...(col.type ? { type: col.type } : {}), ...(col.options ? { options: col.options } : {}) },
-        ...(language ? { language: { id: language.id, label: language.label } } : {}),
+        value: target?.value,
+        ...(target?.error ? { error: target.error } : {}),
+        ...(target?.tokens ? { tokens: target.tokens } : {}),
+        column: { id: c.id, ...(c.label ? { label: c.label } : {}), ...(c.type ? { type: c.type } : {}), ...(c.options ? { options: c.options } : {}) },
+        ...(lang ? { language: { id: lang.id, label: lang.label } } : {}),
         entryKey: detail?.key ?? "",
         resourceId,
         surface: "dialog",
@@ -194,11 +255,13 @@ export function CellViewDialog(props: CellViewDialogProps) {
       }}
     />
   );
+  const rendered = (rendererId: string, fallback: React.ReactNode) => renderedFor(rendererId, col, language, cell, fallback);
   const plain = <span className="view-plain">{value}</span>;
 
   if (mode === "text") {
     return (
       <Dialog
+        sizeKey="cell-text"
         title={title}
         ariaLabel="セルの値"
         className="small-dialog wide text-view"
@@ -230,9 +293,76 @@ export function CellViewDialog(props: CellViewDialogProps) {
     );
   }
 
+  if (typeof mode === "object" && "cards" in mode) {
+    return (
+      <Dialog sizeKey="cell-cards" title={title} ariaLabel="値を並べて見る" className="edit-modal view-modal" onClose={props.onClose} headerExtra={nav} footer={<>{editButton}{closeButton}</>}>
+        <div className="view-cards" data-view-value="">
+          {!detail
+            ? "読み込み中…"
+            : cardRows.map((row, r) => (
+                <div className="view-card-row" key={r} style={{ gridTemplateColumns: `repeat(${row.length}, minmax(0, 1fr))` }}>
+                  {row.map((c, i) => {
+                    const text = cellText(c.column, c.cell);
+                    const option = findOption(c.column, c.cell?.value);
+                    const state = c.cell?.generated ?? "missing";
+                    return (
+                      <section className="view-card" key={i} aria-label={c.title} data-card-column={c.column.id} {...(c.language ? { "data-card-language": c.language.id } : {})}>
+                        <h3 className="view-card-title">
+                          {c.title}
+                          {c.column.kind === "generated" && c.missing === undefined && (
+                            <span className={`gen-badge gen-badge-${state}`}>{state === "fresh" ? "最新" : state === "stale" ? "変更あり" : "未生成"}</span>
+                          )}
+                        </h3>
+                        <div className="view-card-value" data-card-value="" {...hintOf(c.language)}>
+                          {c.missing !== undefined ? (
+                            <span className="muted">{c.missing}</span>
+                          ) : c.renderer !== undefined && text !== "" ? (
+                            renderedFor(c.renderer, c.column, c.language, c.cell, <span className="view-plain">{text}</span>)
+                          ) : option ? (
+                            <Chip option={option} />
+                          ) : c.column.display ? (
+                            <DisplayValue kind={c.column.display} value={c.cell?.value} {...(c.column.options ? { options: c.column.options } : {})} />
+                          ) : text === "" ? (
+                            <span className="muted">（空）</span>
+                          ) : (
+                            <TokenText text={text} tokens={tokens[refKey(c.language?.id, text)] as Token[] | undefined} />
+                          )}
+                        </div>
+                        {c.cell?.error && (
+                          <div className="hint-error" role="alert">
+                            {c.cell.error}
+                          </div>
+                        )}
+                        {typeof c.cell?.comment === "string" && c.cell.comment !== "" && (
+                          <div className="view-card-comment" data-card-comment="">
+                            {c.cell.comment}
+                          </div>
+                        )}
+                        {c.cell?.issues && c.cell.issues.length > 0 && (
+                          <ul className="issue-list" aria-label="検証結果">
+                            {c.cell.issues.map((iss, n) => (
+                              <li key={`${iss.validatorId}-${iss.code}-${n}`} className={`issue sev-${iss.severity}`}>
+                                <span className="issue-msg">
+                                  <span className={`sev-badge sev-${iss.severity}`}>{SEVERITY_LABEL[iss.severity]}</span>
+                                  {iss.message}
+                                </span>
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                      </section>
+                    );
+                  })}
+                </div>
+              ))}
+        </div>
+      </Dialog>
+    );
+  }
+
   if (typeof mode === "object") {
     return (
-      <Dialog title={title} ariaLabel="セルの独自の表示" className="edit-modal view-modal" onClose={props.onClose} headerExtra={nav} footer={<>{editButton}{closeButton}</>}>
+      <Dialog sizeKey="cell-custom" title={title} ariaLabel="セルの独自の表示" className="edit-modal view-modal" onClose={props.onClose} headerExtra={nav} footer={<>{editButton}{closeButton}</>}>
         <div className="view-custom" data-view-value="">
           {!detail ? "読み込み中…" : rendered(mode.renderer, plain)}
         </div>
@@ -242,7 +372,7 @@ export function CellViewDialog(props: CellViewDialogProps) {
 
   const option = findOption(col, cell?.value);
   return (
-    <Dialog title={title} ariaLabel="値を見比べる" className="edit-modal view-modal" onClose={props.onClose} headerExtra={nav} footer={<>{editButton}{closeButton}</>}>
+    <Dialog sizeKey="cell-view" title={title} ariaLabel="値を見比べる" className="edit-modal view-modal" onClose={props.onClose} headerExtra={nav} footer={<>{editButton}{closeButton}</>}>
       <div className="edit-body">
         <section className="edit-refs" aria-label="参照">
           <h3 className="pane-title">参照</h3>

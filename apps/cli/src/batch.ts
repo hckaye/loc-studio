@@ -139,6 +139,7 @@ async function cmdGenerate(ws: Workspace, opts: CliOptions, io: CliIO): Promise<
     // --where: 条件に合う行だけを生成する（条件の「対象の言語」は --languages。省略時はすべての言語）。行を選ぶのはサービス層。
     ...(opts.where !== undefined ? { filter: { where: opts.where, languages: opts.languages ?? info.languages.map((l) => l.id) } } : {}),
     ...(opts.batchSize !== undefined ? { batchSize: opts.batchSize } : {}),
+    ...(opts.force ? { force: true } : {}),
   };
 
   // --resources 指定時は 1 リソースにつき 1 ジョブ、なければプロジェクト全体で 1 ジョブ。
@@ -160,16 +161,50 @@ async function cmdGenerate(ws: Workspace, opts: CliOptions, io: CliIO): Promise<
     }
   }
 
-  const totals = { total: 0, cached: 0, toRun: 0 };
+  // --param: 生成器が宣言した値の種類に合わせて、文字を値にする（宣言は、件数を数える呼び出しが返す）。
+  let overrides: Record<string, unknown> | undefined;
+  if (opts.params) {
+    const defs = (await ws.generate({ columnId, ...scopes[0]!, ...lang, dryRun: true })).params ?? [];
+    overrides = {};
+    for (const [key, text] of Object.entries(opts.params)) {
+      const def = defs.find((d) => d.key === key);
+      if (!def) {
+        throw new UsageError(
+          defs.length > 0
+            ? `--param ${key}: 生成列 "${columnId}" の生成器には、その値がありません（使えるキー: ${defs.map((d) => `${d.key}（${d.label}）`).join("、")}）`
+            : `--param ${key}: 生成列 "${columnId}" の生成器は、実行のたびに変えられる値を宣言していません`,
+        );
+      }
+      if (def.type === "boolean") {
+        if (text !== "true" && text !== "false") throw new UsageError(`--param ${key}（${def.label}）には、true か false を指定してください: ${text}`);
+        overrides[key] = text === "true";
+      } else if (def.type === "number") {
+        const n = Number(text);
+        if (text.trim() === "" || !Number.isFinite(n)) throw new UsageError(`--param ${key}（${def.label}）には、数値を指定してください: ${text}`);
+        overrides[key] = n;
+      } else overrides[key] = text;
+    }
+  }
+  const extra = overrides ? { overrides } : {};
+  /** 対象にならなかったセルがあれば、その数を、件数の行の次の行に出す（件数の行の形は変えない）。 */
+  const printSkipped = (n: number): void => {
+    if (n > 0) io.stdout(`対象外（生成器が、生成しないとしたセル）: ${n}\n`);
+  };
+
+  const totals = { total: 0, cached: 0, toRun: 0, skipped: 0 };
   if (opts.dryRun) {
     for (const s of scopes) {
-      const r = await ws.generate({ columnId, ...s, ...lang, dryRun: true });
+      const r = await ws.generate({ columnId, ...s, ...lang, ...extra, dryRun: true });
       totals.total += r.total;
       totals.cached += r.cached;
       totals.toRun += r.toRun;
+      totals.skipped += r.skipped;
     }
     if (opts.json) json(io, { columnId, dryRun: true, ...totals });
-    else io.stdout(`${columnId}（ドライラン）: 全体 ${totals.total} / キャッシュ済み ${totals.cached} / 実行する分 ${totals.toRun}\n`);
+    else {
+      io.stdout(`${columnId}（ドライラン）: 全体 ${totals.total} / キャッシュ済み ${totals.cached} / 実行する分 ${totals.toRun}\n`);
+      printSkipped(totals.skipped);
+    }
     return 0;
   }
 
@@ -180,10 +215,11 @@ async function cmdGenerate(ws: Workspace, opts: CliOptions, io: CliIO): Promise<
   const errors: string[] = [];
   for (const [i, s] of scopes.entries()) {
     const label = s.scope === "project" ? "プロジェクト全体" : s.resourceId;
-    const r = await startWithRetry(io, label, () => ws.generate({ columnId, ...s, ...lang }));
+    const r = await startWithRetry(io, label, () => ws.generate({ columnId, ...s, ...lang, ...extra }));
     totals.total += r.total;
     totals.cached += r.cached;
     totals.toRun += r.toRun;
+    totals.skipped += r.skipped;
     if (!r.jobId) continue;
     const info = await waitWithProgress(ws, r.jobId, io, `[${i + 1}/${scopes.length}] ${label}: `);
     generated += info.done;
@@ -194,11 +230,12 @@ async function cmdGenerate(ws: Workspace, opts: CliOptions, io: CliIO): Promise<
     }
     if (info.error) errors.push(`${label}: ${info.error}`);
   }
-  const summary = { columnId, total: totals.total, cached: totals.cached, generated, failed, errors };
+  const summary = { columnId, total: totals.total, cached: totals.cached, skipped: totals.skipped, generated, failed, errors };
   if (opts.json) {
     json(io, summary);
   } else {
     io.stdout(`${columnId}: 全体 ${summary.total} / キャッシュ済み ${summary.cached} / 生成 ${generated} / 失敗 ${failed}\n`);
+    printSkipped(totals.skipped);
     for (const e of errors) io.stderr(`エラー: ${e}\n`);
   }
   return failed > 0 ? 1 : 0;

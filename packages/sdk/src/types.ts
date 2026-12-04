@@ -348,8 +348,26 @@ export type ColumnKind = "key" | "text" | "meta" | "computed" | "actions" | "gen
  * - "none": 何もしない。
  * - { action }: 設定の actions にあるアクション（target が "cell" か "row"）を、そのセルに実行する。
  * - { renderer }: プラグインの独自描画（CellRenderer）が中身を描く画面を開く（surface は "dialog"）。
+ * - { cards }: 同じ行のセルを、カードにして並べた画面を開く（編集はしない）。外側の配列が段、内側の配列が、その段に横に並べるカード。
  */
-export type CellOpen = "edit" | "view" | "text" | "expand" | "none" | { action: string } | { renderer: string };
+export type CellOpen = "edit" | "view" | "text" | "expand" | "none" | { action: string } | { renderer: string } | { cards: CellCard[][] };
+
+/**
+ * カードを並べた画面（CellOpen の { cards }）の、1 枚のカード。同じ行の、1 つのセルを出す。
+ * カードには、値（列の独自描画か、既定の見せ方）、生成列の状態、値に添えた説明、検証の指摘（本文の列）が出る。
+ */
+export interface CellCard {
+  /** 出す列の ID（操作の列は出せない）。 */
+  column: string;
+  /** 言語ごとの列で、出す言語の ID。省略すると、開いたセルの言語。 */
+  language?: LanguageId;
+  /** true なら、開いたセルの言語の「基にする言語」（LanguageDef.basedOn）のセルを出す。language と一緒には書けない。 */
+  basedOn?: boolean;
+  /** カードの見出し。{language} は出す言語の表示名、{column} は列の名前に置き換わる。省略すると「言語の表示名 の列の名前」。 */
+  label?: string;
+  /** カードの中身を描く独自描画の ID。省略すると、その列の renderer、なければ既定の見せ方。 */
+  renderer?: string;
+}
 
 export interface ColumnDef {
   id: string;
@@ -615,11 +633,20 @@ export interface GeneratorCellContext {
   glossary?: Glossary;
 }
 
+/** 生成器の、実行のたびに変えられる値の 1 項目。形は、プラグインの設定の項目と同じ。 */
+export type GeneratorParamDef = PluginSettingDef;
+
 export interface GeneratorInput {
   /** キャッシュの鍵に入る入力の全文。 */
   text: string;
   language?: LanguageId;
   extra?: Record<string, unknown>;
+  /**
+   * false なら、まとめての生成（範囲が、リソース全体かプロジェクト全体）では、このセルを生成しない。
+   * セルや行を名指しした生成（範囲が、このセルか選択した行）では生成する。省略時は、どの範囲でも生成する。
+   * 結果には影響しないので、キャッシュの鍵には入らず、run に渡す入力にも入らない。
+   */
+  bulk?: boolean;
 }
 
 export interface GeneratorOutput {
@@ -645,6 +672,14 @@ export interface Generator {
   /** そのセルの入力。生成しないセルは null。 */
   input(ctx: GeneratorCellContext): GeneratorInput | null;
   run(inputs: GeneratorInput[], ctx: GeneratorRunContext): Promise<GeneratorOutput[]>;
+  /**
+   * 実行のたびに変えられる値の宣言（プロンプト、モデルなど）。生成を確かめる画面に、入力欄として出る。
+   * 引数は、設定の generators の options。default には、変えなかったときに使う値（いまの設定の値）を入れる。
+   * 実行する人が変えた値は、options に同じキーで重ねて、cacheParams、input、run に渡る
+   * （結果が変わる値は、cacheParams か入力に入れて、キャッシュの鍵に含める）。
+   * 接続先のように、実行する人に変えさせない値は、宣言しない。
+   */
+  params?(options: Options): GeneratorParamDef[];
   /** run に 1 回で渡す入力の数の既定（省略時は 10）。実行のときに、生成の batchSize で変えられる。 */
   batchSize?: number;
   concurrency?: number;
@@ -908,11 +943,32 @@ export interface CellRenderer {
   module: string;
 }
 
+/** 独自描画が、同じ行のセルを読んだ結果（CellRenderContext.row.cell）。値と、値に添えた情報。 */
+export interface RenderRowCell {
+  value: unknown;
+  /** 値を、プロジェクトの記法で分けたトークン（独自描画を選んだ列の、空でない文字列の値だけ）。 */
+  tokens?: TextToken[];
+  /** 検証の指摘（本文の列だけ）。 */
+  issues?: { validatorId: string; code: string; message: string; severity: Severity; range?: { start: number; end: number } }[];
+  /** 生成列の状態。fresh: 最新。stale: 入力が変わった（前の結果が残っている）。missing: まだ生成していない。 */
+  generated?: "fresh" | "stale" | "missing";
+  /** 値に添えた説明（生成器が付けた判定の理由、レビューのコメントなど）。 */
+  comment?: string;
+  /** 計算列のエラーの説明。 */
+  error?: string;
+}
+
 /** ブラウザ用モジュールが受け取る情報。 */
 export interface CellRenderContext {
   value: unknown;
   /** 計算列などのエラーの説明。 */
   error?: string;
+  /**
+   * 値を、プロジェクトの記法（TextSyntax）で分けたトークン。値が空でない文字列のときだけ入る。
+   * 変数、タグ、制御コードの種類（kind）と、用語集の用語の印（term）を持つ。range をつなげると、値の全体になる。
+   * 独自描画が、記法の色分けや用語のハイライトを、記法を自分で解釈し直さずに描くために使う。
+   */
+  tokens?: TextToken[];
   column: { id: string; label?: string; type?: ColumnType; options?: Options };
   language?: { id: LanguageId; label: string };
   entryKey: string;
@@ -930,7 +986,14 @@ export interface CellRenderContext {
    * 同じ行のほかの値を読む（surface が "dialog" のときだけ渡す）。言語ごとの列は language を指定する。
    * 本文は、本文の列の ID で読む。読めるのは、いまの利用者に見える列の値。
    */
-  row?: { get(columnId: string, language?: LanguageId): unknown };
+  row?: {
+    get(columnId: string, language?: LanguageId): unknown;
+    /**
+     * 同じ行のセルを、値に添えた情報（記法のトークン、検証の指摘、生成列の状態、説明）ごと読む。
+     * その列がない、いまの利用者に見えない、その言語にない列のときは undefined。
+     */
+    cell(columnId: string, language?: LanguageId): RenderRowCell | undefined;
+  };
 }
 
 /**
@@ -1181,6 +1244,13 @@ export interface ProjectConfig {
    * サーバーの管理者は、ここの定義にかかわらずすべてできる。
    */
   roles?: Record<string, RoleDef>;
+  /**
+   * 信頼の確認（画面のローカルモード）。"prompt"（既定）: このプロジェクトのプラグイン、コードの設定、設定ファイルの基盤の項目を、
+   * 利用者が確認するまで使わない。"always": 確認せずに使う（プロジェクトを開いただけで、そのフォルダのコードが動く）。
+   * 設定ファイル（loc-studio.project.json）に書いたときだけ効く（コードの設定と、プロジェクトのローカル設定に書いても効かない）。
+   * コマンドラインと Web モードは、この値にかかわらず確認しない。
+   */
+  trust?: "prompt" | "always";
   /** プラグインを探すフォルダ（プロジェクトからの相対パス）。既定は ["loc-studio-plugins"]。 */
   pluginDirs?: string[];
   tree?: UseRef;

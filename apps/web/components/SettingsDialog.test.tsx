@@ -37,10 +37,22 @@ function settingsOf(info: ProjectInfo, over: Record<string, unknown> = {}) {
   };
 }
 
-function open(over: Record<string, unknown> = {}, opts: { info?: ProjectInfo; infrastructure?: boolean; web?: boolean } = {}) {
+function open(over: Record<string, unknown> = {}, opts: { info?: ProjectInfo; infrastructure?: boolean; web?: boolean; plugins?: string[] } = {}) {
   const info = opts.info ?? makeInfo();
   const { api } = mockApi(info);
   api.settings.mockResolvedValue(settingsOf(info, over) as never);
+  // 設定を宣言しているプラグイン（左の一覧に、プラグインごとのページとして並ぶ）。
+  if (opts.plugins) {
+    api.pluginSettings.mockResolvedValue(
+      opts.plugins.map((plugin) => ({
+        plugin,
+        layer: "project" as const,
+        file: `/tmp/test/loc-studio-plugin-settings/${plugin}.json`,
+        problems: [],
+        items: [{ key: "limit", label: `${plugin} の上限`, type: "number" as const, default: 10, value: 10, stored: false, overridden: false }],
+      })) as never,
+    );
+  }
   const onThemeChange = vi.fn();
   const dialog = <SettingsDialog onClose={vi.fn()} onThemeChange={onThemeChange} {...(opts.infrastructure === false ? { infrastructure: false } : {})} />;
   if (opts.web) {
@@ -58,6 +70,12 @@ function open(over: Record<string, unknown> = {}, opts: { info?: ProjectInfo; in
 async function go(scope: string, category: string) {
   fireEvent.click(await screen.findByRole("tab", { name: scope }));
   fireEvent.click(await screen.findByRole("tab", { name: category }));
+}
+/** 左の一覧で、種類の下のページ（プロジェクト設定の項目、プラグイン）を開く。 */
+async function page(name: string) {
+  const item = () => within(screen.getByRole("tablist", { name: "設定の種類" })).getByRole("button", { name });
+  fireEvent.click(item());
+  await waitFor(() => expect(item().getAttribute("aria-current")).toBe("page"));
 }
 const tabNames = (label: string) => within(screen.getByRole("tablist", { name: label })).getAllByRole("tab").map((t) => t.textContent);
 const selected = (label: string) => within(screen.getByRole("tablist", { name: label })).getAllByRole("tab").find((t) => t.getAttribute("aria-selected") === "true")?.textContent;
@@ -86,13 +104,47 @@ describe("設定の画面の並び", () => {
     expect(screen.getByText("/tmp/test/loc-studio.local.json")).toBeTruthy();
   });
 
-  it("プロジェクト設定を選んでいるあいだ、左に、見出しへの移動が並ぶ（基盤の設定を見られない人には、その見出しを出さない）", async () => {
-    open();
+  it("左の一覧は、種類の下に、ページを並べる（プロジェクト設定は項目ごと、プラグインの設定はプラグインごと）。開いたページの項目だけを出す", async () => {
+    open({}, { plugins: ["alpha", "beta"] });
     await screen.findByLabelText("プロジェクト名");
     const nav = within(screen.getByRole("tablist", { name: "設定の種類" }));
-    expect(nav.getAllByRole("button").map((b) => b.textContent)).toEqual(["プロジェクト名", "言語", "列", "共有 DB の場所", "検証", "CSV / TSV の列の対応", "プラグインフォルダ", "そのほかの項目（JSON）"]);
+    const current = () => nav.getAllByRole("button").filter((b) => b.getAttribute("aria-current") === "page").map((b) => b.textContent);
+    await waitFor(() =>
+      expect(nav.getAllByRole("button").map((b) => b.textContent)).toEqual(["プロジェクト名", "言語", "列", "共有 DB の場所", "検証", "CSV / TSV の列の対応", "プラグインフォルダ", "そのほかの項目（JSON）", "alpha", "beta"]),
+    );
+    // 最初は、プロジェクト設定の先頭のページ。ほかのページの欄は、出ていない（1 画面に並べない）。
+    expect(current()).toEqual(["プロジェクト名"]);
+    expect(screen.queryByLabelText("ja の表示名")).toBeNull();
+    expect(screen.queryByLabelText(/^パス/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "検証を保存" })).toBeNull();
+    await page("言語");
+    expect(current()).toEqual(["言語"]);
+    expect(screen.getByLabelText("ja の表示名")).toBeTruthy();
+    expect(screen.queryByLabelText("プロジェクト名")).toBeNull();
+    expect(selected("設定の種類")).toBe("プロジェクト設定");
+    // プラグインのページを選ぶと、種類が「プラグインの設定」に移り、そのプラグインの欄だけを出す。
+    await page("beta");
+    expect(selected("設定の種類")).toBe("プラグインの設定");
+    expect(current()).toEqual(["beta"]);
+    expect(await screen.findByRole("region", { name: "プラグイン beta の設定" })).toBeTruthy();
+    expect(screen.queryByRole("region", { name: "プラグイン alpha の設定" })).toBeNull();
+    // 種類の「プラグインの設定」を押したときは、覚えているページ（なければ先頭のプラグイン）を出す。
+    fireEvent.click(screen.getByRole("tab", { name: "プロジェクト設定" }));
+    expect(current()).toEqual(["言語"]);
+    // ページの一覧は、ほかの種類を開いているあいだも並んだまま（どれも選んでいない）。
     fireEvent.click(screen.getByRole("tab", { name: "一般" }));
-    expect(nav.queryAllByRole("button")).toEqual([]);
+    expect(nav.getAllByRole("button")).toHaveLength(10);
+    expect(current()).toEqual([]);
+  });
+
+  it("プラグインの設定は、最初は、先頭のプラグインのページを出す", async () => {
+    open({}, { plugins: ["alpha", "beta"] });
+    await screen.findByLabelText("プロジェクト名");
+    fireEvent.click(screen.getByRole("tab", { name: "プラグインの設定" }));
+    expect(await screen.findByRole("region", { name: "プラグイン alpha の設定" })).toBeTruthy();
+    expect(screen.queryByRole("region", { name: "プラグイン beta の設定" })).toBeNull();
+    const nav = within(screen.getByRole("tablist", { name: "設定の種類" }));
+    expect(nav.getByRole("button", { name: "alpha" }).getAttribute("aria-current")).toBe("page");
   });
 
   it("Web モードでは、場所は「個人設定」と「プロジェクト」の 2 つ。秘密情報は、画面からは設定できないと伝える", async () => {
@@ -370,9 +422,15 @@ describe("プロジェクトのプロジェクト設定", () => {
   it("コードの設定にある項目は読み取り専用、ほかは updateProjectSettings で書く", async () => {
     const info = makeInfo();
     const { api } = open({ project: { name: "TestGame", languages: info.languages, storage: { driver: "sqlite" } }, projectBase: { name: "TestGame", languages: info.languages, storage: { driver: "sqlite" } }, projectFromCode: ["validators", "storage"] });
-    const name = (await screen.findByLabelText("プロジェクト名")) as HTMLInputElement;
+    await screen.findByLabelText("プロジェクト名");
+    await page("共有 DB の場所");
     expect((screen.getByLabelText(/^パス/) as HTMLInputElement).disabled).toBe(true); // storage はコードの設定
-    expect(screen.getAllByText("コードの設定").length).toBeGreaterThanOrEqual(2);
+    expect(screen.getAllByText("コードの設定")).toHaveLength(1);
+    await page("検証");
+    expect(screen.getAllByText("コードの設定")).toHaveLength(1);
+    await page("プロジェクト名");
+    expect(screen.queryByText("コードの設定")).toBeNull();
+    const name = screen.getByLabelText("プロジェクト名") as HTMLInputElement;
     fireEvent.change(name, { target: { value: "NewName" } });
     fireEvent.click(screen.getAllByRole("button", { name: "保存" })[0]!);
     await waitFor(() => expect(api.updateProjectSettings).toHaveBeenCalledWith({ patch: { name: "NewName" } }));
@@ -381,13 +439,15 @@ describe("プロジェクトのプロジェクト設定", () => {
   it("基盤の設定を見られない利用者（Web モードの管理者でない人）には、保存先とプラグインフォルダの欄、管理者だけの JSON の項目を出さない", async () => {
     open({ localFile: "", projectFile: "", projectLocalFile: "" }, { info: makeInfo({ storage: { path: "", shared: false } }), infrastructure: false, web: true });
     await screen.findByLabelText("プロジェクト名");
+    // 左の一覧に、管理者だけのページ（CSV / TSV の列の対応、プラグインフォルダ）は出さない。
+    expect(within(screen.getByRole("tablist", { name: "設定の種類" })).getAllByRole("button").map((b) => b.textContent)).toEqual(["プロジェクト名", "言語", "列", "共有 DB の場所", "検証", "そのほかの項目（JSON）"]);
+    await page("共有 DB の場所");
     expect(screen.queryByLabelText(/^パス/)).toBeNull();
     expect(screen.queryByLabelText("共有の方式")).toBeNull();
     expect(screen.queryByLabelText(/プロジェクトからの相対パス/)).toBeNull();
     expect(screen.getByText(/サーバーの管理者だけが見たり変えたりできます/)).toBeTruthy();
-    // 左の、見出しへの移動にも、管理者だけの欄は出さない。
-    expect(within(screen.getByRole("tablist", { name: "設定の種類" })).getAllByRole("button").map((b) => b.textContent)).toEqual(["プロジェクト名", "言語", "列", "共有 DB の場所", "検証", "そのほかの項目（JSON）"]);
     // JSON で編集できるのは、manage の役割が変えられる項目だけ。
+    await page("そのほかの項目（JSON）");
     expect(screen.queryByLabelText("生成器（generators）の JSON")).toBeNull();
     expect(screen.queryByLabelText("役割（roles）の JSON")).toBeNull();
     expect(screen.getByLabelText("表とツリーの進捗（grid）の JSON")).toBeTruthy();
@@ -426,6 +486,7 @@ describe("プロジェクトのプロジェクト設定", () => {
     const info = makeInfo();
     const { api } = open({ projectBase: { name: "TestGame", languages: info.languages, grid: { pinCommon: true } } });
     await screen.findByLabelText("プロジェクト名");
+    await page("そのほかの項目（JSON）");
     const generators = screen.getByLabelText("生成器（generators）の JSON") as HTMLTextAreaElement;
     expect(generators.value).toBe("");
     const section = within(generators.closest("details")!);
@@ -463,10 +524,14 @@ describe("このプロジェクトだけのプロジェクト設定", () => {
     await go("このプロジェクトだけ", "プロジェクト設定");
     const name = (await screen.findByLabelText("プロジェクト名")) as HTMLInputElement;
     expect([name.value, name.disabled]).toEqual(["Mine", false]);
-    expect(screen.getAllByText("この PC だけ上書き中")).toHaveLength(3);
+    expect(screen.getAllByText("この PC だけ上書き中")).toHaveLength(1);
     // 上書きしていない項目には、プロジェクトの値だと添える。
-    expect(screen.getAllByText("プロジェクトの値です。保存すると、この PC だけ上書きします").length).toBeGreaterThan(3);
+    await page("言語");
+    expect(screen.queryByText("この PC だけ上書き中")).toBeNull();
+    expect(screen.getAllByText("プロジェクトの値です。保存すると、この PC だけ上書きします")).toHaveLength(1);
     // null で上書きした項目は、省略したことにしていると出す。
+    await page("そのほかの項目（JSON）");
+    expect(screen.getAllByText("この PC だけ上書き中")).toHaveLength(2);
     const hooks = within((screen.getByLabelText("フック（hooks）の JSON") as HTMLTextAreaElement).closest("details")!);
     expect(hooks.getByText("（この PC では、省略したことにしています）")).toBeTruthy();
     expect((screen.getByLabelText("表とツリーの進捗（grid）の JSON") as HTMLTextAreaElement).value).toBe(JSON.stringify({ pinCommon: false }, null, 2));
@@ -482,6 +547,10 @@ describe("このプロジェクトだけのプロジェクト設定", () => {
     await waitFor(() => expect((screen.getByRole("button", { name: "name の上書きをやめる" }) as HTMLButtonElement).disabled).toBe(false));
     fireEvent.click(screen.getByRole("button", { name: "name の上書きをやめる" }));
     await waitFor(() => expect(api.updateProjectLocal).toHaveBeenLastCalledWith({ projectRemove: ["name"] }));
+    // このテストのモックは、保存したあとも同じ設定を返すので、欄に、保存していない変更が残る。欄を戻してから、ページを移る
+    // （保存していない変更があると、移る前に確かめるため）。
+    fireEvent.change(screen.getByLabelText("プロジェクト名"), { target: { value: "Mine" } });
+    await page("そのほかの項目（JSON）");
     // 「省略したことにする」は、null で上書きする。
     await waitFor(() => expect((screen.getByRole("button", { name: "grid を、この PC では省略したことにする" }) as HTMLButtonElement).disabled).toBe(false));
     fireEvent.click(screen.getByRole("button", { name: "grid を、この PC では省略したことにする" }));
@@ -524,7 +593,11 @@ describe("保存していない変更の確認", () => {
     renderWithStudio(<SettingsDialog onClose={onClose} onThemeChange={vi.fn()} />, api, info);
     return { api, onClose };
   }
-  const languageLabel = async () => (await screen.findByRole("textbox", { name: "ja の表示名" })) as HTMLInputElement;
+  /** 言語のページの、日本語の表示名の欄（まだ開いていなければ、言語のページを開く）。 */
+  const languageLabel = async () => {
+    if (!screen.queryByRole("textbox", { name: "ja の表示名" })) await page("言語");
+    return (await screen.findByRole("textbox", { name: "ja の表示名" })) as HTMLInputElement;
+  };
   const closeButton = () => within(screen.getByRole("dialog", { name: "設定" })).getByRole("button", { name: "閉じる" });
 
   it("変更がなければ、確かめずに閉じる", async () => {
@@ -555,6 +628,13 @@ describe("保存していない変更の確認", () => {
   it("保存していない変更があるまま、設定する場所や種類を移るときも確かめる。「破棄して移る」で移る", async () => {
     openWithClose();
     fireEvent.change(await languageLabel(), { target: { value: "日本語（原文）" } });
+    // 同じ種類の、ほかのページに移るときも確かめる（ページを移ると、欄が作り直されるため）。
+    const nav = within(screen.getByRole("tablist", { name: "設定の種類" }));
+    fireEvent.click(nav.getByRole("button", { name: "列" }));
+    expect(screen.getByRole("alertdialog", { name: "保存していない変更の確認" }).textContent).toContain("保存していない変更があります（言語）。破棄して移りますか？");
+    expect(nav.getByRole("button", { name: "言語" }).getAttribute("aria-current")).toBe("page");
+    fireEvent.click(within(screen.getByRole("alertdialog", { name: "保存していない変更の確認" })).getByRole("button", { name: "編集に戻る" }));
+    expect((await languageLabel()).value).toBe("日本語（原文）");
     fireEvent.click(screen.getByRole("tab", { name: "この PC" }));
     const bar = screen.getByRole("alertdialog", { name: "保存していない変更の確認" });
     expect(bar.textContent).toContain("破棄して移りますか？");

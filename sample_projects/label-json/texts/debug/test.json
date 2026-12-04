@@ -1,0 +1,8 @@
+[
+  {
+    "label": "DEBUG_MENU",
+    "languages": [
+      { "kind": "Japanese", "text": "デバッグ用（設定で除ける）", "status": "todo" }
+    ]
+  }
+]

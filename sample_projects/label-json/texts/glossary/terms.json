@@ -1,0 +1,38 @@
+[
+  {
+    "label": "TERM_CAPITAL",
+    "languages": [
+      { "kind": "Japanese", "text": "王都" },
+      { "kind": "Korean", "text": "왕도" },
+      { "kind": "British", "text": "Royal Capital" },
+      { "kind": "English", "text": "Royal Capital" },
+      { "kind": "Spanish", "text": "Capital Real" },
+      { "kind": "Chinese", "text": "王都" },
+      { "kind": "Taiwanese", "text": "王都" }
+    ]
+  },
+  {
+    "label": "TERM_POTION",
+    "languages": [
+      { "kind": "Japanese", "text": "ポーション" },
+      { "kind": "Korean", "text": "포션" },
+      { "kind": "British", "text": "Potion" },
+      { "kind": "English", "text": "Potion" },
+      { "kind": "Spanish", "text": "Poción" },
+      { "kind": "Chinese", "text": "药水" },
+      { "kind": "Taiwanese", "text": "藥水" }
+    ]
+  },
+  {
+    "label": "TERM_HERO",
+    "languages": [
+      { "kind": "Japanese", "text": "勇者" },
+      { "kind": "Korean", "text": "용사" },
+      { "kind": "British", "text": "hero" },
+      { "kind": "English", "text": "hero" },
+      { "kind": "Spanish", "text": "héroe" },
+      { "kind": "Chinese", "text": "勇者" },
+      { "kind": "Taiwanese", "text": "勇者" }
+    ]
+  }
+]

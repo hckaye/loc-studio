@@ -1,0 +1,19 @@
+#!/bin/sh
+# loc-studio command line. Runs the bundled CLI with the Node.js runtime inside the app (Electron).
+# Usage: loc-studio-cli <command> [options]   e.g.  loc-studio-cli status --project /path/to/project
+here="$(cd "$(dirname "$0")" && pwd)"
+if [ -x "$here/MacOS/loc-studio" ]; then
+  # macOS: this script is in loc-studio.app/Contents.
+  exe="$here/MacOS/loc-studio"
+  resources="$here/Resources"
+  app_dir="$(dirname "$(dirname "$here")")"
+else
+  # Linux: this script is next to the executable.
+  exe="$here/loc-studio"
+  resources="$here/resources"
+  app_dir="$here"
+fi
+# Plugins placed next to the app (the "plugins" folder) are loaded as in the desktop app.
+: "${LOC_STUDIO_APP_DIR:=$app_dir}"
+export LOC_STUDIO_APP_DIR
+ELECTRON_RUN_AS_NODE=1 exec "$exe" "$resources/server/apps/cli/dist/index.js" "$@"

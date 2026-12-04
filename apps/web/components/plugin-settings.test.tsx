@@ -182,10 +182,16 @@ describe("プラグインの設定", () => {
     expect(await screen.findByText(/設定を宣言しているプラグインはありません/)).toBeTruthy();
   });
 
-  it("複数のプラグインは、それぞれの欄と保存のボタンを持つ（管理者でない人に場所が返らなければ、設定ファイルの場所は出さない）", async () => {
+  it("複数のプラグインは、プラグインごとのページに分かれ、それぞれの欄と保存のボタンを持つ（管理者でない人に場所が返らなければ、設定ファイルの場所は出さない）", async () => {
     const other: PluginSettingsInfo = { plugin: "tracker", layer: "app", file: "", items: [{ key: "project", label: "プロジェクトの番号", type: "string", stored: false }], problems: [] };
     const { api } = await open([WIDTH, other]);
+    // 最初は、先頭のプラグインのページ。ほかのプラグインの欄は、同じ画面に並べない。
+    expect(await screen.findByRole("region", { name: "プラグイン mystudio-width の設定" })).toBeTruthy();
+    expect(screen.queryByRole("region", { name: "プラグイン tracker の設定" })).toBeNull();
+    // 左の一覧の「プラグインの設定」の下に、プラグインの名前が並ぶ。選ぶと、そのプラグインのページになる。
+    fireEvent.click(within(screen.getByRole("tablist", { name: "設定の種類" })).getByRole("button", { name: "tracker" }));
     const tracker = within(await screen.findByRole("region", { name: "プラグイン tracker の設定" }));
+    expect(screen.queryByRole("region", { name: "プラグイン mystudio-width の設定" })).toBeNull();
     expect(tracker.getByText("アプリ")).toBeTruthy();
     expect(tracker.queryByText(/設定ファイル:/)).toBeNull();
     fireEvent.change(tracker.getByLabelText("プロジェクトの番号"), { target: { value: "LOC" } });

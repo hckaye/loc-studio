@@ -24,6 +24,9 @@ const FILES = [
   "node_modules/react/package.json",
   "node_modules/jiti/package.json",
   "node_modules/@loc-studio/sdk/package.json",
+  // コマンドライン（配布物の loc-studio-cli が動かす）。
+  "apps/cli/dist/index.js",
+  "apps/cli/package.json",
 ];
 
 let tmp: string;
@@ -69,6 +72,8 @@ describe("afterPack のサーバーのコピー", () => {
     ["プラグインが import する SDK", "node_modules/@loc-studio/sdk/package.json"],
     ["next", "node_modules/next/package.json"],
     ["起動の入口", "apps/web/launch.mjs"],
+    ["コマンドラインの入口", "apps/cli/dist/index.js"],
+    ["コマンドラインの package.json（dist を ES モジュールとして読むために要る）", "apps/cli/package.json"],
   ])("%s が欠けていたら、欠けているファイルを挙げて失敗する", (_name, rel) => {
     rmSync(path.join(from, rel));
     expect(() => copyServer(from, to)).toThrow(`起動に要るファイルがありません: ${rel}`);

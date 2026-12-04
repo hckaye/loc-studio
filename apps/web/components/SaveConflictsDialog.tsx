@@ -104,6 +104,7 @@ export function SaveConflictsDialog({
 
   return (
     <Dialog
+      sizeKey="save-conflicts"
       title={`保存できなかった変更（${items.length} 件）`}
       className="conflicts-dialog"
       onClose={() => {

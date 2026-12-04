@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { SettingsDialog } from "@/components/SettingsDialog";
 import { makeInfo, mockApi } from "@/test/fixtures";
@@ -25,6 +25,14 @@ const LANGUAGES = [
   { id: "en", label: "英語", basedOn: "ja", group: "欧米" },
 ];
 
+/** 設定の画面の左の一覧で、「プロジェクト設定」の下のページを開く（プロジェクト設定は、項目ごとに別のページ）。 */
+async function openPage(name: string): Promise<void> {
+  fireEvent.click(within(screen.getByRole("tablist", { name: "設定の種類" })).getByRole("button", { name }));
+  await waitFor(() => expect(within(screen.getByRole("tablist", { name: "設定の種類" })).getByRole("button", { name }).getAttribute("aria-current")).toBe("page"));
+}
+/** setup が、読み込んだあとに開くページ（describe ごとに決める）。 */
+let page = "プロジェクト名";
+
 async function setup(project: Record<string, unknown> = {}, opts: { fromCode?: string[]; infrastructure?: boolean } = {}) {
   const info = makeInfo();
   const { api } = mockApi(info);
@@ -38,6 +46,7 @@ async function setup(project: Record<string, unknown> = {}, opts: { fromCode?: s
   } as never);
   renderWithStudio(<SettingsDialog onClose={vi.fn()} onThemeChange={vi.fn()} {...(opts.infrastructure === false ? { infrastructure: false } : {})} />, api, info);
   await screen.findByLabelText("プロジェクト名");
+  if (page !== "プロジェクト名") await openPage(page);
   return { api };
 }
 
@@ -50,6 +59,7 @@ const button = (name: string) => screen.getByRole("button", { name }) as HTMLBut
 const lastPatch = (api: Awaited<ReturnType<typeof setup>>["api"]) => api.updateProjectSettings.mock.calls.at(-1)![0];
 
 describe("言語の編集", () => {
+  beforeEach(() => void (page = "言語"));
   it("表示名を変え、言語を足し、並べ替えて保存すると、languages をまるごと書く（画面に欄のない項目は残す）", async () => {
     const { api } = await setup();
     expect(button("言語を保存").disabled).toBe(true);
@@ -146,16 +156,24 @@ describe("言語の編集", () => {
 
   it("コードの設定にある項目は、変えられない（保存のボタンも、足す欄も出さない）", async () => {
     await setup({ columns: [{ use: "builtin.key", id: "key" }, { use: "builtin.text", id: "text" }], validators: ["builtin.whitespace"] }, { fromCode: ["languages", "columns", "validators", "formats"] });
+    // 言語のページ。
     expect((screen.getByLabelText("en の表示名") as HTMLInputElement).disabled).toBe(true);
-    expect((screen.getByLabelText("列 text の表示名") as HTMLInputElement).disabled).toBe(true);
-    expect((screen.getByLabelText("キーの列の見出し") as HTMLInputElement).disabled).toBe(true);
-    for (const name of ["言語を保存", "言語を追加", "列を保存", "列を追加", "検証を保存", "検証を追加", "列の対応を保存"]) expect(screen.queryByRole("button", { name })).toBeNull();
+    for (const name of ["言語を保存", "言語を追加"]) expect(screen.queryByRole("button", { name })).toBeNull();
     expect(button("en を削除").disabled).toBe(true);
+    await openPage("列");
+    expect((screen.getByLabelText("列 text の表示名") as HTMLInputElement).disabled).toBe(true);
+    for (const name of ["列を保存", "列を追加"]) expect(screen.queryByRole("button", { name })).toBeNull();
+    await openPage("検証");
+    for (const name of ["検証を保存", "検証を追加"]) expect(screen.queryByRole("button", { name })).toBeNull();
     expect(button("空白（1 番目）を削除").disabled).toBe(true);
+    await openPage("CSV / TSV の列の対応");
+    expect((screen.getByLabelText("キーの列の見出し") as HTMLInputElement).disabled).toBe(true);
+    expect(screen.queryByRole("button", { name: "列の対応を保存" })).toBeNull();
   });
 });
 
 describe("列の編集", () => {
+  beforeEach(() => void (page = "列"));
   it("設定に列がないときは既定の 2 列を見せ、列を足して保存すると columns を書く（レビュー列は本文の列を対象にする）", async () => {
     const { api } = await setup();
     expect(screen.getByText(/既定の 2 列（キーと本文）を使っています/)).toBeTruthy();
@@ -230,6 +248,7 @@ describe("列の編集", () => {
 });
 
 describe("検証の編集", () => {
+  beforeEach(() => void (page = "検証"));
   it("検証を足し、重さを変え、消して保存すると validators を書く（同じ検証が 2 つあっても、選んだほうだけを変える）", async () => {
     const validators = ["builtin.whitespace", { use: "studio.width", options: { max: 18 }, languages: ["ja"] }, { use: "studio.width", options: { max: 40 }, languages: ["en"] }];
     const { api } = await setup({ validators });
@@ -261,6 +280,7 @@ describe("検証の編集", () => {
 });
 
 describe("CSV / TSV の列の対応の編集", () => {
+  beforeEach(() => void (page = "CSV / TSV の列の対応"));
   it("設定に formats がないときは、対応を書くと、CSV と TSV の項目を足して保存する", async () => {
     const { api } = await setup();
     expect(button("列の対応を保存").disabled).toBe(true);
@@ -297,12 +317,16 @@ describe("CSV / TSV の列の対応の編集", () => {
   });
 
   it("基盤の設定を見られない利用者（Web モードの管理者でない人）には、列の対応を出さない（言語、列、検証は変えられる）", async () => {
+    // 左の一覧に、列の対応のページがない（開けない）。
+    page = "言語";
     await setup({}, { infrastructure: false });
-    expect(screen.queryByLabelText("キーの列の見出し")).toBeNull();
     expect(screen.queryByText("CSV / TSV の列の対応")).toBeNull();
     expect(button("言語を保存")).toBeTruthy();
+    await openPage("列");
     expect(button("列を保存")).toBeTruthy();
+    await openPage("検証");
     expect(button("検証を保存")).toBeTruthy();
+    expect(screen.queryByLabelText("キーの列の見出し")).toBeNull();
   });
 });
 
@@ -314,7 +338,13 @@ describe("権限", () => {
     renderWithStudio(<SettingsDialog onClose={vi.fn()} onThemeChange={vi.fn()} infrastructure={false} />, api, info);
     await screen.findByLabelText("プロジェクト名");
     expect(screen.getByText("プロジェクトの管理者だけが変更できます")).toBeTruthy();
-    for (const name of ["言語を保存", "言語を追加", "列を保存", "列を追加", "検証を保存", "検証を追加"]) expect(screen.queryByRole("button", { name })).toBeNull();
+    await openPage("言語");
+    expect(screen.getByText("プロジェクトの管理者だけが変更できます")).toBeTruthy();
+    for (const name of ["言語を保存", "言語を追加"]) expect(screen.queryByRole("button", { name })).toBeNull();
     expect((screen.getByLabelText("ja の表示名") as HTMLInputElement).disabled).toBe(true);
+    await openPage("列");
+    for (const name of ["列を保存", "列を追加"]) expect(screen.queryByRole("button", { name })).toBeNull();
+    await openPage("検証");
+    for (const name of ["検証を保存", "検証を追加"]) expect(screen.queryByRole("button", { name })).toBeNull();
   });
 });

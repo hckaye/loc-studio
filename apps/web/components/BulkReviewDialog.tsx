@@ -88,6 +88,7 @@ export function BulkReviewDialog({ resourceId, column, targets, onClose, onPoste
 
   return (
     <Dialog
+      sizeKey="bulk-review"
       title={`レビューを一括で投稿: ${columnLabel(column)}`}
       className="review-panel"
       onClose={onClose}

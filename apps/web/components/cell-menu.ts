@@ -8,7 +8,7 @@ import { isMultiSelection, selectedRows, selectedRowsByColumn } from "@/componen
 import type { RowPages } from "@/components/grid/useRowPages";
 import type { StructureRequest } from "@/components/StructureDialog";
 import type { ClientApi } from "@/lib/client/api";
-import { columnLabel, displayValue, enumOptions, findOption, optionLabel, textValue, type ColumnDef, type EnumOption, type GridColumn } from "@/lib/client/model";
+import { columnLabel, displayValue, enumOptions, findOption, languageIssues, optionLabel, SEVERITY_LABEL, textValue, type ColumnDef, type EnumOption, type GridColumn } from "@/lib/client/model";
 import { canEditCell, canGenerate, canReview, canRunAction, canStructure, optionProblem } from "@/lib/client/permissions";
 
 /*
@@ -54,8 +54,16 @@ export interface CellMenuDeps {
 const PASTE_KINDS = new Set<GridColumn["kind"]>(["text", "string", "number", "enum"]);
 
 /** コピーするときの、セルの文字（選択式は表示名、ほかは値）。 */
-export function cellCopyText(row: RowInfo, gc: GridColumn): string {
+export function cellCopyText(info: ProjectInfo, row: RowInfo, gc: GridColumn): string {
   if (gc.kind === "key") return row.key;
+  // 検証の列: 指摘を、1 件 1 行の文にする。
+  if (gc.kind === "issues") {
+    return gc.language === undefined
+      ? ""
+      : languageIssues(info, row, gc.language)
+          .map((i) => `[${SEVERITY_LABEL[i.severity]}] ${i.column !== undefined ? `${i.column}: ` : ""}${i.message}`)
+          .join("\n");
+  }
   const cell = row.cells[gc.cellId];
   if (gc.kind === "text") return textValue(cell);
   const option = findOption(gc.col, cell?.value);
@@ -125,7 +133,7 @@ export function buildCellMenu(request: CellMenuRequest, deps: CellMenuDeps): Con
     items.push({ id: "edit-text", label: "本文を編集…", hint: "Enter", disabledReason: edit.reason, onSelect: () => deps.editText(request.rowIndex, gc) });
   }
   // 値を持つ列のセルは、見比べる画面で開ける（基になる言語の値、参照の言語と列を並べて見る。編集はしない）。
-  if (cellCount === 1 && gc.kind !== "actions" && gc.kind !== "key") {
+  if (cellCount === 1 && gc.kind !== "actions" && gc.kind !== "key" && gc.kind !== "issues") {
     items.push({ id: "view-cell", label: "値を見比べる…", onSelect: () => deps.viewCell(request.rowIndex, gc) });
   }
   if (gc.kind === "review") {
@@ -200,13 +208,13 @@ export function buildCellMenu(request: CellMenuRequest, deps: CellMenuDeps): Con
       let text: string;
       if (copyCount <= 1) {
         const row = await rowAt(request.rowIndex);
-        text = row ? cellCopyText(row, gc) : "";
+        text = row ? cellCopyText(info, row, gc) : "";
       } else {
         // 選んでいるセルを、行と列の形のまま、タブ区切りにする（選んでいないセルは空）。
         const lines: string[] = [];
         for (const r of rowIndexes) {
           const row = await rowAt(r);
-          lines.push(copyCols.map((c) => (row && allByCol.get(c)!.includes(r) && columns[c] ? tsvCell(cellCopyText(row, columns[c]!)) : "")).join("\t"));
+          lines.push(copyCols.map((c) => (row && allByCol.get(c)!.includes(r) && columns[c] ? tsvCell(cellCopyText(info, row, columns[c]!)) : "")).join("\t"));
         }
         text = lines.join("\n");
       }
@@ -281,7 +289,8 @@ export function buildCellMenu(request: CellMenuRequest, deps: CellMenuDeps): Con
   // セルと行が対象のアクションは、アクション列のボタンと同じ決まりで選ぶ（アクションの columns / languages、列の定義の actions）。
   // 選択が対象のアクションは、言語が合えば、どの列のセルからでも実行できる。
   const actions = [
-    ...actionsForColumn(info, gc),
+    // 検証の列は、設定の列ではないので、セルが対象のアクションは出さない（行が対象のアクションは出す）。
+    ...actionsForColumn(info, gc).filter((a) => gc.kind !== "issues" || a.target === "row"),
     ...info.actions.filter((a) => a.target === "selection" && (!a.languages || gc.language === undefined || a.languages.includes(gc.language))),
   ];
   if (actions.length > 0) {

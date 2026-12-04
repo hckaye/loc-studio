@@ -1,0 +1,88 @@
+{
+  "name": "LabelJson",
+  "trust": "always",
+  "languages": [
+    { "id": "Japanese", "label": "日本語", "pinned": true },
+    { "id": "Korean", "label": "韓国語", "basedOn": "English" },
+    { "id": "British", "label": "イギリス英語", "basedOn": "English" },
+    { "id": "English", "label": "英語", "basedOn": "Japanese" },
+    { "id": "Spanish", "label": "スペイン語", "basedOn": "English" },
+    { "id": "Chinese", "label": "中国語", "basedOn": "Japanese" },
+    { "id": "Taiwanese", "label": "台湾華語", "basedOn": "Chinese" }
+  ],
+  "tree": { "use": "labeljson.tree", "options": { "root": "texts" } },
+  "formats": [{ "use": "labeljson.format", "match": "**/*.json" }],
+  "syntaxes": ["labeljson.markup", "builtin.glossary"],
+  "generators": {
+    "backJa": {
+      "use": "labeljson.backTranslate",
+      "options": { "endpoint": "http://127.0.0.1:4011/v1", "model": "mock", "models": ["mock", "mock-large"], "target": "日本語", "targetLanguage": "Japanese" }
+    },
+    "judge": {
+      "use": "labeljson.judge",
+      "options": { "endpoint": "http://127.0.0.1:4011/v1", "model": "mock-judge", "models": ["mock-judge", "mock-large"], "source": "日本語", "sourceLanguage": "Japanese" }
+    }
+  },
+  "hooks": [{ "use": "labeljson.statusOnSave", "options": { "status": "in-review", "emptyStatus": "todo" } }],
+  "columns": [
+    { "use": "builtin.key", "id": "key", "label": "ラベル" },
+    { "use": "builtin.text", "id": "text", "renderer": "labeljson.text" },
+    {
+      "use": "labeljson.status",
+      "id": "status",
+      "label": "ステータス",
+      "type": {
+        "default": "todo",
+        "enum": [
+          { "value": "todo", "label": "未翻訳", "color": "gray" },
+          { "value": "in-review", "label": "レビュー待ち", "color": "amber" },
+          { "value": "approved", "label": "承認", "color": "green", "complete": true, "from": ["in-review"] },
+          { "value": "rejected", "label": "差し戻し", "color": "red", "from": ["in-review"] }
+        ]
+      }
+    },
+    { "use": "labeljson.modifiedAt", "id": "modifiedAt" },
+    {
+      "use": "labeljson.backTranslation",
+      "id": "backJa",
+      "generator": "backJa",
+      "languages": ["Korean", "British", "English", "Spanish", "Chinese", "Taiwanese"],
+      "open": {
+        "cards": [
+          [
+            { "column": "text", "language": "Japanese", "label": "翻訳元（{language}）" },
+            { "column": "backJa", "label": "逆翻訳の結果" },
+            { "column": "text", "label": "逆翻訳した文章（{language}）" }
+          ],
+          [
+            { "column": "judge", "label": "LLM の判定" }
+          ]
+        ]
+      }
+    },
+    {
+      "use": "labeljson.judgement",
+      "id": "judge",
+      "generator": "judge",
+      "languages": ["Korean", "British", "English", "Spanish", "Chinese", "Taiwanese"],
+      "open": {
+        "cards": [
+          [
+            { "column": "text", "language": "Japanese", "label": "翻訳元（{language}）" },
+            { "column": "backJa", "label": "逆翻訳の結果" },
+            { "column": "text", "label": "逆翻訳した文章（{language}）" }
+          ],
+          [
+            { "column": "judge", "label": "LLM の判定" }
+          ]
+        ]
+      }
+    }
+  ],
+  "validators": [
+    "labeljson.tagCount",
+    { "use": "builtin.untranslated", "languages": ["Korean", "English", "Spanish"] }
+  ],
+  "editor": { "referenceLanguages": ["Japanese"] },
+  "grid": { "progressColumn": "status" }
+}

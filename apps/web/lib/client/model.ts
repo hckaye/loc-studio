@@ -1,4 +1,4 @@
-import type { CellInfo, IssueInfo, ProjectInfo } from "@loc-studio/server";
+import type { CellInfo, IssueInfo, ProjectInfo, RowInfo } from "@loc-studio/server";
 
 /* 画面で使う型と、設定（ProjectInfo）から表の列を組み立てる処理。言語や列の ID は決め打ちしない。 */
 
@@ -49,7 +49,25 @@ export function columnAppliesTo(col: ColumnDef, language: string): boolean {
   return !col.languages || col.languages.includes(language);
 }
 
-export type GridColumnKind = "key" | "text" | "enum" | "review" | "string" | "number" | "boolean" | "generated" | "actions" | "computed";
+/** "issues" は、検証の列（検証の指摘を文で出す、画面が足す列。設定の列ではない）。 */
+export type GridColumnKind = "key" | "text" | "enum" | "review" | "string" | "number" | "boolean" | "generated" | "actions" | "computed" | "issues";
+
+/**
+ * 検証の列の定義。設定の列（info.columns）にはない、画面だけの列（見るだけ。値は、同じ言語のセルの検証の指摘から作る）。
+ * ID は、設定の列の ID と重ならないように "@" で始める（"@" は、セルの ID で列と言語を分ける文字）。
+ */
+export const ISSUES_COLUMN: ColumnDef = { id: "@issues", kind: "computed", scope: "language", label: "検証" };
+
+/** その行の、その言語の検証の指摘（本文の指摘が先。ほかの列の指摘には、列の名前を添える）。検証の列と、そのコピーに使う。 */
+export function languageIssues(info: ProjectInfo, row: RowInfo, language: string): { severity: Severity; message: string; column?: string }[] {
+  const out: { severity: Severity; message: string; column?: string }[] = [];
+  for (const col of languageColumns(info, language)) {
+    for (const issue of row.cells[cellIdOf(col, language)]?.issues ?? []) {
+      out.push({ severity: issue.severity, message: issue.message, ...(col.kind === "text" ? {} : { column: columnLabel(col) }) });
+    }
+  }
+  return out;
+}
 
 export function gridKind(col: ColumnDef): GridColumnKind {
   switch (col.kind) {
@@ -113,6 +131,7 @@ const DEFAULT_WIDTH: Record<GridColumnKind, number> = {
   generated: 240,
   actions: 130,
   computed: 140,
+  issues: 260,
 };
 
 export function defaultWidth(kind: GridColumnKind): number {
@@ -167,6 +186,8 @@ export interface LayoutInput {
   viewportWidth: number;
   /** 隠す列（列の ID）。キーの列は隠さない。 */
   hiddenColumns?: string[];
+  /** true なら、言語ごとに、検証の列（検証の指摘を文で出す列）を、本文の列のすぐ右に足す。 */
+  issueColumn?: boolean;
 }
 
 export interface GridLayout {
@@ -211,6 +232,12 @@ export function buildLayout(input: LayoutInput): GridLayout {
       const cols = languageColumns(info, l.id)
         .filter(shown)
         .map((c) => mk(c, `lang:${l.id}`, l.id));
+      // 検証の列: 本文の列のすぐ右（本文の列を出していなければ、先頭）。列をすべて隠した言語には、足さない。
+      if (input.issueColumn && cols.length > 0) {
+        const at = cols.reduce((last, c, i) => (c.kind === "text" ? i + 1 : last), 0);
+        const cellId = cellIdOf(ISSUES_COLUMN, l.id);
+        cols.splice(at, 0, { cellId, col: ISSUES_COLUMN, kind: "issues", groupId: `lang:${l.id}`, width: widths[cellId] ?? DEFAULT_WIDTH.issues, language: l.id });
+      }
       return { id: `lang:${l.id}`, kind: "language", language: l, label: l.label, columns: cols, pinned: false, width: sum(cols) };
     })
     // 列をすべて隠した言語は、グループごと出さない。
@@ -220,7 +247,9 @@ export function buildLayout(input: LayoutInput): GridLayout {
   const pinnedPart = (g: GridGroup): GridColumn[] => {
     const ids = partial[g.language!.id];
     if (!ids || ids.length === 0) return g.columns;
-    const cols = g.columns.filter((c) => ids.includes(c.col.id));
+    // 検証の列は、本文の列と一緒に固定する（本文を固定していれば、固定側に出す）。
+    const textPinned = g.columns.some((c) => c.kind === "text" && ids.includes(c.col.id));
+    const cols = g.columns.filter((c) => (c.kind === "issues" ? textPinned : ids.includes(c.col.id)));
     return cols.length > 0 ? cols : g.columns;
   };
   let pins = input.pinnedLanguages.filter((id) => langGroups.some((g) => g.language?.id === id));

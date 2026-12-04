@@ -29,7 +29,7 @@ export function AdminScreen({ me, onClose, onUnauthorized }: { me: string; onClo
   void onUnauthorized;
 
   return (
-    <Dialog title="管理" className="admin-dialog" onClose={onClose}>
+    <Dialog sizeKey="admin" title="管理" className="admin-dialog" onClose={onClose}>
       <div className="tabs" role="tablist" aria-label="管理の種類">
         <button type="button" role="tab" id="tab-users" aria-selected={tab === "users"} aria-controls="panel-users" className={`tab${tab === "users" ? " on" : ""}`} onClick={() => setTab("users")}>
           利用者
@@ -182,6 +182,7 @@ function UsersTab({ me, users, reload }: { me: string; users: AuthUser[] | null;
       )}
       {resetFor && (
         <Dialog
+          sizeKey="admin-reset-password"
           title={`「${resetFor}」のパスワードを再設定`}
           className="small-dialog"
           onClose={() => setResetFor(null)}
@@ -212,6 +213,7 @@ function UsersTab({ me, users, reload }: { me: string; users: AuthUser[] | null;
       )}
       {deleteFor && (
         <Dialog
+          sizeKey="admin-delete-user"
           title={`利用者「${deleteFor}」を削除しますか？`}
           className="small-dialog"
           onClose={() => setDeleteFor(null)}

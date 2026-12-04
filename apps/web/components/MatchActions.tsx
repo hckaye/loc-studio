@@ -169,6 +169,7 @@ export function MatchActions({ filter, languages, targets, rows, scope, allowPro
       )}
       {pending && (
         <Dialog
+          sizeKey="match-actions"
           title={`一括アクション: ${pending.label}`}
           onClose={() => {
             // 実行中は閉じない（「中止」でやめる）。

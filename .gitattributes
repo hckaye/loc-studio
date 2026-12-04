@@ -1,0 +1,3 @@
+# Windows のバッチファイルは CRLF、シェルのスクリプトは LF で取り出す（配布物に、そのまま入るため）。
+*.cmd text eol=crlf
+apps/desktop/resources/loc-studio-cli text eol=lf

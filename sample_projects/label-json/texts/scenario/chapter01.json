@@ -1,0 +1,31 @@
+[
+  {
+    "label": "GREETING_MORNING",
+    "languages": [
+      { "kind": "Japanese", "text": "おはよう、{勇者|ゆうしゃ}よ。", "status": "approved", "modifiedAt": "2026-11-20T09:00:00.000Z" },
+      { "kind": "Korean", "text": "좋은 아침이다, 용사여.", "status": "in-review", "modifiedAt": "2026-12-02T08:40:00.000Z" },
+      { "kind": "British", "text": "Good morning, hero.", "status": "approved", "modifiedAt": "2026-11-21T02:20:00.000Z" },
+      { "kind": "English", "text": "Good morning, hero.", "status": "approved", "modifiedAt": "2026-11-21T02:15:00.000Z" },
+      { "kind": "Spanish", "text": "Buenos días, héroe.", "status": "approved", "modifiedAt": "2026-11-24T10:00:00.000Z" },
+      { "kind": "Chinese", "text": "早上好，勇者。", "status": "approved", "modifiedAt": "2026-11-22T03:00:00.000Z" },
+      { "kind": "Taiwanese", "text": "早安，勇者。", "status": "approved", "modifiedAt": "2026-11-23T03:00:00.000Z" }
+    ]
+  },
+  {
+    "label": "SHOP_WELCOME",
+    "languages": [
+      { "kind": "Japanese", "text": "<color=yellow>{王都|おうと}</color>の{道具屋|どうぐや}へようこそ。<wait=0.5>何をお探しですか？", "status": "approved", "modifiedAt": "2026-11-20T09:05:00.000Z" },
+      { "kind": "Korean", "text": "", "status": "todo" },
+      { "kind": "English", "text": "Welcome to the item shop of the <color=yellow>Royal Capital</color>.<wait=0.5>What are you looking for?", "status": "in-review", "modifiedAt": "2026-12-02T03:10:00.000Z" },
+      { "kind": "Chinese", "text": "欢迎来到<color=yellow>王都</color>的道具店。<wait=0.5>您在找什么？", "status": "approved", "modifiedAt": "2026-11-22T03:05:00.000Z" }
+    ]
+  },
+  {
+    "label": "POTION_DESC",
+    "languages": [
+      { "kind": "Japanese", "text": "<b>ポーション</b>は{体力|たいりょく}を<color=green>50</color>回復する。", "status": "approved", "modifiedAt": "2026-11-20T09:10:00.000Z" },
+      { "kind": "Korean", "text": "<b>포션</b>은 체력을 <color=green>50</color> 회복한다.", "status": "in-review", "modifiedAt": "2026-12-02T08:45:00.000Z" },
+      { "kind": "English", "text": "A Potion restores <color=green>50</color> HP.", "status": "in-review", "modifiedAt": "2026-12-02T03:20:00.000Z" }
+    ]
+  }
+]

@@ -171,7 +171,7 @@ export async function rows(ctx: WsContext, req: RowsRequest): Promise<RowsRespon
   if (req.sort !== undefined) candidates = await sortEntries(ctx, doc, candidates, req.sort);
 
   const page = candidates.slice(offset, offset + limit);
-  const pageCells = await buildCells(ctx, doc, page, { columns: valueColumns(ctx), languages, issues: true });
+  const pageCells = await buildCells(ctx, doc, page, { columns: valueColumns(ctx), languages, issues: true, tokens: true });
   const result: RowsResponse = {
     total: candidates.length,
     totalAll: doc.entries.length,
@@ -228,7 +228,7 @@ export async function rowDetail(
   const doc = await ctx.docs.get(params.resourceId);
   const data = ctx.entryOf(doc, params.key);
   const languages = ctx.project.languages;
-  const [cells] = await buildCells(ctx, doc, [data], { columns: valueColumns(ctx), languages, issues: true });
+  const [cells] = await buildCells(ctx, doc, [data], { columns: valueColumns(ctx), languages, issues: true, tokens: true });
   return { row: rowInfo(doc, data, cells!), languages: languages.map((l) => l.id) };
 }
 

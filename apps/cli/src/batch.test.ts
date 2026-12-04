@@ -22,7 +22,13 @@ export default {
   generators: [{
     id: "fake.reverse",
     version: "1",
-    cacheParams: () => ({}),
+    // 実行のたびに変えられる値: 末尾に足す文字、繰り返す回数、大文字にするか。
+    cacheParams: (o) => ({ tail: o.tail ?? "", times: o.times ?? 1, upper: o.upper === true }),
+    params: () => [
+      { key: "tail", label: "末尾に足す文字", type: "string", default: "" },
+      { key: "times", label: "繰り返す回数", type: "number", default: 1 },
+      { key: "upper", label: "大文字にする", type: "boolean", default: false },
+    ],
     input: (ctx) => {
       const text = ctx.language ? ctx.row.text(ctx.language.id) : undefined;
       return text ? { text, language: ctx.language.id } : null;
@@ -31,7 +37,10 @@ export default {
       appendFileSync(ctx.options.counter, "x");
       if (ctx.options.delayMs) await new Promise((r) => setTimeout(r, ctx.options.delayMs));
       if (ctx.options.failFile && existsSync(ctx.options.failFile)) throw new Error("生成に失敗");
-      return inputs.map((i) => ({ value: [...i.text].reverse().join("") }));
+      return inputs.map((i) => {
+        const reversed = [...i.text].reverse().join("").repeat(ctx.options.times ?? 1);
+        return { value: (ctx.options.upper === true ? reversed.toUpperCase() : reversed) + (ctx.options.tail ?? "") };
+      });
     },
   }],
   actions: [
@@ -307,6 +316,65 @@ describe("generate", () => {
     await cli(["generate", "back"], ["--resources", "**/chapter01.csv", "--languages", "JaEnglish", "--batch-size", "3"]);
     // chapter01.csv の英語は 8 行: 3、3、2 の 3 回。
     expect(await calls()).toBe(1 + 4 + 3);
+  });
+
+  it("--force: キャッシュ済みのセルも、生成し直す。付けなければ、キャッシュ済みのセルは実行しない", async () => {
+    const ui = ["--resources", "**/ui.csv", "--languages", "ko"];
+    await cli(["generate", "back"], ui);
+    expect(await calls()).toBe(1);
+    const again = await cli(["generate", "back", "--json"], ui);
+    expect(JSON.parse(again.stdout)).toMatchObject({ total: 4, cached: 4, generated: 0, failed: 0 });
+    expect(await calls()).toBe(1);
+    // 件数だけ: キャッシュ済みの 4 件を、実行する分に数える。
+    const dry = await cli(["generate", "back", "--json", "--dry-run", "--force"], ui);
+    expect(JSON.parse(dry.stdout)).toEqual({ columnId: "back", dryRun: true, total: 4, cached: 4, toRun: 4, skipped: 0 });
+    expect(await calls()).toBe(1);
+    const forced = await cli(["generate", "back", "--json", "--force"], ui);
+    expect(forced.code).toBe(0);
+    expect(JSON.parse(forced.stdout)).toMatchObject({ total: 4, cached: 4, generated: 4, failed: 0 });
+    expect(await calls()).toBe(2);
+  });
+
+  it("対象にならなかったセル（生成器が生成しないとしたセル）があれば、件数の行の次に、その数を出す。なければ、出さない", async () => {
+    const ui = ["--resources", "**/ui.csv", "--languages", "ko"];
+    const none = await cli(["generate", "back", "--dry-run"], ui);
+    expect(none.stdout).toBe("back（ドライラン）: 全体 4 / キャッシュ済み 0 / 実行する分 4\n");
+    // 韓国語の本文を空にした行（未保存の編集）は、入力がないので、生成しない。
+    const ws = await openWs();
+    await ws.setText({ resourceId: UI, key: "UI_OK", language: "ko", value: "" });
+    const dry = await cli(["generate", "back", "--dry-run"], ui);
+    expect(dry.stdout).toBe("back（ドライラン）: 全体 3 / キャッシュ済み 0 / 実行する分 3\n対象外（生成器が、生成しないとしたセル）: 1\n");
+    const run = await cli(["generate", "back"], ui);
+    expect(run.stdout).toBe("back: 全体 3 / キャッシュ済み 0 / 生成 3 / 失敗 0\n対象外（生成器が、生成しないとしたセル）: 1\n");
+    expect(JSON.parse((await cli(["generate", "back", "--json"], ui)).stdout)).toMatchObject({ total: 3, cached: 3, skipped: 1, generated: 0 });
+  });
+
+  it("--param: 生成器が宣言した値を、この実行だけ変える（文字、数値、true / false）", async () => {
+    const one = ["--resources", "**/ui.csv", "--languages", "JaEnglish", "--keys", "UI_CANCEL"];
+    const r = await cli(["generate", "back", "--json"], [...one, "--param", "tail=!", "--param", "times=2", "--param", "upper=true"]);
+    expect(r.code).toBe(0);
+    expect(JSON.parse(r.stdout)).toMatchObject({ total: 1, cached: 0, generated: 1, failed: 0 });
+    const ws = await openWs();
+    const rows = await ws.rows({ resourceId: UI, languages: ["JaEnglish"], offset: 0, limit: 10 });
+    // "Cancel" を逆にして 2 回繰り返し、大文字にして、末尾に "!" を足す。
+    expect(rows.rows.find((row) => row.key === "UI_CANCEL")!.cells["back@JaEnglish"]).toMatchObject({ value: "LECNACLECNAC!", generated: "fresh" });
+  });
+
+  it("--param の誤り（宣言にないキー、種類の合わない値、「キー=値」でない書き方）は、終了コード 2 で、生成しない", async () => {
+    const one = ["--resources", "**/ui.csv", "--languages", "ko", "--keys", "UI_OK"];
+    const unknown = await cli(["generate", "back"], [...one, "--param", "nope=1"]);
+    expect(unknown.code).toBe(2);
+    expect(unknown.stderr).toContain('--param nope: 生成列 "back" の生成器には、その値がありません（使えるキー: tail（末尾に足す文字）、times（繰り返す回数）、upper（大文字にする））');
+    const bool = await cli(["generate", "back"], [...one, "--param", "upper=yes"]);
+    expect(bool.code).toBe(2);
+    expect(bool.stderr).toContain("--param upper（大文字にする）には、true か false を指定してください: yes");
+    const num = await cli(["generate", "back"], [...one, "--param", "times=many"]);
+    expect(num.code).toBe(2);
+    expect(num.stderr).toContain("--param times（繰り返す回数）には、数値を指定してください: many");
+    const form = await cli(["generate", "back"], [...one, "--param", "tail"]);
+    expect(form.code).toBe(2);
+    expect(form.stderr).toContain("--param は「キー=値」の形で指定してください: tail");
+    expect(await calls()).toBe(0);
   });
 
   it("--where: 条件に合う行だけを生成する（リソースを絞っても、プロジェクト全体でも）", async () => {

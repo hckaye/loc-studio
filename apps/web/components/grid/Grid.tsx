@@ -2,6 +2,7 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useVirtualizer } from "@tanstack/react-virtual";
+import type { CellCard } from "@loc-studio/sdk";
 import type { ActionInfo, ProjectInfo, RowInfo } from "@loc-studio/server";
 import { columnLabel, defaultWidth, MIN_COL_WIDTH, type GridColumn, type GridLayout } from "@/lib/client/model";
 import type { Density } from "@/lib/client/prefs";
@@ -32,7 +33,7 @@ export function rowHeightFor(density: Density): number {
 }
 
 /** セルを開く画面の種類（見比べる画面、値だけの画面、プラグインの独自描画の画面）。 */
-export type CellOpenMode = "view" | "text" | { renderer: string };
+export type CellOpenMode = "view" | "text" | { renderer: string } | { cards: CellCard[][] };
 
 /** セルの中身が、セルの大きさに収まらずに切れているか。 */
 function isTruncated(cell: HTMLElement | null): boolean {
@@ -314,7 +315,8 @@ export const Grid = forwardRef<GridHandle, GridProps>(function Grid(props, ref) 
     else if ("action" in open) {
       const row = rows.getRow(rowIndex);
       if (row) props.onOpenAction(row, gc, open.action);
-    } else props.onOpenCell(rowIndex, gc, { renderer: open.renderer });
+    } else if ("cards" in open) props.onOpenCell(rowIndex, gc, { cards: open.cards });
+    else props.onOpenCell(rowIndex, gc, { renderer: open.renderer });
     return true;
   };
 
@@ -327,7 +329,8 @@ export const Grid = forwardRef<GridHandle, GridProps>(function Grid(props, ref) 
     const row = rows.getRow(rowIndex);
     if (!gc || !row) return;
     if (openConfigured(rowIndex, colIndex, gc)) return;
-    if (gc.kind === "text") props.onOpenEditor(rowIndex, gc);
+    // 検証の列は、その言語の本文の編集画面を開く（指摘を見ながら直せる）。
+    if (gc.kind === "text" || gc.kind === "issues") props.onOpenEditor(rowIndex, gc);
     else if (viewOnly(gc)) props.onOpenCell(rowIndex, gc, "view");
     else if (gc.kind === "string" || gc.kind === "number") setEditing({ row: rowIndex, cellId: gc.cellId });
     else cellElement(rowIndex, colIndex)?.querySelector<HTMLElement>("[data-cell-primary]")?.click();
@@ -450,7 +453,7 @@ export const Grid = forwardRef<GridHandle, GridProps>(function Grid(props, ref) 
     const gc = effLayout.all[colIndex];
     if (!gc) return;
     if (openConfigured(rowIndex, colIndex, gc)) return;
-    if (gc.kind === "text") props.onOpenEditor(rowIndex, gc);
+    if (gc.kind === "text" || gc.kind === "issues") props.onOpenEditor(rowIndex, gc);
     else if (viewOnly(gc) || gc.kind === "generated") props.onOpenCell(rowIndex, gc, "view");
     else if (gc.kind === "string" || gc.kind === "number") setEditing({ row: rowIndex, cellId: gc.cellId });
     else if (gc.kind === "key") {
@@ -551,7 +554,7 @@ export const Grid = forwardRef<GridHandle, GridProps>(function Grid(props, ref) 
         title={`${label}（${gc.cellId}）`}
         aria-sort={sorted === "asc" ? "ascending" : sorted === "desc" ? "descending" : "none"}
       >
-        {props.onSort && gc.kind !== "actions" ? (
+        {props.onSort && gc.kind !== "actions" && gc.kind !== "issues" ? (
           <button
             type="button"
             className="g-hlabel g-hsort"

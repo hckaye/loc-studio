@@ -59,6 +59,7 @@ export function StructureDialog({ request, onClose, onDone }: StructureDialogPro
 
   return (
     <Dialog
+      sizeKey="structure"
       title={TITLE[request.kind]}
       className="small-dialog"
       onClose={onClose}

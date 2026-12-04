@@ -1,5 +1,5 @@
 "use client";
-import { createContext, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { ProjectInfo } from "@loc-studio/server";
 import { isRpcError, type ClientApi } from "@/lib/client/api";
 
@@ -30,13 +30,31 @@ const ToastContext = createContext<ToastApi | null>(null);
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<Toast[]>([]);
   const nextId = useRef(1);
+  /** 自動で消すための、待っているタイマー。画面を片付けるときに、すべて止める（片付けたあとに、状態を書き換えない）。 */
+  const timers = useRef(new Set<ReturnType<typeof setTimeout>>());
+  useEffect(() => {
+    const pending = timers.current;
+    return () => {
+      for (const t of pending) clearTimeout(t);
+      pending.clear();
+    };
+  }, []);
   const dismiss = useCallback((id: number) => setToasts((list) => list.filter((t) => t.id !== id)), []);
   const push = useCallback(
     (kind: ToastKind, message: string, action?: ToastAction) => {
       const id = nextId.current++;
       setToasts((list) => [...list.slice(-5), { id, kind, message, ...(action ? { action } : {}) }]);
       // エラーと、操作ボタンのある通知は利用者が閉じるまで残す
-      if (kind !== "error" && !action) setTimeout(() => dismiss(id), kind === "warning" ? 8000 : 4000);
+      if (kind !== "error" && !action) {
+        const timer = setTimeout(
+          () => {
+            timers.current.delete(timer);
+            dismiss(id);
+          },
+          kind === "warning" ? 8000 : 4000,
+        );
+        timers.current.add(timer);
+      }
     },
     [dismiss],
   );

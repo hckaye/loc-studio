@@ -1,5 +1,6 @@
 "use client";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { Tip } from "@/components/Tip";
 
 /*
  * プラグインの独自描画（CellRenderer）。ブラウザ用の ES モジュールを実行時に読み込み、セルの要素に描かせる。
@@ -12,6 +13,8 @@ import { createContext, useContext, useEffect, useRef, useState, type ReactNode 
 export interface RenderContext {
   value: unknown;
   error?: string;
+  /** 値を記法で分けたトークン（値が空でない文字列のとき）。 */
+  tokens?: RenderToken[];
   column: { id: string; label?: string; type?: unknown; options?: Record<string, unknown> };
   language?: { id: string; label: string };
   entryKey: string;
@@ -21,9 +24,30 @@ export interface RenderContext {
   setValue?(value: unknown): Promise<void>;
   /** どこに描くか。cell: 表のセル。dialog: セルを開いた画面。 */
   surface: "cell" | "dialog";
-  /** 同じ行のほかの値（surface が "dialog" のときだけ）。 */
-  row?: { get(columnId: string, language?: string): unknown };
+  /** 同じ行のほかの値（surface が "dialog" のときだけ）。cell は、値に添えた情報（トークン、検証の指摘、生成列の状態、説明）ごと読む。 */
+  row?: { get(columnId: string, language?: string): unknown; cell(columnId: string, language?: string): RenderRowCell | undefined };
 }
+
+/** 同じ行のセルを読んだ結果（SDK の RenderRowCell と同じ形）。 */
+export interface RenderRowCell {
+  value: unknown;
+  tokens?: RenderToken[];
+  issues?: { validatorId: string; code: string; message: string; severity: "error" | "warning" | "info"; range?: { start: number; end: number } }[];
+  generated?: "fresh" | "stale" | "missing";
+  comment?: string;
+  error?: string;
+}
+
+/** 記法のトークン（SDK の TextToken と同じ形）。 */
+export interface RenderToken {
+  kind: "text" | "variable" | "tag" | "control";
+  value: string;
+  range: { start: number; end: number };
+  term?: { resourceId?: string; source?: string; key: string };
+}
+
+/** トークンの並びが変わったかを見分けるための、短い印（種類と、用語の印の有無）。値が同じでも、用語集が変わると変わる。 */
+const tokenKey = (tokens: RenderToken[] | undefined): string => (tokens ? tokens.map((t) => (t.term ? `T${t.term.key}` : t.kind[0])).join(",") : "");
 
 export interface RendererModule {
   render(element: HTMLElement, ctx: RenderContext): void | (() => void);
@@ -90,7 +114,7 @@ export function RenderedCell({ rendererId, ctx, fallback, className }: { rendere
   ctxRef.current = ctx;
   const [failure, setFailure] = useState<string | null>(null);
   const hash = env?.hashes.get(rendererId);
-  const key = `${stableKey(ctx.value)}|${ctx.error ?? ""}|${ctx.readOnly}|${ctx.entryKey}|${ctx.language?.id ?? ""}|${ctx.surface}`;
+  const key = `${stableKey(ctx.value)}|${ctx.error ?? ""}|${ctx.readOnly}|${ctx.entryKey}|${ctx.language?.id ?? ""}|${ctx.surface}|${tokenKey(ctx.tokens)}`;
 
   const runCleanup = () => {
     const c = cleanupRef.current;
@@ -143,9 +167,9 @@ export function RenderedCell({ rendererId, ctx, fallback, className }: { rendere
       <>
         {fallback}
         <span className="marks">
-          <span className="mark mark-error" title={failure} aria-label={`独自描画の失敗: ${failure}`}>
+          <Tip className="mark mark-error" content={failure} label={`独自描画の失敗: ${failure}`}>
             !
-          </span>
+          </Tip>
         </span>
       </>
     );

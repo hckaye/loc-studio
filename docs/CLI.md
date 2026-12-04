@@ -22,6 +22,24 @@ Windows では何もしません（実行権限がない）。いちど権限が
 
 `node:sqlite` の実験的機能の警告（`ExperimentalWarning: SQLite is an experimental feature ...`）は、CLI の入口で捨てています（この警告だけ。ほかの警告は出ます）。`--json` の標準出力は常に JSON だけです。
 
+### デスクトップ版の配布物から使う
+
+デスクトップ版の配布物には、同じコマンドが入っています。Node.js を入れていない PC でも、配布物のフォルダの `loc-studio-cli` で使えます（配布物に入っている Electron を、Node.js として動かします）。
+
+```bat
+rem Windows。配布物を展開したフォルダで
+loc-studio-cli.cmd validate --project C:\work\MyGame --json
+loc-studio-cli.cmd generate backJa --project C:\work\MyGame
+loc-studio-cli.cmd status --project C:\work\MyGame --json
+```
+
+- コマンド、オプション、出力、終了コードは、このページのものと同じです。
+- 配布物のフォルダを `PATH` に足すと、どこからでも `loc-studio-cli` で呼べます。
+- アプリのフォルダ（アプリの隣の `plugins` を探す場所）は、配布物のフォルダになります。個人の設定フォルダは、`--user-data-dir` で指定しなければ、コマンドラインの既定の場所です（Windows は `%APPDATA%loc-studio`）。
+- macOS と Linux の配布物には、同じ役目のシェルスクリプト（`loc-studio-cli`）を入れる設定にしていますが、動かして確かめていません。
+
+2026-12-03 に、Windows 11 で、配布物（展開済みのフォルダ）をリポジトリの外に写し、`loc-studio-cli.cmd` で、`--help`、`plugins --json`、`validate --json`（問題があると終了コード 1）、`status --json`、`generate`（2 回目は、DB のキャッシュを使って生成器を呼ばないこと）、`query` を実行して確かめました（`npm run check:desktop` の「コマンドライン（配布物の loc-studio-cli）」）。
+
 ## 共通のオプション
 
 | オプション | 意味 |
@@ -404,9 +422,11 @@ $ node apps/cli/dist/index.js query --project /tmp/sample --user-data-dir /tmp/u
 | `--keys <k1,k2>` | 対象のキー。そのキーの行だけを、その行のあるリソースで生成する。どのリソースにもなければ終了コード 2。`--where` とは併用できない |
 | `--where <式>` | 条件に合う行だけを生成する。式は `query` と同じ（[QUERY.md](QUERY.md#条件式の書き方)）。`--resources` を省くと、プロジェクトのすべてのリソースから、条件に合う行を探す |
 | `--batch-size <n>` | 生成器に 1 回で渡す件数（1 以上 1000 以下の整数）。省略すると、生成器の既定（同梱の `llm.translate` と `llm.evaluate` は 1 件ずつ） |
+| `--force` | キャッシュ済みのセルも、生成し直す（結果を、新しい結果で置き換える） |
+| `--param <キー=値>` | この実行だけの値（生成器が宣言したキー。プロンプト、モデルなど）。複数書ける。真偽の値は `true` / `false`、数値の値は数で書く。宣言にないキーを書くと、使えるキーの一覧を出して、終了コード 2 |
 | `--dry-run` | 件数（全体 / キャッシュ済み / 実行する分）だけ表示して終了する。生成器は呼ばれない |
 
-キャッシュにある分は飛ばします。ジョブは進み具合が変わるたびに、標準エラー出力へ 1 行出します。失敗があれば終了コード 1 です。
+キャッシュにある分は飛ばします（`--force` を付けると、飛ばさずに生成し直します）。対象にならなかったセル（生成器が生成しないとしたセルと、まとめての生成では対象にしないセル）があれば、件数の行の次に「対象外（生成器が、生成しないとしたセル）: N」と出ます。`--keys` を付けた生成は、セルや行を選んでの生成として扱われ、まとめての生成では対象にしないセルも生成します。ジョブは進み具合が変わるたびに、標準エラー出力へ 1 行出します。失敗があれば終了コード 1 です。
 
 サービス層は、実行中・待機中のジョブを 1 人あたり 3 つまで、ワークスペース全体で 20 までにしています（1 つのプロセスの中で数えます）。`generate` は、リソースごとのジョブを 1 つずつ始め、終わるのを待ってから次を始めるので、一致するリソースがいくつあってもこの上限には当たりません。6 つのリソースに一致させ、生成に 0.5 秒かかる生成器で実行して、6 つのジョブが順に終わることを確かめました。それでも上限で断られた場合は、最大で約 1 分待ってやり直し、それでも始められなければエラーで終わります。
 
@@ -424,7 +444,7 @@ back: 全体 4 / キャッシュ済み 0 / 生成 0 / 失敗 4
 エラー: Assets/Text/system/ui.csv: 生成器 "llm.translate" が失敗しました（3 回試行）: llm.translate: http://127.0.0.1:1/v1/chat/completions への接続に失敗しました: fetch failed
 ```
 
-このとき終了コードは 1 です。`--json` は `{ "columnId", "total", "cached", "generated", "failed", "errors" }`（`--dry-run` では `{ "columnId", "dryRun": true, "total", "cached", "toRun" }`）です。列がない、生成列でない、生成列の生成器が見つからない場合は、終了コード 2 です。
+このとき終了コードは 1 です。`--json` は `{ "columnId", "total", "cached", "skipped", "generated", "failed", "errors" }`（`--dry-run` では `{ "columnId", "dryRun": true, "total", "cached", "toRun", "skipped" }`）です。列がない、生成列でない、生成列の生成器が見つからない場合は、終了コード 2 です。
 
 `--where` は、条件に合う行だけを生成します。式の中で言語を書かない欄は、`--languages` の言語だけを見ます（省くと、すべての言語）。まだ生成していない行だけを生成する、検証の問題のある行だけを評価し直す、といった使い方ができます。`--batch-size` は、外部の API に、何件分を 1 回で送るかを決めます。
 

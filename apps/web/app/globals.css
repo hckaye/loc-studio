@@ -1240,6 +1240,7 @@ textarea.input {
   padding: 24px;
 }
 .dialog {
+  position: relative;
   background: var(--bg);
   border-radius: 8px;
   box-shadow: var(--shadow);
@@ -1248,6 +1249,71 @@ textarea.input {
   display: flex;
   flex-direction: column;
   border: 1px solid var(--line-strong);
+}
+/* 利用者が大きさを変えたダイアログ。幅と高さは、要素の style（min(覚えた大きさ, 100%)）で付く。窓より大きくはならない。 */
+.dialog[data-resized] {
+  min-width: 0;
+  min-height: 0;
+}
+.dialog.resizing {
+  user-select: none;
+}
+/* 大きさを変える取っ手。左右と下の端、下の角。ダイアログの縁に重ねて置く。 */
+.dialog-resize {
+  position: absolute;
+  z-index: 3;
+}
+.dialog-resize-e,
+.dialog-resize-w {
+  top: 10px;
+  bottom: 16px;
+  width: 8px;
+  cursor: ew-resize;
+}
+.dialog-resize-e {
+  right: -4px;
+}
+.dialog-resize-w {
+  left: -4px;
+}
+.dialog-resize-s {
+  left: 16px;
+  right: 16px;
+  bottom: -4px;
+  height: 8px;
+  cursor: ns-resize;
+}
+.dialog-resize-se,
+.dialog-resize-sw {
+  bottom: -4px;
+  width: 18px;
+  height: 18px;
+}
+.dialog-resize-se {
+  right: -4px;
+  cursor: nwse-resize;
+}
+.dialog-resize-sw {
+  left: -4px;
+  cursor: nesw-resize;
+}
+.dialog-resize:hover,
+.dialog-resize.active {
+  background: var(--accent-border);
+  opacity: 0.45;
+  border-radius: 4px;
+}
+/* 右下の角には、つかめることが分かる印を出す。 */
+.dialog-resize-se::after {
+  content: "";
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  width: 7px;
+  height: 7px;
+  border-right: 2px solid var(--line-strong);
+  border-bottom: 2px solid var(--line-strong);
+  border-radius: 0 0 2px 0;
 }
 .dialog-header {
   display: flex;
@@ -1933,6 +1999,12 @@ textarea.input {
   background: var(--selected);
   font-weight: 600;
 }
+/* 開いているページ（種類の下の項目）。 */
+.settings-nav-sub.on {
+  background: var(--selected);
+  color: var(--text);
+  font-weight: 600;
+}
 .settings-nav-sub {
   padding: 3px 10px 3px 22px;
   font-size: 12px;
@@ -2000,8 +2072,14 @@ textarea.input {
     padding: 0 0 6px;
     overflow: visible;
   }
+  /* 幅の狭い窓でも、ページを選べるように、種類の下の項目も並べる。 */
+  .settings-nav-group {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+  }
   .settings-nav-sub {
-    display: none;
+    padding: 3px 8px;
   }
   .setting-effective {
     padding-left: 0;
@@ -2855,6 +2933,12 @@ input[type="checkbox"]:disabled {
 
 /* ---------- 中身に合わせた高さの行（全行表示と、広げた行） ---------- */
 /* 本文とほかの列の値を、切らずにすべて出す。行の高さは、いちばん背の高いセルで決まる。 */
+/* セルは、行の高さいっぱいに広げる。行の高さが中身で決まるときは、height: 100% が効かず、セルが自分の中身の高さになる。
+   そのままだと、固定した列の背の低いセル（空のセルなど）の下に、横にスクロールした列が透けて見える。 */
+.g-row.auto > .g-cell {
+  height: auto;
+  align-self: stretch;
+}
 .g-row.auto .cell-text,
 .g-row.auto .review-note {
   display: block;
@@ -2930,4 +3014,112 @@ input[type="checkbox"]:disabled {
 .rendered-dialog {
   display: block;
   min-height: 24px;
+}
+/* カードを並べた画面（列の open の cards）。段ごとに、カードを同じ幅で横に並べる。 */
+.view-cards {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.view-card-row {
+  display: grid;
+  gap: 10px;
+  align-items: stretch;
+}
+.view-card {
+  min-width: 0;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.view-card-title {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.view-card-value {
+  font-size: 15px;
+  line-height: 1.8;
+  white-space: pre-wrap;
+  word-break: break-word;
+  min-height: 24px;
+}
+.view-card-comment {
+  white-space: pre-wrap;
+  word-break: break-word;
+  border-top: 1px solid var(--line);
+  padding-top: 6px;
+}
+
+/* カーソルを合わせたら、すぐに出る説明（検証の指摘、計算の失敗など）。ページの上に、画面の座標で置く。 */
+.tip {
+  position: fixed;
+  z-index: 3000;
+  max-width: min(420px, calc(100vw - 16px));
+  padding: 6px 8px;
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  box-shadow: var(--shadow);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-word;
+  /* 説明の上にカーソルが乗っても、下のセルの操作を邪魔しない。 */
+  pointer-events: none;
+}
+/* 検証の指摘の一覧（印の説明と、検証の列）。 */
+.issue-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.issue-item {
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.issue-sev {
+  font-weight: 700;
+}
+.issue-item.sev-error .issue-sev {
+  color: var(--error);
+}
+.issue-item.sev-warning .issue-sev {
+  color: var(--warn);
+}
+.issue-item.sev-info .issue-sev {
+  color: var(--accent);
+}
+.issue-col {
+  color: var(--muted);
+}
+
+/* 検証の列（検証の指摘を文で出す列）。行の高さをそろえた表示では、その行数までを出す（全行表示と、広げた行では、すべて）。 */
+.g-cell.k-issues .issue-list {
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
+  line-height: 20px;
+  max-height: calc(var(--lines, 1) * 20px);
+  overflow: hidden;
+}
+.g-row.auto .g-cell.k-issues .issue-list {
+  max-height: none;
+  overflow: visible;
 }

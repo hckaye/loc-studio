@@ -21,6 +21,7 @@ export function ConflictDialog({ col, rowKey, mine, current, onUseMine, onUseCur
   };
   return (
     <Dialog
+      sizeKey="conflict"
       title="ほかの人が先に変更しました"
       className="small-dialog"
       onClose={onUseCurrent}

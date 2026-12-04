@@ -139,7 +139,7 @@ $ node apps/cli/dist/index.js query --project <プロジェクト> --languages e
 
 ## プロンプトと訳し先を変える
 
-プロンプト、訳し先の言語、用語集の使い方、評価で比べる原文の言語は、設定の画面の「プラグインの設定」のタブで変えます。`@loc-studio/plugin-llm` の欄に、7 つの項目が出ます。
+プロンプト、訳し先の言語、用語集の使い方、評価で比べる原文の言語は、設定の画面の「プラグインの設定」の、`@loc-studio/plugin-llm` のページで変えます。`@loc-studio/plugin-llm` の欄に、7 つの項目が出ます。
 
 | 項目 | 既定 |
 | --- | --- |
@@ -178,6 +178,19 @@ $ node apps/cli/dist/index.js query --project <プロジェクト> --languages e
   "toEn": { "use": "llm.translate", "options": { "endpoint": "https://llm.example.internal/v1", "model": "my-model", "to": "英語", "instructions": "ゲームの UI の文言です。短く訳してください。" } }
 }
 ```
+
+## 実行のときだけ、プロンプトやモデルを変える
+
+生成のボタンを押すと出る、生成を確かめる画面の「この実行だけの設定」で、プロンプト、用語集の訳語を渡すか（機械翻訳）、推論の強さを、その実行だけ変えられます。設定の `generators` の `options` に `models`（モデルの候補）を書いておくと、モデルも選べます。
+
+```json
+"mt": { "use": "llm.translate", "options": { "endpoint": "https://llm.example.internal/v1", "model": "my-model", "models": ["my-large-model"] } }
+```
+
+- 初めに入っているのは、いまの設定の値です。変えた項目には「この実行だけ変更」と出ます。設定そのものは変わりません（いつも使う値は、設定の画面の「プラグインの設定」と、プロジェクト設定の `generators` で変えます）。
+- 推論の強さ（effort）は、要求の `reasoning_effort` として送ります。「指定しない」では、要求に書きません。いつも使う値は、プラグインの設定の「推論の強さ（effort）」で決めます。
+- 生成済みのセルは、「キャッシュ済みのセルも、生成し直す」をオンにすると、もう一度生成して、結果を置き換えます。1 つのセルの生成のボタンから開いたときは、初めからオンです。
+- コマンドラインでは、`--param prompt=… --param reasoningEffort=high`、生成し直しは `--force` です。
 
 ## まとめて送る件数を変える
 

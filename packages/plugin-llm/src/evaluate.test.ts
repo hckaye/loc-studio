@@ -57,6 +57,33 @@ describe("llm.evaluate: cacheParams", () => {
   });
 });
 
+describe("llm.evaluate: 実行のたびに変えられる値と、推論の強さ", () => {
+  it("プロンプトと、推論の強さを宣言する（モデルは、options の models があるときだけ）。初めの値は、いまの設定の値", () => {
+    expect(gen.params!(baseOptions).map((p) => [p.key, p.type, p.default])).toEqual([
+      ["prompt", "string", DEFAULT_EVALUATE_PROMPT],
+      ["reasoningEffort", "enum", "default"],
+    ]);
+    const tuned = createEvaluateGenerator(settingsOf({ ...defaults, evaluatePrompt: "設定の基準", reasoningEffort: "medium" }));
+    expect(tuned.params!({ ...baseOptions, models: ["other"] }).map((p) => [p.key, p.default])).toEqual([
+      ["prompt", "設定の基準"],
+      ["model", baseOptions.model],
+      ["reasoningEffort", "medium"],
+    ]);
+  });
+
+  it("推論の強さを指定すると、要求に reasoning_effort を付け、キャッシュの鍵に入れる。指定しなければ、どちらにも入れない", async () => {
+    const body = async (options: Record<string, unknown>) => {
+      const { ctx, calls } = makeCtx(reply('{"verdict":"OK","reason":"合っています"}'), options);
+      await gen.run([{ text: "Hello", language: "en", extra: { source: "こんにちは", sourceLanguage: "ja" } }], ctx);
+      return JSON.parse(String(calls[0]!.init.body)) as Record<string, unknown>;
+    };
+    expect("reasoning_effort" in (await body(baseOptions))).toBe(false);
+    expect("reasoningEffort" in gen.cacheParams(baseOptions)).toBe(false);
+    expect((await body({ ...baseOptions, reasoningEffort: "high" }))["reasoning_effort"]).toBe("high");
+    expect(gen.cacheParams({ ...baseOptions, reasoningEffort: "high" })["reasoningEffort"]).toBe("high");
+  });
+});
+
 describe("llm.evaluate: run（1 件）", () => {
   const input = { text: "Hello, {name}.", language: "en", extra: { source: "こんにちは、{name}。", sourceLanguage: "ja" } };
 

@@ -377,12 +377,12 @@ describe("コピーと貼り付けの値", () => {
 
   it("コピーする文字: キー、本文、選択式の表示名、数値", () => {
     const row = makeRow(3);
-    expect(cellCopyText(row, gc("key"))).toBe("KEY_3");
-    expect(cellCopyText(row, gc("text", "ja"))).toBe("日本語3");
-    expect(cellCopyText(row, gc("status", "en"))).toBe("完了");
-    expect(cellCopyText(row, gc("maxLen"))).toBe("10");
+    expect(cellCopyText(info, row, gc("key"))).toBe("KEY_3");
+    expect(cellCopyText(info, row, gc("text", "ja"))).toBe("日本語3");
+    expect(cellCopyText(info, row, gc("status", "en"))).toBe("完了");
+    expect(cellCopyText(info, row, gc("maxLen"))).toBe("10");
     // 値のないセルは空。
-    expect(cellCopyText({ ...row, cells: {} }, gc("note"))).toBe("");
+    expect(cellCopyText(info, { ...row, cells: {} }, gc("note"))).toBe("");
   });
 
   it("貼り付ける値: 本文は全体（末尾の改行 1 つは落とす）、ほかの列は最初の 1 つ。数値は数に、空は値なしにする", () => {

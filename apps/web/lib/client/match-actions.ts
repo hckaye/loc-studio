@@ -19,13 +19,15 @@ export interface ActionChoice {
   label: string;
 }
 
-/** 生成列の生成の選択肢（列と言語の組ごと）。 */
+/** 生成列の生成の選択肢（列と言語の組ごと。言語ごとの列には、表示中の言語をまとめて生成する選択肢もある）。 */
 export interface GenerateChoice {
   id: string;
   /** 生成する列（kind: "generated"）。 */
   column: ColumnDef;
   cellId: string;
   language?: string;
+  /** まとめて生成する言語（「表示中のすべての言語」の選択肢だけ）。 */
+  languages?: string[];
   label: string;
 }
 
@@ -75,6 +77,7 @@ export function matchChoices(info: ProjectInfo, languages: readonly string[]): A
 
 /**
  * 条件に合う行に実行できる生成の選択肢。生成列（kind: "generated"）ごとに、言語ごとの列は表示中の言語の組ごとに 1 つ。
+ * 表示中の言語のうち 2 つ以上にある列には、その言語をまとめて生成する選択肢（「表示中のすべての言語」）を、先頭に足す。
  * 列の ID は決め打ちしない（プラグインが足した生成列も、同じように並ぶ）。
  */
 export function generateChoices(info: ProjectInfo, languages: readonly string[]): GenerateChoice[] {
@@ -87,8 +90,11 @@ export function generateChoices(info: ProjectInfo, languages: readonly string[])
       out.push({ id: `generate\u0000${column.id}`, column, cellId: column.id, label: `${name} を生成` });
       continue;
     }
-    for (const l of languages) {
-      if (!columnAppliesTo(column, l)) continue;
+    const applicable = languages.filter((l) => columnAppliesTo(column, l));
+    if (applicable.length >= 2) {
+      out.push({ id: `generate\u0000${column.id}\u0000*`, column, cellId: `${column.id}@*`, languages: applicable, label: `${name} を生成（表示中のすべての言語）` });
+    }
+    for (const l of applicable) {
       const cellId = cellIdOf(column, l);
       out.push({ id: `generate\u0000${cellId}`, column, cellId, language: l, label: `${name} を生成（${langLabel(l)}）` });
     }
@@ -156,7 +162,7 @@ export async function runOnMatches(
         scope: "resource",
         resourceId: target.resourceId,
         filter,
-        ...(choice.language !== undefined ? { languages: [choice.language] } : {}),
+        ...(choice.languages !== undefined ? { languages: choice.languages } : choice.language !== undefined ? { languages: [choice.language] } : {}),
         ...batch,
       });
       state.rows += res.total;

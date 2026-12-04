@@ -29,6 +29,7 @@ export function ChangePasswordDialog({ onClose }: { onClose(): void }) {
   };
   return (
     <Dialog
+      sizeKey="change-password"
       title="パスワードの変更"
       className="small-dialog"
       onClose={onClose}

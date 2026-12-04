@@ -314,7 +314,8 @@ async function buildState(root: string, opts: OpenProjectOptions): Promise<Proje
   const allowedDirs = opts.pluginDirRoots ? await filterPluginDirs(pluginDirs, opts.pluginDirRoots, dirWarnings) : pluginDirs;
   const { plugins, errors, untrusted } = await loadPluginDirs(allowedDirs, {
     ...(opts.sdkPath ? { sdkPath: opts.sdkPath } : {}),
-    ...(opts.trust ? { trust: opts.trust } : {}),
+    // 設定ファイルに trust: "always" と書いたプロジェクトは、プラグインも確認せずに読み込む。
+    ...(opts.trust && !loaded.skipTrust ? { trust: opts.trust } : {}),
     settingsValues,
   });
   const deny = localDenyKinds(config);

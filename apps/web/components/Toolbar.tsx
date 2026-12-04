@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import type { ActionInfo } from "@loc-studio/server";
 import { Chip } from "@/components/EnumSelect";
 import type { ToolbarFilters } from "@/lib/client/filters";
-import { DENSITIES, type Density } from "@/lib/client/prefs";
+import { DENSITIES, type Density, type IssueDisplay } from "@/lib/client/prefs";
 import { cellIdOf, columnAppliesTo, columnLabel, enumOptions, gridKind, SEVERITY_LABEL, type ColumnDef, type LanguageDef, type Severity } from "@/lib/client/model";
 
 /* ツールバー: 上の段に検索と絞り込み、下の段に行とリソースの操作、表示、保存。役目ごとのまとまりに見出しを付ける。 */
@@ -19,6 +19,9 @@ export interface ToolbarProps {
   onOpenLanguages(): void;
   density: Density;
   onDensity(d: Density): void;
+  /** 検証の結果の出し方（セルの印か、言語ごとの「検証」の列か）。 */
+  issueDisplay: IssueDisplay;
+  onIssueDisplay(d: IssueDisplay): void;
   unsaved: number;
   onSave(): void;
   showDetail: boolean;
@@ -437,6 +440,31 @@ export function Toolbar(props: ToolbarProps) {
                 {d === "all" ? "全行" : `${d} 行`}
               </button>
             ))}
+          </div>
+          <span className="tb-label" aria-hidden="true">
+            検証の結果
+          </span>
+          <div className="seg" role="group" aria-label="検証の結果の出し方">
+            <button
+              type="button"
+              className={`seg-btn${props.issueDisplay === "mark" ? " on" : ""}`}
+              aria-pressed={props.issueDisplay === "mark"}
+              aria-label="検証の結果を、セルの印で表示"
+              title="検証の指摘のあるセルに、印を出します。印にカーソルを合わせると、指摘が出ます"
+              onClick={() => props.onIssueDisplay("mark")}
+            >
+              印
+            </button>
+            <button
+              type="button"
+              className={`seg-btn${props.issueDisplay === "column" ? " on" : ""}`}
+              aria-pressed={props.issueDisplay === "column"}
+              aria-label="検証の結果を、列で表示"
+              title="セルの印に加えて、言語ごとに「検証」の列を本文の右に出し、指摘の文を並べます"
+              onClick={() => props.onIssueDisplay("column")}
+            >
+              列
+            </button>
           </div>
           <button
             type="button"

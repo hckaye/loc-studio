@@ -1,12 +1,14 @@
 // 梱包したデスクトップ版（electron-builder の出力）を実際に起動して確かめる。
 // 見るのは、プロジェクトのない初めての起動から新しいプロジェクトを作れること、メニューの操作が画面に届くこと、
+// 配布物に入っているコマンドライン（loc-studio-cli）が、リポジトリの外に写した配布物だけで動くこと、
 // サーバーが起動して画面が出ること、アプリを作り直さずにプラグインを後から足せること、終了でサーバーも止まること、
 // 起動し直したときに前回の画面の状態（開いていたリソースと絞り込み）が戻ること。
 // 使い方: npm run build:web && npm run dist:desktop のあと npm run check:desktop
 //   アプリの場所は、環境変数 LOC_STUDIO_DESKTOP_APP（実行ファイルのパス）で指定できる。
 //   見つからなければ、何も確かめずに終了コード 2 で終わる。画面を表示できる環境が要る。
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -255,6 +257,116 @@ const KEYS = `[...document.querySelectorAll("[data-row] .k-key")].map((c) => c.t
 const SEARCH_BOX = `document.querySelector('input[type=search][aria-label="検索"]')`;
 
 try {
+  console.log("== コマンドライン（配布物の loc-studio-cli） ==");
+  {
+    // 配布物に入っている起動用のスクリプト。Windows は実行ファイルの隣の .cmd、macOS は .app の Contents、Linux は実行ファイルの隣。
+    const launcher =
+      process.platform === "win32"
+        ? path.join(appRoot, "loc-studio-cli.cmd")
+        : path.join(process.platform === "darwin" ? path.join(appRoot, "loc-studio.app", "Contents") : appRoot, "loc-studio-cli");
+    check(existsSync(launcher), "配布物に、コマンドラインの起動用のスクリプト（loc-studio-cli）が入っている", launcher);
+    check(existsSync(path.join(path.dirname(exe), process.platform === "darwin" ? "../Resources" : "resources", "server", "apps", "cli", "dist", "index.js")), "配布物に、コマンドラインの本体が入っている");
+    // 画面の確認とは別のプロジェクトの写しと、設定フォルダを使う（status と generate は、プロジェクトに共有 DB を作るため）。
+    const cliProject = path.join(tmp, "cli-project");
+    const cliUser = path.join(tmp, "cli-user");
+    cpSync(sample, cliProject, { recursive: true });
+    const cliEnv = { ...process.env };
+    for (const k of ["ELECTRON_RUN_AS_NODE", "LOC_STUDIO_APP_DIR", "LOC_STUDIO_PLUGIN_DIRS", "LOC_STUDIO_SETTINGS", "LOC_STUDIO_SDK_PATH"]) delete cliEnv[k];
+    /** 起動用のスクリプトを、利用者と同じように（リポジトリの外の、別のフォルダから）呼ぶ。 */
+    const cli = (args, opts = {}) => {
+      const all = [...args, "--project", opts.project ?? cliProject, "--user-data-dir", cliUser];
+      const r = process.platform === "win32" ? spawnSync("cmd.exe", ["/d", "/c", launcher, ...all], { encoding: "utf8", env: cliEnv, cwd: tmp }) : spawnSync(launcher, all, { encoding: "utf8", env: cliEnv, cwd: tmp });
+      return { code: r.status, stdout: r.stdout ?? "", stderr: r.stderr ?? "" };
+    };
+    const help = process.platform === "win32" ? spawnSync("cmd.exe", ["/d", "/c", launcher, "--help"], { encoding: "utf8", env: cliEnv, cwd: tmp }) : spawnSync(launcher, ["--help"], { encoding: "utf8", env: cliEnv, cwd: tmp });
+    check(help.status === 0 && help.stdout.includes("loc-studio") && help.stdout.includes("コマンド:"), "loc-studio-cli --help が、使い方を出す（アプリに入っている Node で動く）", { status: help.status, out: help.stdout.slice(0, 200), err: (help.stderr ?? "").slice(0, 300) });
+
+    // プラグインの読み込み（TypeScript のプラグインを、配布物の中の SDK と読み込みの仕組みで読む）。
+    const plugins = cli(["plugins", "--json"]);
+    let listed = {};
+    try {
+      listed = JSON.parse(plugins.stdout);
+    } catch {
+      // 下の確認で、出力を見せる
+    }
+    check(
+      plugins.code === 0 && Array.isArray(listed.plugins) && listed.plugins.some((p) => p.name === "mystudio-line-width") && listed.plugins.some((p) => p.name === "studio-pack") && listed.errors?.length === 0,
+      "plugins: プロジェクトのプラグイン（TypeScript と、フォルダ形式）を、読み込みエラーなしで読み込む",
+      { code: plugins.code, out: plugins.stdout.slice(0, 300), err: plugins.stderr.slice(0, 300) },
+    );
+    // 検証: 結果を JSON で取り出せる。error があると、終了コードが 1 になる（起動用のスクリプトが、終了コードをそのまま返す）。
+    const validated = cli(["validate", "--json"]);
+    let validation = {};
+    try {
+      validation = JSON.parse(validated.stdout);
+    } catch {
+      // 下の確認で、出力を見せる
+    }
+    check(
+      validated.code === 1 && validation.summary?.error > 0 && validation.resources?.some((r) => r.issues?.some((i) => i.code === "placeholder-missing")),
+      "validate --json: 検証の結果を JSON で取り出せ、error があれば終了コード 1 を返す",
+      { code: validated.code, summary: validation.summary, err: validated.stderr.slice(0, 300) },
+    );
+    // 進捗: リソースごとの件数と、列ごとの進捗。
+    const status = cli(["status", "--json"]);
+    let statusJson = {};
+    try {
+      statusJson = JSON.parse(status.stdout);
+    } catch {
+      // 下の確認で、出力を見せる
+    }
+    const ui = statusJson.resources?.find((r) => r.path === "Assets/Text/system/ui.csv");
+    check(
+      status.code === 0 && ui?.entries === 4 && JSON.stringify(ui?.progress?.textStatus?.ko) === JSON.stringify({ complete: 0, total: 4, percent: 0 }),
+      "status --json: リソースごとの件数と進捗率を取り出せる（共有 DB を、配布物の中の SQLite で開く）",
+      { code: status.code, ui, err: status.stderr.slice(0, 300) },
+    );
+
+    // 逆翻訳: サンプルプロジェクト label-json を、手元の「逆翻訳のまね」のサーバーにつないで生成する。結果は、共有 DB に残る。
+    const labelProject = path.join(tmp, "cli-label-json");
+    cpSync(path.join(repoRoot, "sample_projects", "label-json"), labelProject, { recursive: true });
+    const mockPort = await new Promise((resolve, reject) => {
+      const srv = net.createServer();
+      srv.once("error", reject);
+      srv.listen(0, "127.0.0.1", () => {
+        const { port } = srv.address();
+        srv.close(() => resolve(port));
+      });
+    });
+    {
+      const configFile = path.join(labelProject, "loc-studio.project.json");
+      const config = JSON.parse(readFileSync(configFile, "utf8"));
+      config.generators.backJa.options.endpoint = `http://127.0.0.1:${mockPort}/v1`;
+      config.generators.judge.options.endpoint = `http://127.0.0.1:${mockPort}/v1`;
+      writeFileSync(configFile, JSON.stringify(config, null, 2));
+    }
+    const mock = spawn(process.execPath, [path.join(labelProject, "mock-llm", "server.mjs"), "--port", String(mockPort)], { stdio: ["ignore", "pipe", "pipe"] });
+    try {
+      let mockLog = "";
+      mock.stdout.on("data", (d) => (mockLog += d));
+      for (const deadline = Date.now() + 10_000; Date.now() < deadline && !mockLog.includes("http://"); await sleep(100));
+      const first = cli(["generate", "backJa"], { project: labelProject });
+      check(first.code === 0 && first.stdout.includes("backJa: 全体 6 / キャッシュ済み 0 / 生成 6 / 失敗 0"), "generate: 独自の JSON と言語コードのプロジェクトで、レビュー待ちの訳文の 6 件を逆翻訳する", { code: first.code, out: first.stdout, err: first.stderr.slice(0, 400) });
+      const again = cli(["generate", "backJa"], { project: labelProject });
+      check(again.code === 0 && again.stdout.includes("backJa: 全体 6 / キャッシュ済み 6 / 生成 0 / 失敗 0"), "generate: もう一度実行すると、共有 DB に残った結果を使い、何も送らない", { code: again.code, out: again.stdout });
+      // コマンドは同期で待っているので、そのあいだに届いたサーバーの出力は、ここで初めて読める。読み終えるまで待つ。
+      const requests = () => (mockLog.match(/^REQUEST /gm) ?? []).length;
+      for (const deadline = Date.now() + 10_000; Date.now() < deadline && requests() < 6; await sleep(100));
+      await sleep(300);
+      check(requests() === 6, "LLM に送ったのは、最初の 6 件だけ", mockLog);
+      const queried = cli(["query", "--languages", "Korean", "--where", 'status@Korean = "in-review"', "--limit", "10", "--columns", "backJa@Korean"], { project: labelProject });
+      check(queried.code === 0 && queried.stdout.includes("backJa@Korean: （逆翻訳のまね）좋은 아침이다, 용사여."), "query: 逆翻訳の結果を、条件に合う行ごとに取り出せる", { code: queried.code, out: queried.stdout.slice(0, 500) });
+      check(existsSync(path.join(labelProject, ".loc-studio", "meta.db")), "逆翻訳の結果は、プロジェクトの共有 DB（.loc-studio/meta.db）に残る");
+    } finally {
+      // 翻訳の判定（LLM に、原文と訳文を比べさせる列）。
+      const judged = cli(["generate", "judge"], { project: labelProject });
+      check(judged.code === 0 && judged.stdout.includes("judge: 全体 6 / キャッシュ済み 0 / 生成 6 / 失敗 0"), "generate: 翻訳の判定の列も、レビュー待ちの訳文の 6 件に実行できる", judged);
+      const verdicts = cli(["query", "--languages", "English", "--where", "judge@English = NG", "--limit", "10", "--columns", "judge@English"], { project: labelProject });
+      check(verdicts.code === 0 && verdicts.stdout.includes("POTION_DESC") && verdicts.stdout.includes("judge@English: NG"), "query: 判定が NG の行を、条件式で取り出せる", verdicts);
+      mock.kill();
+    }
+  }
+
   console.log("== はじめての起動（プロジェクトなし）と、新しいプロジェクト ==");
   {
     // 設定フォルダも、開いた記録もない状態で、プロジェクトを渡さずに起動する（配布物を初めてダブルクリックしたときと同じ）。

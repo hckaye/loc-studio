@@ -92,6 +92,7 @@ export function PluginsDialog({ onClose, onUntrusted }: { onClose(): void; onUnt
 
   return (
     <Dialog
+      sizeKey="plugins"
       title="プラグイン"
       className="plugins-dialog"
       onClose={onClose}

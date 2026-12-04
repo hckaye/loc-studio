@@ -1,7 +1,7 @@
 /**
  * OpenAI 互換の API（LiteLLM など）の chat/completions を呼ぶ。同梱の生成器（llm.translate、llm.evaluate）が共通に使う。
  */
-import type { GeneratorRunContext, Options } from "@loc-studio/sdk";
+import type { GeneratorParamDef, GeneratorRunContext, Options, PluginSettingsReader } from "@loc-studio/sdk";
 
 export const DEFAULT_API_KEY_SECRET = "llm.apiKey";
 const DEFAULT_TEMPERATURE = 0;
@@ -15,6 +15,52 @@ export interface ChatOptions {
   apiKeySecret: string;
   temperature: number;
   timeoutMs: number;
+  /** 推論の強さ（要求の reasoning_effort）。指定しないときは、要求に書かない。 */
+  reasoningEffort?: string;
+}
+
+/** プラグインの設定のキー: 推論の強さ（機械翻訳と翻訳の評価で共通）。 */
+export const EFFORT_SETTING = "reasoningEffort";
+
+/** 推論の強さの選択肢。"default" は「指定しない」（要求に書かない）。 */
+export const EFFORT_OPTIONS = [
+  { value: "default", label: "指定しない（モデルの既定）" },
+  { value: "low", label: "low（弱い）" },
+  { value: "medium", label: "medium（中くらい）" },
+  { value: "high", label: "high（強い）" },
+];
+
+/**
+ * 推論の強さ。生成器の options の reasoningEffort、なければプラグインの設定の値。
+ * "low" / "medium" / "high" のどれでもなければ（"default" を含む）、指定しない（undefined）。
+ */
+export function effortOf(options: Options, settings: PluginSettingsReader): string | undefined {
+  const value = textOption(options["reasoningEffort"]) ?? textOption(settings.get(EFFORT_SETTING));
+  return value === "low" || value === "medium" || value === "high" ? value : undefined;
+}
+
+/**
+ * 実行のたびに変えられる値（Generator.params）のうち、モデルと推論の強さ。
+ * モデルは、options の models（管理者が設定に並べた候補）があるときだけ、その中から選べる
+ * （実行する人が、設定にないモデルを指定できないようにする）。
+ */
+export function chatParams(options: Options, settings: PluginSettingsReader): GeneratorParamDef[] {
+  const model = textOption(options["model"]);
+  const listed = Array.isArray(options["models"]) ? options["models"].filter((m): m is string => textOption(m) !== undefined) : [];
+  const choices = [...new Set([...(model !== undefined ? [model] : []), ...listed])];
+  return [
+    ...(listed.length > 0 && model !== undefined
+      ? [{ key: "model", label: "モデル", description: "設定の generators の options の models に並べたモデルから選べます。", type: "enum" as const, options: choices.map((value) => ({ value })), default: model }]
+      : []),
+    {
+      key: "reasoningEffort",
+      label: "推論の強さ（effort）",
+      description: "モデルに求める推論の強さ（要求の reasoning_effort）です。「指定しない」では、要求に書きません。",
+      type: "enum" as const,
+      options: EFFORT_OPTIONS,
+      default: effortOf(options, settings) ?? "default",
+    },
+  ];
 }
 
 export interface ChatMessage {
@@ -47,9 +93,14 @@ function optionalNumber(options: Options, name: string, fallback: number): numbe
   return typeof value === "number" && Number.isFinite(value) ? value : fallback;
 }
 
-/** 接続に使う options（endpoint、model、apiKeySecret、temperature、timeoutMs）を読む。endpoint と model は必須。 */
-export function resolveChatOptions(id: string, options: Options): ChatOptions {
+/**
+ * 接続に使う options（endpoint、model、apiKeySecret、temperature、timeoutMs）を読む。endpoint と model は必須。
+ * settings を渡すと、推論の強さ（options の reasoningEffort、なければプラグインの設定）も読む。
+ */
+export function resolveChatOptions(id: string, options: Options, settings?: PluginSettingsReader): ChatOptions {
+  const reasoningEffort = settings ? effortOf(options, settings) : undefined;
   return {
+    ...(reasoningEffort !== undefined ? { reasoningEffort } : {}),
     endpoint: requireString(id, options, "endpoint"),
     model: requireString(id, options, "model"),
     apiKeySecret: textOption(options["apiKeySecret"]) ?? DEFAULT_API_KEY_SECRET,
@@ -82,7 +133,7 @@ export async function chat(id: string, opts: ChatOptions, messages: ChatMessage[
     response = await ctx.host.fetch(url, {
       method: "POST",
       headers,
-      body: JSON.stringify({ model: opts.model, temperature: opts.temperature, messages }),
+      body: JSON.stringify({ model: opts.model, temperature: opts.temperature, ...(opts.reasoningEffort !== undefined ? { reasoning_effort: opts.reasoningEffort } : {}), messages }),
       signal,
     });
   } catch (e) {

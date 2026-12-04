@@ -32,6 +32,8 @@ export interface LoadedProjectConfig {
   untrustedCode?: PluginCandidate;
   /** コードの設定を読み込まなかった理由（信頼の確認の条件を満たさないなど）。 */
   codeError?: string;
+  /** 設定ファイル（JSON）の trust が "always" で、信頼の確認をしなかった。プラグインも、確認せずに読み込む。 */
+  skipTrust: boolean;
 }
 
 export interface LoadProjectConfigOptions extends LoaderOptions {
@@ -92,6 +94,8 @@ export async function loadProjectConfig(projectRoot: string, opts?: LoadProjectC
   let code: Record<string, unknown> = {};
 
   const jsonPath = path.join(root, PROJECT_CONFIG_JSON);
+  // 信頼の確認の判定（確認しないモードでは undefined）。
+  let trustConfig = opts?.trustConfig;
   let untrustedSettings: PluginCandidate | undefined;
   if (existsSync(jsonPath)) {
     files.json = jsonPath;
@@ -106,10 +110,13 @@ export async function loadProjectConfig(projectRoot: string, opts?: LoadProjectC
     if (!isPlainObject(parsed)) throw new Error(`設定ファイル ${jsonPath} は JSON のオブジェクトにしてください。`);
     json = parsed;
     checkReservedEnv(text, jsonPath);
-    if (opts?.trustConfig) {
+    // 設定ファイルに trust: "always" と書いたプロジェクトは、信頼の確認をしない（設定、コードの設定、プラグインを、確認せずに使う）。
+    // 読むのは JSON の値だけ（コードの設定と、プロジェクトのローカル設定の値は見ない）。
+    if (json["trust"] === "always") trustConfig = undefined;
+    if (trustConfig) {
       // 設定ファイルの基盤の項目と ${env:} の参照は、確認するまで使わない（つながない、展開しない）。
       const sc = settingsCandidate(jsonPath, json, text, await readPluginSettingsTexts(root));
-      if (sc && !opts.trustConfig(sc)) untrustedSettings = sc;
+      if (sc && !trustConfig(sc)) untrustedSettings = sc;
     }
   }
 
@@ -125,10 +132,10 @@ export async function loadProjectConfig(projectRoot: string, opts?: LoadProjectC
     checkReservedEnv(local.text, local.file);
   }
   let untrustedLocal: PluginCandidate | undefined;
-  if (opts?.trustConfig) {
+  if (trustConfig) {
     // 基盤の項目、${env:} の参照、プラグインの設定の値、秘密情報は、確認するまで使わない。
     const lc = projectLocalCandidate(local);
-    if (lc && !opts.trustConfig(lc)) untrustedLocal = lc;
+    if (lc && !trustConfig(lc)) untrustedLocal = lc;
   }
 
   const codePath = PROJECT_CONFIG_CODE.map((name) => path.join(root, name)).find((p) => existsSync(p));
@@ -136,7 +143,7 @@ export async function loadProjectConfig(projectRoot: string, opts?: LoadProjectC
   let codeError: string | undefined;
   let candidate: PluginCandidate | undefined;
   let loadCode = codePath !== undefined;
-  if (codePath && opts?.trustConfig) {
+  if (codePath && trustConfig) {
     // 信頼の確認: 読み込む前にコード（import 先を含む）を確かめる。
     try {
       const inspected = await inspectConfigCode(root, codePath, opts?.sdkPath ? { sdkPath: opts.sdkPath } : {});
@@ -145,7 +152,7 @@ export async function loadProjectConfig(projectRoot: string, opts?: LoadProjectC
         loadCode = false;
       } else {
         candidate = { kind: "config", path: codePath, layer: "project", hash: inspected.hash, files: inspected.files };
-        if (!opts.trustConfig(candidate)) {
+        if (!trustConfig(candidate)) {
           untrustedCode = candidate;
           loadCode = false;
         }
@@ -230,7 +237,7 @@ export async function loadProjectConfig(projectRoot: string, opts?: LoadProjectC
     const where = [files.json, files.code, fromLocal.length > 0 ? local.file : undefined].filter(Boolean).join("、");
     throw new Error(`プロジェクトの設定（${where}）に問題があります:\n- ${problems.join("\n- ")}`);
   }
-  const result: LoadedProjectConfig = { config: merged as unknown as ProjectConfig, files, fromCode, fromLocal, local, base: withCode };
+  const result: LoadedProjectConfig = { config: merged as unknown as ProjectConfig, files, fromCode, fromLocal, local, base: withCode, skipTrust: json["trust"] === "always" };
   if (untrustedCode) result.untrustedCode = untrustedCode;
   if (codeError) result.codeError = codeError;
   return result;
@@ -283,6 +290,9 @@ export function validateProjectConfig(config: unknown): string[] {
         problems.push(`言語の basedOn が循環しています: ${[...cycle, cur].join(" → ")}`);
       }
     }
+  }
+  if (config.trust !== undefined && config.trust !== "prompt" && config.trust !== "always") {
+    problems.push(`trust は "prompt"（信頼の確認をする。既定）か "always"（確認せずに使う）にしてください（${JSON.stringify(config.trust)}）。`);
   }
   if (config.pluginDirs !== undefined) {
     if (!Array.isArray(config.pluginDirs) || config.pluginDirs.some((d) => typeof d !== "string")) {

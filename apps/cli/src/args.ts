@@ -48,6 +48,10 @@ export interface CliOptions {
   where?: string;
   /** run / generate: 1 回にまとめる数（run は行、generate は生成器に渡す入力）。 */
   batchSize?: number;
+  /** generate: キャッシュ済みのセルも、生成し直す。 */
+  force: boolean;
+  /** generate: この実行だけの値（--param キー=値。生成器が宣言したキー）。 */
+  params?: Record<string, string>;
   /** query: 集計の区切り（欄）。 */
   groupBy?: string[];
   /** query: 出力するセル（セルの ID）。 */
@@ -148,7 +152,7 @@ const COMMAND_OPTIONS: Record<string, string[]> = {
   tree: [],
   validate: ["languages", "resources", "fail-on", "max-issues"],
   whoami: ["user"],
-  generate: ["languages", "resources", "keys", "where", "batch-size", "dry-run", "user"],
+  generate: ["languages", "resources", "keys", "where", "batch-size", "dry-run", "force", "param", "user"],
   run: ["languages", "resources", "keys", "where", "batch-size", "column", "user"],
   status: ["languages", "resources", "user"],
   query: ["languages", "resources", "where", "group-by", "columns", "format", "out", "bom", "limit", "user"],
@@ -200,6 +204,8 @@ export function parseCliArgs(argv: string[]): CliOptions {
         role: { type: "string" },
         where: { type: "string" },
         "batch-size": { type: "string" },
+        force: { type: "boolean" },
+        param: { type: "string", multiple: true },
         "group-by": { type: "string" },
         columns: { type: "string" },
         format: { type: "string" },
@@ -281,6 +287,7 @@ export function parseCliArgs(argv: string[]): CliOptions {
     maxIssues,
     args: positionals.slice(sub !== undefined ? 2 : 1),
     dryRun: values["dry-run"] === true,
+    force: values.force === true,
     admin: values.admin === true,
     noAdmin: values["no-admin"] === true,
     enable: values.enable === true,
@@ -295,6 +302,15 @@ export function parseCliArgs(argv: string[]): CliOptions {
   };
   const list = (value: string): string[] => value.split(",").map((s) => s.trim()).filter((s) => s !== "");
   if (values.where !== undefined) options.where = values.where;
+  if (values.param !== undefined) {
+    const params: Record<string, string> = {};
+    for (const raw of values.param) {
+      const at = raw.indexOf("=");
+      if (at <= 0) throw new UsageError(`--param は「キー=値」の形で指定してください: ${raw}`);
+      params[raw.slice(0, at)] = raw.slice(at + 1);
+    }
+    options.params = params;
+  }
   if (values["batch-size"] !== undefined) {
     const n = Number(values["batch-size"]);
     if (!Number.isInteger(n) || n < 1) throw new UsageError(`--batch-size には 1 以上の整数を指定してください: ${values["batch-size"]}`);
@@ -461,7 +477,9 @@ generate のオプション:
   --keys <k1,k2>          対象のキー（そのキーの行だけを生成する。--where とは併用できない）
   --where <式>            条件に合う行だけを生成する（式は query と同じ。例: "mt@ko is empty"）
   --batch-size <n>        生成器に 1 回で渡す件数（省略時は生成器の既定。同梱の llm.translate / llm.evaluate は 1 件ずつ）
-  --dry-run               件数（全体 / キャッシュ済み / 実行する分）だけ表示して終了する（生成器は呼ばない）
+  --force                 キャッシュ済みのセルも、生成し直す（結果を、新しい結果で置き換える）
+  --param <キー=値>       この実行だけの値（生成器が宣言したキー。プロンプト、モデルなど）。複数書ける。使えるキーは、誤ったキーを書くと表示される
+  --dry-run               件数（全体 / キャッシュ済み / 実行する分。対象外のセルがあれば、次の行に、その数）だけ表示して終了する（生成器は呼ばない）
 
 run のオプション:
   --resources <glob>      対象のリソース

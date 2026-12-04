@@ -80,6 +80,7 @@ export function LanguagePicker(props: LanguagePickerProps) {
 
   return (
     <Dialog
+      sizeKey="languages"
       title={`${props.title ?? "言語の表示"}（${visible.length} / ${languages.length}）`}
       className="lang-picker"
       onClose={props.onClose}

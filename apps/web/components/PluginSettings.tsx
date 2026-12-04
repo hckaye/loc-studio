@@ -233,19 +233,37 @@ function PluginForm({
   );
 }
 
-export function PluginSettingsPanel({ scope = "project" }: { scope?: PluginSettingsScope }) {
+/**
+ * プラグインの設定の欄。plugin を渡すと、そのプラグインの欄だけを出す（設定の画面は、プラグインごとに 1 ページ）。
+ * plugins（と onPlugins）を渡すと、一覧を自分では読み込まず、渡された一覧を使う（設定の画面が、左の一覧にも使うため）。
+ */
+export function PluginSettingsPanel({
+  scope = "project",
+  plugin,
+  plugins: given,
+  onPlugins,
+}: {
+  scope?: PluginSettingsScope;
+  plugin?: string;
+  plugins?: PluginSettingsInfo[] | null;
+  onPlugins?(next: PluginSettingsInfo[]): void;
+}) {
   const { api, info } = useStudio();
   const { reportError } = useToasts();
-  const [plugins, setPlugins] = useState<PluginSettingsInfo[] | null>(null);
+  const [loaded, setLoaded] = useState<PluginSettingsInfo[] | null>(null);
   const manage = canManage(info);
   const local = scope === "projectLocal";
+  const controlled = given !== undefined;
+  const plugins = controlled ? given : loaded;
+  const setPlugins = (next: PluginSettingsInfo[]) => (controlled ? onPlugins?.(next) : setLoaded(next));
 
   const load = useCallback(() => {
+    if (controlled) return;
     api
       .pluginSettings()
-      .then(setPlugins)
+      .then(setLoaded)
       .catch((err: unknown) => reportError(err, "プラグインの設定の読み込み"));
-  }, [api, reportError]);
+  }, [api, reportError, controlled]);
   useEffect(load, [load]);
 
   if (plugins === null) return <p className="muted small">読み込み中…</p>;
@@ -268,7 +286,9 @@ export function PluginSettingsPanel({ scope = "project" }: { scope?: PluginSetti
           {!manage.ok && ` ${manage.reason}。`}
         </p>
       )}
-      {plugins.map((p) => (
+      {plugins
+        .filter((p) => plugin === undefined || p.plugin === plugin)
+        .map((p) => (
         // 保存のあとは、保存された値から入力欄を作り直す。
         <PluginForm
           key={`${scope}:${p.plugin}:${JSON.stringify(p.items.map((i) => [i.key, i.stored, i.value, i.storedValue, i.localValue]))}`}

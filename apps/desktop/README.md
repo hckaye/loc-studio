@@ -44,6 +44,19 @@ npm run start:desktop  # electron .（フォルダを引数に渡すと、その
 
 画面は、プロジェクトを開いた・作ったあとで `window.locStudio.projectsChanged()` を呼び、main が「最近使ったプロジェクト」を作り直します。IPC は、内部サーバーのページからの呼び出しだけを受け付けます。
 
+## コマンドライン（loc-studio-cli）
+
+配布物には、コマンドライン（[docs/CLI.md](../../docs/CLI.md)）も入っています。配布物のフォルダの `loc-studio-cli.cmd`（macOS と Linux は `loc-studio-cli`）が、配布物の Electron を Node.js として動かし（`ELECTRON_RUN_AS_NODE=1`）、`resources/server/apps/cli/dist/index.js` を実行します。画面を出さずに、検証、進捗の取得、生成列の生成（結果は DB に残る）、条件に合う行の取得ができます。
+
+```bat
+loc-studio-cli.cmd validate --project C:\work\MyGame --json
+```
+
+- コマンドラインの本体（`apps/cli/dist`）は、`scripts/stage-server.mjs` が `build/server/apps/cli` に写します。依存は、内部サーバーと同じ `resources/server/node_modules` で解決します。
+- `scripts/after-pack.cjs` は、配布物に `apps/cli/dist/index.js` がなければ、梱包を失敗にします。
+- 起動のスクリプトは、`resources/loc-studio-cli.cmd` と `resources/loc-studio-cli` です（`package.json` の `extraFiles` で、配布物のフォルダの直下に置きます）。
+
+
 ## 配布物の作成
 
 ```
@@ -114,6 +127,10 @@ npm run check:desktop
 - 2026-12-01 に Windows 11（x64）で、0.6.0 の配布物（`loc-studio Setup 0.6.0.exe`、`loc-studio-0.6.0-win.zip`）を `npm run build:web` と `npm run dist:desktop` で作り、`npm run check:desktop`（42 項目）がすべて通りました。この版で足したプロジェクトのローカル設定（`loc-studio.local.json`）は、配布物そのものでは操作していません（本番ビルドのサーバーに対しては、`npm run check:browser` で確かめました）。インストーラーの実行は、この版でも確かめていません。
 - 同じ日に、0.7.0 の配布物（`loc-studio Setup 0.7.0.exe`、`loc-studio-0.7.0-win.zip`）を `npm run build:web` と `npm run dist:desktop` で作り、`npm run check:desktop`（42 項目）がすべて通りました。この版で作り直した設定の画面と、秘密情報の設定は、配布物そのものでは操作していません（本番ビルドのサーバーに対しては、`npm run check:browser` で確かめました）。インストーラーの実行は、この版でも確かめていません。
 
+- 2026-12-04 に Windows 11（x64）で、生成の生成し直しと「この実行だけの設定」、検証の結果を列で出す表示、設定の画面のページ分けを入れた配布物を `npm run build:web` と `npm run dist:desktop` で作り、`npm run check:desktop`（55 項目）を実行して、すべて通りました。確認の項目は、前の版と同じです（この版で足した画面の操作は、配布物では操作していません。`npm run check:browser` で確かめています）。同じ日に、版を 0.9.0 に上げた配布物（`loc-studio Setup 0.9.0.exe`、`loc-studio-0.9.0-win.zip`）を同じ手順で作り直し、`npm run check:desktop`（55 項目）を 2 回実行して、どちらもすべて通りました。インストーラーの実行は、この版でも確かめていません。
+
+- 2026-12-03 に Windows 11（x64）で、コマンドライン（`loc-studio-cli.cmd`）を入れた配布物を `npm run build:web` と `npm run dist:desktop` で作り、`npm run check:desktop`（55 項目）を実行して、すべて通りました。足した 13 項目は、リポジトリの外に写した配布物の `loc-studio-cli.cmd` で、`--help`、`plugins --json`、`validate --json`、`status --json` を実行できること、独自の JSON と言語コードのプロジェクト（`sample_projects/label-json`）で `generate` が逆翻訳を作って DB に残し、2 回目は生成器を呼ばないこと、`query` でその結果を読めること、LLM の判定の列も `generate` で作れて、判定が NG の行を `query` で取り出せることです。この配布物は、版を上げておらず、公開していません。
+
 コードを読んで確認しただけのことは次のとおりです。
 
 - `launch.mjs` が `server.js` を同じプロセスに読み込むこと。
@@ -121,6 +138,8 @@ npm run check:desktop
 - 2 つ目の起動にフォルダを渡すと、動いているウィンドウでそのプロジェクトを開くこと（メニューの「プロジェクトを開く…」と同じ道筋で画面に伝えます）。
 
 ## 確認していないこと
+
+- macOS と Linux の配布物に入れる、コマンドラインの起動のスクリプト（`resources/loc-studio-cli`）。書いただけで、動かしていません。
 
 - 0.2.0 のときの `check:desktop`（26 項目）が通った理由。そのときも配布物を一時フォルダに写して起動していて、依存が足りない配布物は開けないはずですが、通りました。いま同じ 0.2.0 の配布物で実行すると失敗します。当時、上の階層のどこかに `node_modules` があったのか、ほかの理由かは、特定できていません。
 - インストーラー（nsis）の実行。インストール、更新、アンインストールと、そのときにアプリの隣の `plugins` フォルダが残るかは試していません。

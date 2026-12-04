@@ -1,7 +1,7 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
 import type { ProjectConfig } from "@loc-studio/sdk";
-import type { ProjectInfo, SecretInfo, SettingInfo, WorkspaceApi } from "@loc-studio/server";
+import type { PluginSettingsInfo, ProjectInfo, SecretInfo, SettingInfo, WorkspaceApi } from "@loc-studio/server";
 import { Dialog } from "@/components/Dialog";
 import { useStudio, useToasts } from "@/components/context";
 import { canManage } from "@/lib/client/permissions";
@@ -61,7 +61,7 @@ const CATEGORIES: { id: Category; label: string; scopes: SettingsScope[] }[] = [
   { id: "plugins", label: "プラグインの設定", scopes: ["project", "projectLocal"] },
 ];
 
-/** プロジェクト設定の中の、見出しへの移動（左の一覧に出す）。 */
+/** プロジェクト設定のページ（左の一覧で、「プロジェクト設定」の下に並べる。1 つずつ、別のページとして出す）。 */
 const PROJECT_SECTIONS: { id: string; label: string; infra?: boolean }[] = [
   { id: "ps-sec-name", label: "プロジェクト名" },
   { id: "ps-sec-languages", label: "言語" },
@@ -89,6 +89,10 @@ export function SettingsDialog({ onClose, onThemeChange, infrastructure = true }
   const web = mode === "web";
   const [scope, setScope] = useState<SettingsScope>("project");
   const [category, setCategory] = useState<Category>("project");
+  // 種類ごとの、開いているページ（プロジェクト設定は項目、プラグインの設定はプラグインの名前）。覚えていなければ、先頭のページ。
+  const [pages, setPages] = useState<{ project?: string; plugins?: string }>({});
+  // 設定を宣言しているプラグイン（左の一覧に、プラグインごとのページとして並べる）。読み込むまでは null。
+  const [plugins, setPlugins] = useState<PluginSettingsInfo[] | null>(null);
   const [data, setData] = useState<SettingsData | null>(null);
   // 保存していない編集のある欄。閉じる前と、設定する場所や種類を移る前に確かめる（移ると欄が作り直され、編集が消えるため）。
   const unsaved = useUnsavedRegistry();
@@ -105,6 +109,12 @@ export function SettingsDialog({ onClose, onThemeChange, infrastructure = true }
       .catch((err: unknown) => reportError(err, "設定の読み込み"));
   }, [api, reportError]);
   useEffect(load, [load]);
+  useEffect(() => {
+    api
+      .pluginSettings()
+      .then(setPlugins)
+      .catch((err: unknown) => reportError(err, "プラグインの設定の読み込み"));
+  }, [api, reportError]);
 
   // Web モードでは、プロジェクトのフォルダの loc-studio.local.json を使わない。
   const scopes: { id: SettingsScope; label: string; title: string }[] = [
@@ -117,6 +127,21 @@ export function SettingsDialog({ onClose, onThemeChange, infrastructure = true }
   const categories = CATEGORIES.filter((c) => c.scopes.includes(scope));
   // 選んでいた種類が、その場所にないときは、先頭の種類を出す。
   const current: Category = categories.some((c) => c.id === category) ? category : categories[0]!.id;
+  const projectSections = PROJECT_SECTIONS.filter((s) => infrastructure || !s.infra);
+  const projectPage = projectSections.some((s) => s.id === pages.project) ? pages.project! : projectSections[0]!.id;
+  const pluginPage = plugins?.some((p) => p.plugin === pages.plugins) ? pages.plugins : plugins?.[0]?.plugin;
+  /** 左の一覧の、種類の下に並べるページ。 */
+  const subPages = (c: Category): { id: string; label: string; on: boolean }[] =>
+    c === "project"
+      ? projectSections.map((s) => ({ id: s.id, label: s.label, on: current === "project" && projectPage === s.id }))
+      : c === "plugins"
+        ? (plugins ?? []).map((p) => ({ id: p.plugin, label: p.plugin, on: current === "plugins" && pluginPage === p.plugin }))
+        : [];
+  const openPage = (c: "project" | "plugins", id: string) =>
+    guard("move", () => {
+      setCategory(c);
+      setPages((cur) => ({ ...cur, [c]: id }));
+    });
   const onSaved = (next: ProjectInfo) => {
     setInfo(next);
     if (!next.restricted) load();
@@ -124,6 +149,7 @@ export function SettingsDialog({ onClose, onThemeChange, infrastructure = true }
 
   return (
     <Dialog
+      sizeKey="settings"
       title="設定"
       className="settings-dialog"
       onClose={() => guard("close", onClose)}
@@ -172,23 +198,28 @@ export function SettingsDialog({ onClose, onThemeChange, infrastructure = true }
                 <button type="button" role="tab" id={`tab-cat-${c.id}`} aria-selected={current === c.id} aria-controls="settings-panel" className={`settings-nav-item${current === c.id ? " on" : ""}`} onClick={() => current !== c.id && guard("move", () => setCategory(c.id))}>
                   {c.label}
                 </button>
-                {c.id === "project" &&
-                  current === "project" &&
-                  PROJECT_SECTIONS.filter((s) => infrastructure || !s.infra).map((s) => (
-                    <button key={s.id} type="button" className="settings-nav-sub" title={`「${s.label}」の欄へ移ります`} onClick={() => document.getElementById(s.id)?.scrollIntoView?.({ block: "start" })}>
-                      {s.label}
-                    </button>
-                  ))}
+                {subPages(c.id).map((s) => (
+                  <button
+                    key={s.id}
+                    type="button"
+                    className={`settings-nav-sub${s.on ? " on" : ""}`}
+                    {...(s.on ? { "aria-current": "page" as const } : {})}
+                    title={`「${c.label}」の「${s.label}」のページを開きます`}
+                    onClick={() => !s.on && openPage(c.id as "project" | "plugins", s.id)}
+                  >
+                    {s.label}
+                  </button>
+                ))}
               </div>
             ))}
           </nav>
           <div className="settings-content" role="tabpanel" id="settings-panel" aria-labelledby={`tab-cat-${current}`}>
             {current === "plugins" ? (
-              <PluginSettingsPanel key={scope} scope={scope === "projectLocal" ? "projectLocal" : "project"} />
+              <PluginSettingsPanel key={`${scope}:${pluginPage ?? ""}`} scope={scope === "projectLocal" ? "projectLocal" : "project"} plugins={plugins} onPlugins={setPlugins} {...(pluginPage !== undefined ? { plugin: pluginPage } : {})} />
             ) : !data ? (
               <p className="muted small">読み込み中…</p>
             ) : current === "project" ? (
-              <ProjectSettings key={scope} scope={scope === "projectLocal" ? "projectLocal" : "project"} data={data} infrastructure={infrastructure} onSaved={onSaved} />
+              <ProjectSettings key={`${scope}:${projectPage}`} scope={scope === "projectLocal" ? "projectLocal" : "project"} section={projectPage} data={data} infrastructure={infrastructure} onSaved={onSaved} />
             ) : current === "secrets" ? (
               <SecretSettings key={scope} scope={scope} data={data} onSaved={onSaved} reload={load} />
             ) : scope === "user" ? (
@@ -282,6 +313,11 @@ const JSON_KEYS: Record<Exclude<keyof ProjectConfig, EditorKey>, { label: string
   review: { label: "レビューの転載先", admin: true, hint: "レビューの投稿を転載する先（targets）です。" },
   storage: { label: "共有 DB", admin: true, hint: "共有 DB の設定です。上の「共有 DB の場所」にない項目（driver、url、schema）は、ここで書きます。" },
   roles: { label: "役割", admin: true, hint: "役割の定義です（Web モード）。同梱の役割に足すか、同じ ID で置き換えます。" },
+  trust: {
+    label: "信頼の確認",
+    admin: true,
+    hint: '"always" と書くと、このプロジェクトを開くときに、プラグインと設定の信頼の確認をしません（開いただけで、プロジェクトのフォルダのコードが動きます）。省略か "prompt" なら、確認します。',
+  },
   editor: { label: "本文の編集画面", admin: false, hint: "編集画面で参照する言語と列、長さの数え方です。" },
   validation: { label: "検証の扱い", admin: false, hint: "完了を止める重さ（blockComplete）と、要再確認の印（recheck）です。" },
   localSettings: { label: "ローカル設定の既定値と固定", admin: false, hint: "利用者ごとの設定の、初期値（defaults）と固定（enforce）です。よく使う項目は、「一般」で編集できます。" },
@@ -326,11 +362,14 @@ function JsonKeyEditor({ label, value, disabled, onSave }: { label: string; valu
 
 function ProjectSettings({
   scope,
+  section,
   data,
   onSaved,
   infrastructure,
 }: {
   scope: "project" | "projectLocal";
+  /** 出すページ（PROJECT_SECTIONS の id）。そのページの項目だけを出す。 */
+  section: string;
   data: SettingsData;
   onSaved(info: ProjectInfo): void;
   infrastructure: boolean;
@@ -409,6 +448,8 @@ function ProjectSettings({
   return (
     <div className="settings-section">
       {!local && !manage.ok && <p className="hint-error">{manage.reason}</p>}
+      {section === "ps-sec-name" && (
+        <>
       <h3 className="section-title" id="ps-sec-name">
         プロジェクト名
         {mark("name")}
@@ -422,6 +463,10 @@ function ProjectSettings({
           </button>
         )}
       </div>
+        </>
+      )}
+      {section === "ps-sec-languages" && (
+        <>
       <h3 className="section-title" id="ps-sec-languages">
         言語
         {mark("languages")}
@@ -429,12 +474,18 @@ function ProjectSettings({
       <LanguagesEditor key={`languages-${JSON.stringify(p.languages)}`} languages={p.languages ?? []}
         columns={info.columns.filter((c) => c.kind !== "text" && c.kind !== "actions").map((c) => ({ id: c.id, label: columnLabel(c) }))}
         locked={locked("languages")} busy={busy} onSave={(languages) => save({ languages })} />
+        </>
+      )}
+      {section === "ps-sec-columns" && (
+        <>
       <h3 className="section-title" id="ps-sec-columns">
         列
         {mark("columns")}
       </h3>
       <ColumnsEditor key={`columns-${JSON.stringify(p.columns)}`} columns={p.columns} resolved={info.columns} available={available.columns} locked={locked("columns")} busy={busy} onSave={(columns) => save({ columns })} />
-      {infrastructure ? (
+        </>
+      )}
+      {section === "ps-sec-storage" && (infrastructure ? (
         <>
           <h3 className="section-title" id="ps-sec-storage">
             共有 DB の場所
@@ -480,13 +531,17 @@ function ProjectSettings({
           </h3>
           <p className="muted small">保存先、プラグインフォルダ、外部の接続先の設定は、サーバーの管理者だけが見たり変えたりできます。</p>
         </>
-      )}
+      ))}
+      {section === "ps-sec-validators" && (
+        <>
       <h3 className="section-title" id="ps-sec-validators">
         検証
         {mark("validators")}
       </h3>
       <ValidatorsEditor key={`validators-${JSON.stringify(p.validators)}`} validators={p.validators} available={available.validators} locked={locked("validators")} busy={busy} onSave={(validators) => save({ validators })} />
-      {infrastructure && (
+        </>
+      )}
+      {infrastructure && section === "ps-sec-formats" && (
         <>
           <h3 className="section-title" id="ps-sec-formats">
             CSV / TSV の列の対応
@@ -501,6 +556,10 @@ function ProjectSettings({
             busy={busy}
             onSave={(formats) => save({ formats })}
           />
+        </>
+      )}
+      {infrastructure && section === "ps-sec-plugindirs" && (
+        <>
           <h3 className="section-title" id="ps-sec-plugindirs">
             プラグインフォルダ
             {mark("pluginDirs")}
@@ -524,6 +583,8 @@ function ProjectSettings({
           </div>
         </>
       )}
+      {section === "ps-sec-others" && (
+        <>
       <h3 className="section-title" id="ps-sec-others">
         そのほかの項目（JSON）
       </h3>
@@ -560,6 +621,8 @@ function ProjectSettings({
           </details>
         );
       })}
+        </>
+      )}
     </div>
   );
 }

@@ -9,6 +9,7 @@ import type {
   ColumnDef,
   GlossaryTerm,
   EntryData,
+  GeneratorParamDef,
   Diagnostic,
   LanguageDef,
   LanguageId,
@@ -230,6 +231,11 @@ export interface CellInfo {
   basisHash?: string;
   /** 計算列のみ: 計算の問題（compute が返した error、または投げた例外のメッセージ）。 */
   error?: string;
+  /**
+   * 独自描画（列の renderer）のある列のセルで、値が空でない文字列のとき: 値を、そのリソースの記法で分けたトークン
+   * （用語集の用語の印を含む）。rows、rowDetail と、セルを返す書き込み（setText、setCell など）で入る。
+   */
+  tokens?: TextToken[];
 }
 
 export interface RowInfo {
@@ -578,15 +584,30 @@ export interface GenerateParams {
   filter?: RowFilter & { languages: LanguageId[] };
   /** 生成器の run に 1 回で渡す入力の数（1 以上の整数）。省略時は、生成器の batchSize（なければ 10）。 */
   batchSize?: number;
+  /** true なら、キャッシュ済みのセルも生成し直す（結果を、新しい結果で置き換える）。省略時は、キャッシュ済みのセルは実行しない。 */
+  force?: boolean;
+  /**
+   * この実行だけの値（生成器が params で宣言したキーと、その値）。生成器の options に重ねて渡す。
+   * 宣言にないキーや、種類の合わない値は invalid。
+   */
+  overrides?: Record<string, unknown>;
 }
 
-/** generate の結果。batchSize は、実行に使う（dryRun では、使うことになる）バッチサイズ。 */
+/**
+ * generate の結果。total は生成の対象のセル、cached はそのうち結果がキャッシュにあるセル、toRun は実行するセル
+ * （force なら total と同じ。そうでなければ total - cached）。skipped は、範囲の中で対象にならなかったセル
+ * （生成器の input が null を返したセルと、まとめての生成で、入力の bulk が false のセル）。
+ * batchSize は、実行に使う（dryRun では、使うことになる）バッチサイズ。
+ */
 export interface GenerateResult {
   jobId?: string;
   total: number;
   cached: number;
   toRun: number;
+  skipped: number;
   batchSize: number;
+  /** dryRun のときだけ: 生成器が宣言した、実行のたびに変えられる値（宣言がなければ、ない）。default は、変えなかったときに使う値。 */
+  params?: GeneratorParamDef[];
 }
 
 /** 登録済みの拡張のうち、設定の画面で選べるもの。 */

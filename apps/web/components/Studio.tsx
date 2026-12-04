@@ -17,7 +17,7 @@ import {
   type GridColumn,
 } from "@/lib/client/model";
 import { EMPTY_FILTERS, normalizeFilters, toRowFilter, type ToolbarFilters } from "@/lib/client/filters";
-import { densityOf, loadPrefs, prefsFromServer, savePrefs, type Favorite, type GridPrefs, type LastState, type SortState, type TreeViewState } from "@/lib/client/prefs";
+import { densityOf, issueDisplayOf, loadPrefs, prefsFromServer, savePrefs, type Favorite, type GridPrefs, type LastState, type SortState, type TreeViewState } from "@/lib/client/prefs";
 import { StudioProvider, useToasts } from "@/components/context";
 import { Grid, type CellMenuRequest, type CellOpenMode, type GridHandle, type Selection } from "@/components/grid/Grid";
 import { clampSelection, collapseSelection, isMultiSelection, selectedCellCount, selectedRows, singleSelection } from "@/components/grid/selection";
@@ -40,7 +40,8 @@ import { SettingsDialog } from "@/components/SettingsDialog";
 import { PluginsDialog } from "@/components/PluginsDialog";
 import { JobsIndicator, useJobs } from "@/components/Jobs";
 import { GenerateDialog, type GenerateRequest } from "@/components/GenerateDialog";
-import { Dialog } from "@/components/Dialog";
+import { Dialog, DialogSizeProvider } from "@/components/Dialog";
+import type { DialogSizeStore } from "@/lib/client/dialog-size";
 import { applyTheme } from "@/components/theme";
 import { SaveConflictsDialog, type SaveConflict } from "@/components/SaveConflictsDialog";
 import { PluginTrustDialog } from "@/components/PluginTrustDialog";
@@ -224,14 +225,17 @@ function StudioInner({
   const pins = useMemo(() => (prefs.pinnedLanguages ?? initialPins(info)).filter((id) => langIds.includes(id)), [prefs.pinnedLanguages, info, langIds]);
   const partialPins = useMemo(() => prefs.partialPins ?? initialPartialPins(info), [prefs.partialPins, info]);
   const density = densityOf(prefs.density);
+  const issueDisplay = issueDisplayOf(prefs.issueDisplay);
   const showDetail = prefs.showDetail ?? false;
   const widths = useMemo(() => prefs.widths ?? {}, [prefs.widths]);
   const [viewportWidth, setViewportWidth] = useState(0);
 
   const layout = useMemo(
-    () => buildLayout({ info, visibleLanguages, pinnedLanguages: pins, partialPins, widths, viewportWidth, hiddenColumns }),
-    [info, visibleLanguages, pins, partialPins, widths, viewportWidth, hiddenColumns],
+    () => buildLayout({ info, visibleLanguages, pinnedLanguages: pins, partialPins, widths, viewportWidth, hiddenColumns, issueColumn: issueDisplay === "column" }),
+    [info, visibleLanguages, pins, partialPins, widths, viewportWidth, hiddenColumns, issueDisplay],
   );
+  // 検索結果の表示に出す列（設定の列だけ。検証の列は、表だけに出す）。
+  const searchColumns = useMemo(() => layout.all.filter((c) => c.kind !== "issues"), [layout.all]);
 
   // ---- ツリーとリソース
   const [tree, setTree] = useState<TreeNodeInfo[]>([]);
@@ -239,23 +243,28 @@ function StudioInner({
   const [treeLoaded, setTreeLoaded] = useState(false);
   const [resourceId, setResourceId] = useState<string | undefined>();
   const [statsToken, setStatsToken] = useState(0);
+  // 読み込んでいないプラグイン（信頼の確認を待っているもの）があるか。ツリーの読み込みの失敗の伝え方に使う。
+  const untrustedRef = useRef(!web && info.untrustedPlugins > 0);
+  untrustedRef.current = !web && info.untrustedPlugins > 0;
   const loadTree = useCallback(async () => {
     try {
       const t = await api.tree();
       setTree(t);
       setTreeLoaded(true);
+      // リソースをまだ開いていなければ、前回開いていたリソース（まだあれば）か、最初のリソースを開く。
+      // 最初の読み込みが失敗したあと（ツリーを出すプラグインを、まだ信頼していなかったときなど）に読めたときも、ここで開く。
+      const wanted = lastRef.current.resourceId;
+      setResourceId((cur) => cur ?? (wanted !== undefined && findNode(t, wanted) ? wanted : firstResource(t)));
       return t;
     } catch (err) {
-      reportError(err, "ツリーの読み込み");
+      // 信頼の確認を待っているプラグインがあるあいだは、ツリーやフォーマットがまだ読み込まれていないための失敗でありうる。
+      // 確認の窓と、上の案内がそのことを伝えているので、失敗の通知は重ねない（信頼すると、読み直す）。
+      if (!untrustedRef.current) reportError(err, "ツリーの読み込み");
       return undefined;
     }
   }, [api, reportError]);
   useEffect(() => {
-    void loadTree().then((t) => {
-      // 前回開いていたリソースがまだあれば、それを開く。
-      const wanted = lastRef.current.resourceId;
-      if (t) setResourceId((cur) => cur ?? (wanted !== undefined && findNode(t, wanted) ? wanted : firstResource(t)));
-    });
+    void loadTree();
   }, [loadTree]);
 
   // テーマ（ローカル設定 ui.theme。info.localSettings に解決済みの値がある）
@@ -400,7 +409,7 @@ function StudioInner({
       .catch((err: unknown) => reportError(err, "プロジェクトの読み直し"));
   }, [resumeToken, api, web, refreshAll, reportError]);
   useEffect(() => {
-    const t = setInterval(() => {
+    const poll = () => {
       if (document.visibilityState === "hidden") return;
       api
         .changes({ since: seqRef.current.changeSeq })
@@ -415,7 +424,11 @@ function StudioInner({
           if (isRpcError(err, "network")) console.warn(err);
           else reportError(err, "変更の確認");
         });
-    }, POLL_MS);
+    };
+    // 開いた直後に 1 回確かめて、比べる基準（この PC での変更の番号）を取っておく。
+    // 最初の確認を数秒後まで待つと、そのあいだの変更（開いてすぐに設定を保存した、など）に気づけない。
+    poll();
+    const t = setInterval(poll, POLL_MS);
     return () => clearInterval(t);
   }, [api, refreshAll, reportError]);
 
@@ -751,6 +764,21 @@ function StudioInner({
 
   // ---- 言語の表示とピン
   const updatePrefs = useCallback((patch: Partial<GridPrefs>) => setPrefs((p) => ({ ...p, ...patch })), []);
+  // ダイアログの大きさ（利用者が端をドラッグして変えたもの）も、画面の状態として覚える。
+  const dialogSizes = useMemo<DialogSizeStore>(
+    () => ({
+      // 形の確かめ（古い状態、壊れた状態）は、ダイアログの側でする。
+      get: (key) => prefsRef.current.dialogSizes?.[key],
+      set: (key, size) =>
+        setPrefs((p) => {
+          const next = { ...(p.dialogSizes ?? {}) };
+          if (size) next[key] = size;
+          else delete next[key];
+          return { ...p, dialogSizes: next };
+        }),
+    }),
+    [],
+  );
   const togglePin = useCallback(
     (lang: string, part?: "pinned" | "rest") => {
       const nextPartial = { ...partialPins };
@@ -889,6 +917,8 @@ function StudioInner({
     (gc: GridColumn) =>
       info.actions.filter(
         (a) =>
+          // 検証の列は、設定の列ではないので、列のアクションを出さない。
+          gc.kind !== "issues" &&
           a.target === "column" &&
           (!a.columns || a.columns.includes(gc.col.id)) &&
           (!a.languages || gc.language === undefined || a.languages.includes(gc.language)),
@@ -915,6 +945,7 @@ function StudioInner({
   const textCol = textColumnOf(info);
 
   return (
+    <DialogSizeProvider value={dialogSizes}>
     <div className="app">
       <header className="topbar">
         <div className="brand" title={info.root}>
@@ -992,6 +1023,8 @@ function StudioInner({
             onOpenLanguages={() => setLangPicker(true)}
             density={density}
             onDensity={(d) => updatePrefs({ density: d })}
+            issueDisplay={issueDisplay}
+            onIssueDisplay={(d) => updatePrefs({ issueDisplay: d })}
             unsaved={currentUnsaved}
             onSave={() => void save()}
             showDetail={showDetail}
@@ -1100,7 +1133,7 @@ function StudioInner({
               <SearchView
                 filter={rowFilter}
                 languages={visibleLanguages}
-                columns={layout.all}
+                columns={searchColumns}
                 groupBy={groupBy}
                 onGroupBy={setGroupBy}
                 refreshToken={statsToken}
@@ -1258,7 +1291,7 @@ function StudioInner({
       )}
       {cellView && resourceId && (
         <CellViewDialog
-          key={`${cellView.gc.cellId}:${typeof cellView.mode === "string" ? cellView.mode : cellView.mode.renderer}`}
+          key={`${cellView.gc.cellId}:${typeof cellView.mode === "string" ? cellView.mode : "cards" in cellView.mode ? "cards" : cellView.mode.renderer}`}
           resourceId={resourceId}
           rowIndex={cellView.rowIndex}
           total={rows.total}
@@ -1414,6 +1447,7 @@ function StudioInner({
       )}
       {confirmDiscardAll && resourceId && (
         <Dialog
+          sizeKey="discard-all"
           title="未保存の変更をすべて取り消しますか？"
           className="small-dialog"
           onClose={() => setConfirmDiscardAll(false)}
@@ -1441,7 +1475,7 @@ function StudioInner({
         </Dialog>
       )}
       {problemsOpen && (
-        <Dialog title="警告とエラー" className="small-dialog wide" onClose={() => setProblemsOpen(false)}>
+        <Dialog sizeKey="problems" title="警告とエラー" className="small-dialog wide" onClose={() => setProblemsOpen(false)}>
           {problemCount === 0 && <p className="muted">問題はありません。</p>}
           <ul className="plain-list">
             {info.pluginErrors.map((e, i) => (
@@ -1466,6 +1500,7 @@ function StudioInner({
       )}
       {!textCol && <div className="hint-error pad">本文の列（kind: "text"）が設定にありません。</div>}
     </div>
+    </DialogSizeProvider>
   );
 }
 

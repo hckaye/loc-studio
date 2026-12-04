@@ -1,0 +1,17 @@
+[
+  {
+    "label": "GATE_GUARD",
+    "languages": [
+      { "kind": "Japanese", "text": "{王都|おうと}に{入|はい}るには、<b>{通行証|つうこうしょう}</b>が{要|い}る。", "status": "approved", "modifiedAt": "2026-11-22T09:00:00.000Z" },
+      { "kind": "Korean", "text": "왕도에 들어가려면 <b>통행증</b>이 필요하다.", "status": "approved", "modifiedAt": "2026-11-25T08:00:00.000Z" },
+      { "kind": "English", "text": "You need a <b>pass</b> to enter the Royal Capital.", "status": "approved", "modifiedAt": "2026-11-23T02:00:00.000Z" }
+    ]
+  },
+  {
+    "label": "GATE_THANKS",
+    "languages": [
+      { "kind": "Japanese", "text": "ありがとう。{気|き}をつけて。", "status": "approved", "modifiedAt": "2026-11-22T09:02:00.000Z" },
+      { "kind": "English", "text": "", "status": "todo" }
+    ]
+  }
+]

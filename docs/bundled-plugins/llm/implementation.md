@@ -49,7 +49,9 @@ export function llmPlugin(setup: PluginSetupContext): Plugin {
 | 関数 | すること |
 | --- | --- |
 | `textOption(value)` | 空でない文字列（空白だけでない）なら、その値。それ以外は `undefined` |
-| `resolveChatOptions(id, options)` | 接続に使う options（`endpoint`、`model`、`apiKeySecret`、`temperature`、`timeoutMs`）を読む。`endpoint` と `model` がなければ、直し方を書いた例外 |
+| `resolveChatOptions(id, options, settings?)` | 接続に使う options（`endpoint`、`model`、`apiKeySecret`、`temperature`、`timeoutMs`）を読む。`endpoint` と `model` がなければ、直し方を書いた例外。`settings` を渡すと、推論の強さ（`effortOf`）も読む |
+| `effortOf(options, settings)` | 推論の強さ。`options` の `reasoningEffort`、なければプラグインの設定の値。`low` / `medium` / `high` のどれでもなければ `undefined`（指定しない） |
+| `chatParams(options, settings)` | 実行のたびに変えられる値（`Generator.params`）のうち、モデル（`options` の `models` があるときだけ）と、推論の強さの宣言 |
 | `chat(id, opts, messages, ctx)` | 1 回の要求を送り、`choices[0].message.content`（前後の空白を除いたもの）と、結果に残す情報（応答の `model` と `usage`）を返す |
 | `parseJsonReply(id, content)` | モデルの返事から JSON を読む。コードの囲みと、前後の文章を除く |
 | `itemsById(id, reply, count)` | まとめて送った返事を、`id`（1 から `count`）の順の配列にする。配列でない、`id` が足りない、同じ `id` が 2 回あるときは例外 |
@@ -59,7 +61,7 @@ export function llmPlugin(setup: PluginSetupContext): Plugin {
 1. URL を作る（`endpoint` の末尾の `/` を除いて、`/chat/completions` を付ける）。
 2. 中断の合図を作る。制限時間の合図（`AbortSignal.timeout`）と、呼び出し側の合図（`ctx.signal`。あれば）を、`AbortSignal.any` で 1 つにする。
 3. 秘密情報（`ctx.secrets.get(opts.apiKeySecret)`）があれば、`Authorization: Bearer …` を付ける。
-4. `ctx.host.fetch` で POST する。本文は `{ model, temperature, messages }`。
+4. `ctx.host.fetch` で POST する。本文は `{ model, temperature, messages }`。推論の強さを指定したときは、`reasoning_effort` を足す。
 5. 失敗を、原因ごとの例外にする。呼び出し側が中断していれば、元の例外をそのまま投げる。制限時間なら「… が 60000ms 以内に応答しませんでした。」（数は `timeoutMs`）、それ以外は「… への接続に失敗しました: 理由」。
 6. 応答が 2xx でなければ、ステータスと、本文の先頭 300 文字（`BODY_PREVIEW_LENGTH`）を入れた例外。JSON でない応答、`content` のない応答も例外。
 
@@ -123,6 +125,7 @@ npx vitest run packages/server/src/llm.test.ts     # サービス層を通した
 ## 変えるときに揃えるもの
 
 - **プロンプトの既定や、返事の形の指示を変える。** 生成器の `version` を上げるかを決めます。`llm.evaluate` は、プロンプトが `cacheParams` に入っているので、既定を変えると、既定のまま使っているプロジェクトの結果が「変更あり」になります。`llm.translate` は、既定のプロンプトを鍵に入れていないので、既定を変えても「変更あり」にはなりません。生成し直させたいときは、`version` を上げます。返事の形の指示（`BATCH_FORMAT` など）は鍵に入らないので、結果が変わる変更なら `version` を上げます。
+- **実行のたびに変えられる値を足す。** 生成器の `params` の宣言に足し、キーを `options` と同じにします（変えた値は `options` に重なって届くので、`options` を先に、プラグインの設定をあとに読みます）。結果が変わる値は `cacheParams` か入力に入れます。実行する人に変えさせてはいけない値（接続先）は、宣言しません。期待する宣言を書き下したテスト（`translate.test.ts` の「実行のたびに変えられる値と、推論の強さ」）と、[settings.md](settings.md#この実行だけ変えられる値) の表を直します。
 - **options を足す。** 結果が変わる値なら `cacheParams` に入れ、API キーのように結果を変えない値は入れません。[settings.md](settings.md) と、[CONFIG.md の接続先の表](../../CONFIG.md#接続先generators-の-options)を直します。外部の接続先を決める値は、プラグインの設定には置かず、生成器の `options` に置きます。
 - **秘密情報の名前や説明を変える。** `index.ts` の `secrets` の宣言（設定の画面の「秘密情報」に出る名前と説明）と、`chat.ts` の既定の名前 `DEFAULT_API_KEY_SECRET` は同じ定数を使っています。表示名と説明を変えたら、期待する一覧を書き下したテスト（`packages/server/src/project-local.test.ts` の「秘密情報の一覧」）と、[guide.md](guide.md)、[settings.md](settings.md) を直します。
 - **プラグインの設定の項目を足す。** `index.ts` の `settings` に宣言を足し、生成器の中で `settings.get` で読みます。[settings.md](settings.md) の表と、期待する宣言を書き下したテスト（`translate.test.ts` の「生成器 2 つ、列 2 つ、設定 7 つを公開する」）を直します。

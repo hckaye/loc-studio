@@ -1,5 +1,5 @@
 import type { Plugin, PluginSetupContext } from "@loc-studio/sdk";
-import { DEFAULT_API_KEY_SECRET } from "./chat.js";
+import { DEFAULT_API_KEY_SECRET, EFFORT_OPTIONS, EFFORT_SETTING } from "./chat.js";
 import { createEvaluateGenerator, DEFAULT_EVALUATE_PROMPT, EVALUATE_ID } from "./evaluate.js";
 import { createTranslateGenerator, DEFAULT_TRANSLATE_GLOSSARY_PROMPT, DEFAULT_TRANSLATE_PROMPT, DEFAULT_TRANSLATE_TO, TRANSLATE_ID } from "./translate.js";
 
@@ -71,6 +71,15 @@ export function llmPlugin(setup: PluginSetupContext): Plugin {
         type: "string",
         multiline: true,
         default: DEFAULT_EVALUATE_PROMPT,
+      },
+      {
+        key: EFFORT_SETTING,
+        label: "推論の強さ（effort）",
+        description:
+          "機械翻訳と翻訳の評価で、モデルに求める推論の強さ（要求の reasoning_effort）です。「指定しない」では、要求に書きません。生成器の options に reasoningEffort があれば、そちらを使います。変えると、生成済みの結果は「変更あり」になります。",
+        type: "enum",
+        options: EFFORT_OPTIONS,
+        default: "default",
       },
     ],
     secrets: [

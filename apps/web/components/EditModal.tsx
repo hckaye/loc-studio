@@ -393,6 +393,7 @@ export function EditModal(props: EditModalProps) {
 
   return (
     <Dialog
+      sizeKey="edit"
       title={title}
       ariaLabel="本文の編集"
       className="edit-modal"
@@ -706,6 +707,7 @@ export function EditModal(props: EditModalProps) {
       )}
       {draftConflict && row && (
         <Dialog
+          sizeKey="edit-conflict"
           title="ほかの人が先にこのセルを変更しました"
           className="small-dialog wide"
           onClose={() => setDraftConflict(null)}

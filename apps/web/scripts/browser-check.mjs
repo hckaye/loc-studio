@@ -235,6 +235,26 @@ async function shot(name) {
   mkdirSync(SHOTS, { recursive: true });
   writeFileSync(path.join(SHOTS, `${name}.png`), Buffer.from(r.data, "base64"));
 }
+/**
+ * 設定の画面の、左の一覧のページ（プロジェクト設定の項目、プラグイン）を開く。
+ * 保存の直後は、設定を読み直すまで、欄に保存していない変更が残ることがある（移る前の確認が出る）。そのときは、編集に戻って、もう一度試す。
+ */
+async function settingsPage(name) {
+  const item = `[...document.querySelectorAll('[role="dialog"] .settings-nav-sub')].find((b) => b.textContent.trim() === ${JSON.stringify(name)})`;
+  const confirm = `document.querySelector('[role="alertdialog"][aria-label="保存していない変更の確認"]')`;
+  for (let attempt = 0; ; attempt++) {
+    await until(`(() => { const el = ${item}; if (!el) return false; if (el.getAttribute("aria-current") !== "page") el.click(); return true; })()`, `設定の「${name}」のページを押す`);
+    try {
+      await until(`${item}?.getAttribute("aria-current") === "page" || !!${confirm}`, `設定の「${name}」のページが開く`);
+    } catch (err) {
+      if (attempt >= 5) throw err;
+    }
+    if (await evaluate(`${item}?.getAttribute("aria-current") === "page"`)) return;
+    if (attempt >= 5) throw new Error(`設定の「${name}」のページを開けませんでした（保存していない変更の確認が出たまま）`);
+    await evaluate(`[...(${confirm}?.querySelectorAll("button") ?? [])].find((b) => b.textContent.trim() === "編集に戻る")?.click(), true`);
+    await new Promise((r) => setTimeout(r, 300));
+  }
+}
 const click = (finder, what) => until(`(() => { const el = ${finder}; if (!el || el.disabled) return false; el.click(); return true; })()`, `${what} を押す`);
 const fileHas = (text) => readFileSync(UI_FILE, "utf8").includes(text);
 const untilFile = async (cond, what) => {
@@ -273,6 +293,8 @@ let webServer;
 let firstServer;
 let llmServer;
 let viewServer;
+let labelServer;
+let labelMock;
 let mockLlm;
 let exitCode = 1;
 try {
@@ -692,7 +714,22 @@ try {
     };
     const original = readConfig();
     await click(`__t.button(/^設定$/)`, "設定");
+    await until(`!!${settings}?.querySelector("#ps-name")`, "設定の画面の、最初のページ（プロジェクト名）が出る");
+    // プロジェクト設定は、項目ごとに別のページ。最初のページには、ほかの項目の欄は出ていない。
+    check(
+      (await evaluate(`[!!__t.labeled("ko の表示名", ${settings}), !!${settings}.querySelector("#ps-mapping-key"), !!__t.button(/^検証を保存$/, ${settings})]`)).every((x) => x === false),
+      "設定の画面は、項目ごとに別のページで、開いたページの項目だけを出す（最初は、プロジェクト名だけ）",
+    );
+    const pageNames = await evaluate(`[...${settings}.querySelectorAll(".settings-nav-group")].map((g) => [g.querySelector('[role="tab"]').textContent.trim(), [...g.querySelectorAll(".settings-nav-sub")].map((b) => b.textContent.trim())])`);
+    check(
+      JSON.stringify(pageNames.find((g) => g[0] === "プロジェクト設定")?.[1]) === JSON.stringify(["プロジェクト名", "言語", "列", "共有 DB の場所", "検証", "CSV / TSV の列の対応", "プラグインフォルダ", "そのほかの項目（JSON）"]) &&
+        (pageNames.find((g) => g[0] === "プラグインの設定")?.[1] ?? []).includes("browser-check-settings"),
+      "左の一覧は、種類の下に、ページを並べる（プロジェクト設定は項目ごと、プラグインの設定はプラグインごと）",
+      pageNames,
+    );
+    await settingsPage("言語");
     await until(`!!__t.labeled("ko の表示名", ${settings})`, "設定の画面に、言語の編集が出る");
+    check((await evaluate(`!!${settings}.querySelector("#ps-name")`)) === false, "ページを移ると、前のページの項目（プロジェクト名）は出ない");
     // 言語を足す。
     await evaluate(`__t.setValue(__t.labeled("追加する言語の ID"), "fr"), __t.setValue(__t.labeled("追加する言語の表示名"), "フランス語"), true`);
     await click(`__t.button(/^言語を追加$/, ${settings})`, "言語を追加");
@@ -703,9 +740,11 @@ try {
     check((await evaluate(`document.querySelectorAll('[role="dialog"]').length`)) === 1 && (await rpc("info", {}))?.restricted !== true, "基盤の項目のある設定ファイルを画面から変えても、信頼の確認は出ない（自分の変更なので）");
     check((await rpc("info", {}))?.languages?.some((l) => l.id === "fr") === true, "足した言語が、読み直したプロジェクトに入っている");
     // 列の対応: 足した言語の本文の列を決める。
+    await settingsPage("CSV / TSV の列の対応");
     const frHeader = `${settings}.querySelector("#ps-mapping-text-fr")`;
     await until(`!!${frHeader}`, "列の対応に、足した言語の欄が出る");
     check((await evaluate(`${settings}.querySelector("#ps-mapping-key").value + "/" + ${settings}.querySelector("#ps-mapping-text-ko").value`)) === "ID/KR", "列の対応の欄に、いまの設定（キーは ID、韓国語は KR）が入っている");
+    await until(`__t.all("#ps-mapping-headers option").map((o) => o.value).includes("MaxLen")`, "見出しの候補が読み込まれる");
     check((await evaluate(`__t.all("#ps-mapping-headers option").map((o) => o.value).includes("MaxLen")`)) === true, "見出しの候補に、ファイルの見出しが出る（MaxLen など）");
     await evaluate(`__t.setValue(${frHeader}, "FR"), true`);
     await click(`__t.button(/^列の対応を保存$/, ${settings})`, "列の対応を保存");
@@ -714,6 +753,8 @@ try {
     check(mapped.options.text.fr === "FR" && mapped.options.key === "ID" && mapped.options.text.ko === "KR" && mapped.options.columns.maxLength === "MaxLen", "列の対応を保存すると、formats のオプションに書かれ、ほかのオプションは残る", mapped);
     check((await evaluate(`document.querySelectorAll('[role="dialog"]').length`)) === 1 && (await rpc("info", {}))?.restricted !== true, "列の対応（基盤の項目）を画面から変えても、信頼の確認は出ない");
     // 列: 表示名を変える。
+    await settingsPage("列");
+    await until(`!!__t.labeled("列 due の表示名", ${settings})`, "列のページ");
     await evaluate(`__t.setValue(__t.labeled("列 due の表示名", ${settings}), "締め切り"), true`);
     await click(`__t.button(/^列を保存$/, ${settings})`, "列を保存");
     await saved("列");
@@ -721,6 +762,7 @@ try {
     check((await rpc("info", {}))?.columns?.find((c) => c.id === "due")?.label === "締め切り", "変えた表示名が、読み直したプロジェクトに入っている");
     // 検証: 1 つ消して、足し直す。
     const validatorCount = original.validators.length;
+    await settingsPage("検証");
     await click(`__t.button(/^未翻訳（5 番目）を削除$/, ${settings})`, "未翻訳の検証を削除");
     await click(`__t.button(/^検証を保存$/, ${settings})`, "検証を保存");
     await saved("検証");
@@ -732,19 +774,35 @@ try {
     await saved("検証（足し直す）");
     check(readConfig().validators.at(-1) === "builtin.untranslated" && readConfig().validators.length === validatorCount, "登録済みの検証を選んで足すと、設定ファイルの validators に書かれる", readConfig().validators);
     // あとの確認のために、足した言語と列の対応、列の表示名を戻す。
+    await settingsPage("CSV / TSV の列の対応");
+    await until(`!!${frHeader}`, "列の対応のページ");
     await evaluate(`__t.setValue(${frHeader}, ""), true`);
     await click(`__t.button(/^列の対応を保存$/, ${settings})`, "列の対応を保存（戻す）");
     await saved("列の対応（戻す）");
+    await settingsPage("言語");
     await click(`__t.button(/^fr を削除$/, ${settings})`, "fr を削除");
     await click(`__t.button(/^言語を保存$/, ${settings})`, "言語を保存（戻す）");
     await saved("言語（戻す）");
+    await settingsPage("列");
+    await until(`!!__t.labeled("列 due の表示名", ${settings})`, "列のページ");
     await evaluate(`__t.setValue(__t.labeled("列 due の表示名", ${settings}), "期日"), true`);
     await click(`__t.button(/^列を保存$/, ${settings})`, "列を保存（戻す）");
     await saved("列（戻す）");
     const restored = readConfig();
     check(JSON.stringify(restored.languages) === JSON.stringify(original.languages) && JSON.stringify(restored.formats) === JSON.stringify(original.formats) && JSON.stringify(restored.columns) === JSON.stringify(original.columns), "言語を消し、列の対応と表示名を戻すと、設定ファイルの languages / formats / columns が元の内容に戻る", { languages: restored.languages, formats: restored.formats });
     // 保存していない変更があるまま閉じると、確かめる。
+    await settingsPage("言語");
+    await until(`!!__t.labeled("ko の表示名", ${settings})`, "言語のページ");
     await evaluate(`__t.setValue(__t.labeled("ko の表示名", ${settings}), "韓国語（変更）"), true`);
+    // ほかのページに移るときも、確かめる（移ると、欄が作り直されるため）。
+    await click(`[...${settings}.querySelectorAll(".settings-nav-sub")].find((b) => b.textContent.trim() === "列")`, "「列」のページ（保存していない変更あり）");
+    await until(`!!document.querySelector('[role="alertdialog"][aria-label="保存していない変更の確認"]')`, "移る前の確認が出る");
+    check(
+      (await evaluate(`document.querySelector('[role="alertdialog"][aria-label="保存していない変更の確認"]').textContent`)).includes("保存していない変更があります（言語）。破棄して移りますか？") &&
+        (await evaluate(`!!__t.labeled("ko の表示名", ${settings})`)) === true,
+      "保存していない変更があるまま、ほかのページに移ろうとすると、移る前に確かめる（まだ移っていない）",
+    );
+    await click(`__t.button(/^編集に戻る$/)`, "編集に戻る（ページの移動）");
     await click(`__t.all("button", ${settings}).find((b) => __t.name(b) === "閉じる")`, "設定を閉じる（保存していない変更あり）");
     await until(`!!document.querySelector('[role="alertdialog"][aria-label="保存していない変更の確認"]')`, "確認が出る");
     check((await evaluate(`document.querySelector('[role="alertdialog"][aria-label="保存していない変更の確認"]').textContent`)).includes("保存していない変更があります（言語）。破棄して閉じますか？"), "保存していない変更があるまま閉じると、欄の名前を添えて確かめる");
@@ -997,7 +1055,17 @@ try {
     await click(`__t.button(/^設定$/)`, "設定");
     await until(`!!${settings}`, "設定の画面");
     await click(`__t.all('[role="tab"]', ${settings}).find((t) => t.textContent.trim() === "プラグインの設定")`, "「プラグインの設定」のタブ");
+    // プラグインの設定は、プラグインごとに別のページ（1 画面に、すべてのプラグインを並べない）。
+    await until(`document.querySelectorAll('[role="dialog"] section.plugin-settings').length === 1`, "プラグインの設定は、1 つのプラグインのページだけが出る");
+    const pluginPages = await evaluate(`[...${settings}.querySelectorAll(".settings-nav-group")].find((g) => g.querySelector('[role="tab"]').textContent.trim() === "プラグインの設定") ? [...[...${settings}.querySelectorAll(".settings-nav-group")].find((g) => g.querySelector('[role="tab"]').textContent.trim() === "プラグインの設定").querySelectorAll(".settings-nav-sub")].map((b) => [b.textContent.trim(), b.getAttribute("aria-current")]) : []`);
+    check(
+      pluginPages.length >= 2 && pluginPages.filter((p) => p[1] === "page").length === 1 && pluginPages[0][1] === "page",
+      "「プラグインの設定」を開くと、先頭のプラグインのページが出て、左の一覧で、そのプラグインが選ばれている",
+      pluginPages,
+    );
+    await settingsPage("browser-check-settings");
     await until(`!!${pluginForm}`, "設定を宣言したプラグインの欄が出る");
+    check((await evaluate(`document.querySelectorAll('[role="dialog"] section.plugin-settings').length`)) === 1, "プラグインのページには、そのプラグインの欄だけが出る");
     const fields = await evaluate(`(() => {
       const form = ${pluginForm};
       return [...form.querySelectorAll("input, select")].map((el) => [el.tagName === "SELECT" ? "select" : el.type, el.type === "checkbox" ? el.checked : el.value, el.placeholder ?? ""]);
@@ -1463,6 +1531,7 @@ try {
     await click(`__t.button(/^設定$/)`, "設定");
     await until(`!!${settings}`, "設定の画面");
     await click(`__t.all('[role="tab"]', ${settings}).find((t) => t.textContent.trim() === "プラグインの設定")`, "「プラグインの設定」のタブ");
+    await settingsPage("@loc-studio/plugin-llm");
     await until(`!!${llmForm}`, "LLM のプラグインの設定の欄が出る");
     const promptField = field("機械翻訳: プロンプト");
     check((await evaluate(`${promptField}?.tagName`)) === "TEXTAREA", "プロンプトは、複数行の入力欄で編集できる");
@@ -1476,8 +1545,9 @@ try {
           "機械翻訳: 用語集の指示",
           "翻訳の評価: 比べる原文の言語",
           "翻訳の評価: プロンプト",
+          "推論の強さ（effort）",
         ]),
-      "訳し先、機械翻訳のプロンプト、用語集の 3 つ、比べる原文の言語、評価のプロンプトの欄が出る",
+      "訳し先、機械翻訳のプロンプト、用語集の 3 つ、比べる原文の言語、評価のプロンプト、推論の強さの欄が出る",
     );
     await click(`__t.button(/^既定の文章を入力欄に入れる$/, ${llmForm})`, "既定の文章を入力欄に入れる");
     await until(`${promptField}.value.startsWith("ユーザーが送る文章を{to}に翻訳してください。")`, "既定のプロンプトが入力欄に入る");
@@ -1767,6 +1837,718 @@ export default {
     check(viewErrors.length === 0, "操作の途中で、失敗の通知は出ていない", viewErrors);
   }
 
+  console.log("== サンプルプロジェクト label-json（独自の JSON と言語コード、単語帳、逆翻訳、レビュー） ==");
+  {
+    // sample_projects/label-json を写して開く。逆翻訳の接続先だけを、サンプルに入っている「逆翻訳のまね」のサーバーにする。
+    // 言語の ID は、プロジェクト独自のコード（Japanese、Korean、British、English、Spanish、Chinese、Taiwanese）。
+    const jproject = path.join(tmp, "label-json");
+    cpSync(path.join(repoRoot, "sample_projects", "label-json"), jproject, { recursive: true });
+    const mockPort = await freePort();
+    const jrequests = [];
+    const jjudges = [];
+    /** 模擬 LLM が受けた要求ごとの、モデルと推論の強さ（PARAMS の行）。 */
+    const jparams = [];
+    labelMock = spawn(process.execPath, [path.join(jproject, "mock-llm", "server.mjs"), "--port", String(mockPort)], { stdio: ["ignore", "pipe", "pipe"] });
+    let mockOut = "";
+    labelMock.stdout.on("data", (d) => {
+      mockOut += d;
+      for (;;) {
+        const nl = mockOut.indexOf("\n");
+        if (nl < 0) break;
+        const line = mockOut.slice(0, nl);
+        mockOut = mockOut.slice(nl + 1);
+        if (line.startsWith("REQUEST ")) jrequests.push(JSON.parse(line.slice("REQUEST ".length)));
+        if (line.startsWith("JUDGE ")) jjudges.push(JSON.parse(line.slice("JUDGE ".length)));
+        if (line.startsWith("PARAMS ")) jparams.push(JSON.parse(line.slice("PARAMS ".length)));
+      }
+    });
+    {
+      const file = path.join(jproject, "loc-studio.project.json");
+      const config = JSON.parse(readFileSync(file, "utf8"));
+      config.generators.backJa.options.endpoint = `http://127.0.0.1:${mockPort}/v1`;
+      config.generators.judge.options.endpoint = `http://127.0.0.1:${mockPort}/v1`;
+      // サンプルは信頼の確認をしない設定（trust: "always"）。ここでは外して、確認してから開く流れを通す
+      // （ツリーをプラグインが出すプロジェクトで、信頼したあとに最初のリソースが開くこと）。確認しない設定は、この節の最後で確かめる。
+      delete config.trust;
+      writeFileSync(file, JSON.stringify(config, null, 2));
+    }
+    const CH1_FILE = path.join(jproject, "texts", "scenario", "chapter01.json");
+    const jport = await freePort();
+    const jbase = `http://127.0.0.1:${jport}`;
+    const jenv = { ...process.env, NODE_ENV: "production", PORT: String(jport), LOC_STUDIO_MODE: "local", LOC_STUDIO_LOCAL_TOKEN: TOKEN, LOC_STUDIO_PROJECT: jproject, LOC_STUDIO_USER_DATA_DIR: path.join(tmp, "label-json-user") };
+    labelServer = spawn(process.execPath, [launcher], { env: jenv, stdio: ["ignore", "pipe", "pipe"] });
+    labelServer.stdout.on("data", (d) => (serverLog += d));
+    labelServer.stderr.on("data", (d) => (serverLog += d));
+    for (let i = 0; ; i++) {
+      try {
+        await fetch(jbase);
+        break;
+      } catch {
+        if (i > 100) throw new Error(`label-json の確認用のサーバーが起動しませんでした:\n${serverLog.slice(-500)}`);
+        await sleep(300);
+      }
+    }
+    await send("Page.navigate", { url: `${jbase}/?token=${TOKEN}` }, sessionId);
+    await until("document.readyState === 'complete'", "ページの読み込み");
+    await evaluate(HELPERS);
+    await until(
+      `(async () => {
+        const b = __t.button(/^(信頼して開く|信頼して読み込む)$/);
+        if (b) {
+          if (!b.disabled) b.click();
+          return false;
+        }
+        if (!document.querySelector('[data-row="0"] .k-key')) return false;
+        const info = await fetch("/api/rpc/info", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ params: {} }) }).then((r) => r.json());
+        return info.result?.restricted !== true && info.result?.untrustedPlugins === 0;
+      })()`,
+      "信頼の確認を済ませて、表が出る",
+      60_000,
+    );
+    check((await evaluate(`__t.toasts().filter((t) => t.includes("ツリーの読み込み")).length`)) === 0, "プラグインを信頼する前の、ツリーの読み込みの失敗は、通知に出ない（信頼の確認の窓が出ている）", await evaluate(`__t.toasts()`));
+    check(true, "ツリーをプラグインが出すプロジェクトでも、設定とプラグインを信頼すると、最初のリソースが開いて、表が出る");
+    const jinfo = await evaluate(
+      `fetch("/api/rpc/info", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ params: {} }) }).then((r) => r.json()).then((j) => ({ warnings: j.result.warnings, errors: j.result.pluginErrors, languages: j.result.languages.map((l) => l.id) }))`,
+    );
+    check(jinfo.warnings.length === 0 && jinfo.errors.length === 0, "サンプルプロジェクト label-json を、プラグインと設定を信頼して、警告なしで開ける", jinfo);
+    check(
+      JSON.stringify(jinfo.languages) === JSON.stringify(["Japanese", "Korean", "British", "English", "Spanish", "Chinese", "Taiwanese"]),
+      "言語の ID は、プロジェクト独自のコード（Japanese、Korean、British、English、Spanish、Chinese、Taiwanese）",
+      jinfo.languages,
+    );
+
+    // ---- ツリー: フォルダの階層のまま並ぶ。名前の条件に合わないフォルダとファイルは出ない。単語帳のファイルに印が付く。
+    const treeNames = `__t.all(".tree-row").map((b) => b.querySelector(".tree-name").textContent + (b.querySelector(".tree-glossary") ? "（用語集）" : ""))`;
+    await until(`${treeNames}.length === 7`, "ツリーが出る");
+    check(
+      JSON.stringify(await evaluate(treeNames)) === JSON.stringify(["glossary", "terms.json（用語集）", "scenario", "chapter01.json", "chapter02.json", "ui", "menu.json"]),
+      "ツリーに、フォルダの階層のまま JSON が並ぶ。プラグインの設定で除いたフォルダ（_draft、debug）とファイル（*.backup.json）は出ず、単語帳のファイルに印が付く",
+      await evaluate(treeNames),
+    );
+    await click(`__t.all(".tree-row.resource").find((b) => /chapter01\\.json/.test(b.textContent))`, "ツリーの chapter01.json");
+    await until(`__t.keys().join(",") === "GREETING_MORNING,SHOP_WELCOME,POTION_DESC"`, "1 つのファイルの 3 つのラベルが、行として出る");
+    check(true, "1 つの JSON ファイルの複数のラベルが、行として並ぶ");
+    // 全行表示（既定）の行は、高さが中身で決まる。どのセルも、行の高さいっぱいに広がること
+    // （背の低いセルのままだと、固定した列の空のセルの下に、横にスクロールした列が透けて見える）。
+    const shortCells = await evaluate(
+      `__t.all(".g-row").flatMap((r) => [...r.querySelectorAll(".g-cell")].filter((c) => c.offsetHeight !== r.clientHeight).map((c) => "row " + r.dataset.row + " col " + c.dataset.col + ": " + c.offsetHeight + " / " + r.clientHeight))`,
+    );
+    const rowHeights = await evaluate(`__t.all(".g-row").map((r) => r.clientHeight)`);
+    check(
+      shortCells.length === 0 && rowHeights.length === 3 && new Set(rowHeights).size > 1,
+      "全行表示の行（高さが行ごとに違う）で、どのセルも、行の高さいっぱいに広がる",
+      { shortCells, rowHeights },
+    );
+    const groupLabels = await evaluate(`__t.all(".g-group-label").map((e) => e.textContent.trim())`);
+    check(
+      JSON.stringify(groupLabels.slice(0, 5)) === JSON.stringify(["共通", "日本語Japanese", "韓国語Korean", "イギリス英語British", "英語English"]),
+      "表の言語の見出しに、表示名と、独自の言語コードが並ぶ",
+      groupLabels,
+    );
+
+    // 列の位置（設定の言語の順）: 0 ラベル / 日本語: 1 本文、2 ステータス、3 更新日時 /
+    // 韓国語: 4 本文、5 ステータス、6 更新日時、7 逆翻訳、8 LLM の判定 / イギリス英語: 9〜13 /
+    // 英語: 14 本文、15 ステータス、16 更新日時、17 逆翻訳、18 LLM の判定 / スペイン語、中国語、台湾華語が続く。
+    // 横にスクロールする側の列は、見えている分しか描かないので、見る言語に合わせて横にスクロールする。
+    const COL = { Japanese: { text: 1, status: 2 }, Korean: { text: 4, status: 5, back: 7, judge: 8 }, English: { text: 14, status: 15, back: 17, judge: 18 }, Chinese: { text: 24, status: 25, back: 27, judge: 28 } };
+    const cellAt = (row, col) => `document.querySelector('[data-row="${row}"] [data-col="${col}"]')`;
+    /** その言語の列が見えるところまで、横にスクロールする（言語の見出しの位置から決める）。 */
+    const show = async (language) => {
+      await evaluate(`(() => {
+        const scroll = document.querySelector(".grid-scroll");
+        scroll.scrollLeft = 0;
+        const head = __t.all(".g-group").find((g) => g.querySelector(".g-group-id")?.textContent === ${JSON.stringify(language)});
+        if (head) scroll.scrollLeft = Math.max(0, head.offsetLeft - 20);
+        return true;
+      })()`);
+      await until(`!!${cellAt(0, COL[language].text)}`, `${language} の列が見える`);
+    };
+    const markup = (row, col, kind) => `[...${cellAt(row, col)}.querySelectorAll('[data-markup="${kind}"]')].map((e) => e.textContent)`;
+
+    // ---- 本文の独自描画: ルビは実際のルビ、タグは色つきの札、単語帳の単語は下線つき。
+    await show("Japanese");
+    await until(`${markup(1, COL.Japanese.text, "ruby")}.length === 2`, "日本語の本文に、ルビが出る");
+    const jaCell = await evaluate(`(() => {
+      const c = ${cellAt(1, COL.Japanese.text)};
+      return {
+        ruby: [...c.querySelectorAll("ruby")].map((r) => r.querySelector("rt").textContent + ":" + [...r.childNodes].filter((n) => n.nodeName !== "RT").map((n) => n.textContent).join("")),
+        tags: [...c.querySelectorAll('[data-markup="tag"]')].map((e) => e.textContent),
+        terms: [...c.querySelectorAll('[data-markup="term"]')].map((e) => e.textContent),
+        tagColor: getComputedStyle(c.querySelector('[data-markup="tag"]')).color,
+        textColor: getComputedStyle(c).color,
+        termLine: getComputedStyle(c.querySelector('[data-markup="term"]')).textDecorationLine,
+      };
+    })()`);
+    check(JSON.stringify(jaCell.ruby) === JSON.stringify(["おうと:王都", "どうぐや:道具屋"]), "本文のルビ（{親文字|読み}）が、実際のルビとして出る", jaCell.ruby);
+    check(
+      JSON.stringify(jaCell.tags) === JSON.stringify(["<color=yellow>", "</color>", "<wait=0.5>"]) && jaCell.tagColor !== jaCell.textColor,
+      "本文のタグが、ほかの文字と違う色の札で出る（シンタックスハイライト）",
+      jaCell,
+    );
+    check(JSON.stringify(jaCell.terms) === JSON.stringify(["王都"]) && jaCell.termLine.includes("underline"), "単語帳の単語（ルビの親文字の中でも）が、下線つきで出る", jaCell);
+    await shot("label-json-grid");
+    await show("English");
+    await until(`${markup(1, COL.English.text, "term")}.length === 1`, "英語の本文に、単語の印が付く");
+    // 横にスクロールした状態で、固定した列（日本語）のセルの下の端に見えているのは、そのセル自身（うしろの列が透けない）。
+    const seeThrough = await evaluate(`(() => {
+      const scroll = document.querySelector(".grid-scroll");
+      const frozen = __t.all(".g-row .g-cell.frozen");
+      const through = frozen
+        .map((c) => {
+          const cr = c.getBoundingClientRect();
+          const rr = c.closest(".g-row").getBoundingClientRect();
+          const top = document.elementFromPoint(cr.left + cr.width / 2, rr.bottom - 3);
+          const cell = top?.closest(".g-cell");
+          return cell === c ? null : "row " + c.closest(".g-row").dataset.row + " col " + c.dataset.col + " の下に col " + (cell?.dataset.col ?? top?.className);
+        })
+        .filter(Boolean);
+      return { scrolled: scroll.scrollLeft, frozen: frozen.length, through };
+    })()`);
+    check(
+      seeThrough.scrolled > 0 && seeThrough.frozen === 12 && seeThrough.through.length === 0,
+      "横にスクロールしても、固定した列のセルの下に、うしろの列のセルが透けて見えない",
+      seeThrough,
+    );
+    check(
+      JSON.stringify(await evaluate(markup(1, COL.English.text, "term"))) === JSON.stringify(["Royal Capital"]) && JSON.stringify(await evaluate(markup(2, COL.English.text, "term"))) === JSON.stringify(["Potion"]),
+      "英語（言語コード English）の本文では、単語帳の English の表記が、単語として出る",
+      [await evaluate(markup(1, COL.English.text, "term")), await evaluate(markup(2, COL.English.text, "term"))],
+    );
+
+    // ---- 検証: タグの数が、基の言語と違うセルに印が付く（ルビの数は見ない）。
+    const issueMark = (row, col) => `${cellAt(row, col)}.querySelector(".mark-error")`;
+    const tipNow = `(() => { const t = document.querySelector('[role="tooltip"]'); if (!t) return null; const r = t.getBoundingClientRect(); return { text: [...t.querySelectorAll("li")].map((li) => li.textContent).join("\\n") || t.textContent, inside: r.left >= 0 && r.top >= 0 && r.right <= window.innerWidth && r.bottom <= window.innerHeight, visible: getComputedStyle(t).visibility }; })()`;
+    check((await evaluate(`!!${issueMark(2, COL.English.text)}`)) === true, "タグの数が基の言語と違う訳文に、検証の印が付く");
+    check((await evaluate(`!!${issueMark(0, COL.English.text)}`)) === false, "ルビの数だけが違う訳文（日本語にだけルビがある）には、印が付かない");
+    // 印に、本物のマウスのカーソルを合わせる。ブラウザの title（出るまでに時間がかかる）ではなく、合わせたその場で説明が出る。
+    {
+      const at = await evaluate(`(() => { const r = ${issueMark(2, COL.English.text)}.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+      check((await evaluate(tipNow)) === null && (await evaluate(`${issueMark(2, COL.English.text)}.hasAttribute("title")`)) === false, "検証の印に、ブラウザの title（出るまでに時間のかかる説明）を付けていない");
+      await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: at.x, y: at.y }, sessionId);
+      // 次の描画までに出ていること（待ち時間がないこと）を確かめる。
+      const shown = await evaluate(`new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve(${tipNow}))))`);
+      check(
+        // 英語の POTION_DESC は、開くタグと閉じるタグの 2 件の指摘がある。
+        shown?.text === "[エラー] タグ <b> の数が、日本語の本文と違います（日本語 1 個、この本文 0 個）。\n[エラー] タグ </b> の数が、日本語の本文と違います（日本語 1 個、この本文 0 個）。" && shown.inside === true && shown.visible === "visible",
+        "検証の印にカーソルを合わせると、待たずに、そのセルの指摘の全件の説明が出る（窓の中に収まる）",
+        shown,
+      );
+      await shot("label-json-issue-tip");
+      await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 2, y: 2 }, sessionId);
+      await until(`!document.querySelector('[role="tooltip"]')`, "カーソルを離すと、説明が消える");
+      check(true, "カーソルを離すと、説明が消える");
+    }
+    // 検証の結果を、列で出す（既定は、セルの印）。
+    {
+      // その行の、描かれている検証の列のセルごとの、指摘の文（1 件ずつ）。
+      const issueCells = (row) => `[...document.querySelectorAll('[data-row="${row}"] .k-issues')].map((c) => [...c.querySelectorAll("li")].map((li) => li.textContent))`;
+      const headerLabels = `[...document.querySelectorAll(".g-hcell .g-hlabel")].map((h) => h.textContent)`;
+      const pressed = (re) => `__t.button(${re}).getAttribute("aria-pressed")`;
+      check((await evaluate(pressed("/^検証の結果を、セルの印で表示$/"))) === "true" && !(await evaluate(headerLabels)).includes("検証"), "検証の結果は、初めは、セルの印で出す（検証の列はない）");
+      await click(`__t.button(/^検証の結果を、列で表示$/)`, "検証の結果を、列で表示");
+      await until(`${headerLabels}.includes("検証")`, "検証の列が出る");
+      await show("English");
+      await until(`${issueCells(2)}.some((list) => list.includes("[エラー] タグ <b> の数が、日本語の本文と違います（日本語 1 個、この本文 0 個）。"))`, "検証の列に、指摘の文が出る");
+      const englishHeaders = await evaluate(`(() => {
+        const group = __t.all(".g-group").find((g) => g.querySelector(".g-group-id")?.textContent === "English").getBoundingClientRect();
+        return [...document.querySelectorAll(".g-hcell")].filter((h) => { const r = h.getBoundingClientRect(); return r.left >= group.left - 1 && r.right <= group.right + 1; }).map((h) => h.querySelector(".g-hlabel").textContent);
+      })()`);
+      // 横にスクロールする側の列は、見えている分しか描かない。英語の先頭の 2 列（本文と、そのすぐ右）を確かめる。
+      check(JSON.stringify(englishHeaders.slice(0, 2)) === JSON.stringify(["本文", "検証"]), "「列」にすると、言語ごとに、本文のすぐ右に「検証」の列が出る", englishHeaders);
+      check(
+        (await evaluate(issueCells(2))).some((list) => JSON.stringify(list) === JSON.stringify(["[エラー] タグ <b> の数が、日本語の本文と違います（日本語 1 個、この本文 0 個）。", "[エラー] タグ </b> の数が、日本語の本文と違います（日本語 1 個、この本文 0 個）。"])) &&
+          (await evaluate(`!!document.querySelector('[data-row="2"] .mark-error')`)) === true,
+        "検証の列に、その言語の指摘が、1 件ずつ文で出る（セルの印も残る）",
+        await evaluate(issueCells(2)),
+      );
+      await until(
+        `fetch("/api/rpc/uiState", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ params: {} }) }).then((r) => r.json()).then((j) => j.result?.state?.issueDisplay === "column")`,
+        "検証の結果の出し方が、画面の状態に保存される",
+      );
+      check(true, "選んだ出し方（列）は、画面の状態として保存される");
+      await shot("label-json-issue-column");
+      await click(`__t.button(/^検証の結果を、セルの印で表示$/)`, "検証の結果を、セルの印で表示");
+      await until(`!${headerLabels}.includes("検証") && document.querySelectorAll(".k-issues").length === 0`, "検証の列がなくなる");
+      check(true, "「印」に戻すと、検証の列がなくなる");
+      await show("English");
+    }
+
+    // ---- 1 日 1 回の「全逆翻訳」: 一括アクションの「表示中のすべての言語」で、プロジェクト全体の、レビュー待ちの訳文だけを逆翻訳する。
+    const menuItems3 = `__t.all('[role="menu"] [role="menuitem"]').map((b) => b.textContent.trim())`;
+    const generateAllVisible = async (name) => {
+      await click(`__t.button(/^一括アクション ▾$/)`, "一括アクション");
+      await until(`${menuItems3}.length > 0`, "一括アクションのメニュー");
+      await click(`__t.all('[role="menu"] [role="menuitem"]').find((b) => b.textContent.trim() === ${JSON.stringify(`${name} を生成（表示中のすべての言語）`)})`, `${name} を生成（表示中のすべての言語）`);
+      const dialog = `__t.dialog(new RegExp(${JSON.stringify(`^一括アクション: ${name} を生成`)}))`;
+      await until(`!!${dialog}`, "確かめる窓");
+      await click(`__t.all('input[type="radio"]', ${dialog})[1]`, "プロジェクト全体");
+      await until(`${dialog}.textContent.includes("プロジェクト全体の、すべての 10 行（4 個のリソース）に実行します。")`, "プロジェクト全体の行数を数える");
+      await click(`__t.button(/^10 行に実行$/, ${dialog})`, "10 行に実行");
+      await until(`${dialog}.textContent.includes("終わりました。")`, "一括の生成が終わる", 60_000);
+      const status = await evaluate(`${dialog}.querySelector('[role="status"]').textContent`);
+      await click(`__t.all("button", ${dialog}).filter((b) => __t.name(b) === "閉じる").at(-1)`, "閉じる");
+      await until(`!${dialog}`, "確かめる窓が閉じる");
+      return status;
+    };
+    const backTranslateAll = () => generateAllVisible("逆翻訳");
+    await click(`__t.button(/^一括アクション ▾$/)`, "一括アクション");
+    await until(`${menuItems3}.length > 0`, "一括アクションのメニュー");
+    check(
+      JSON.stringify(await evaluate(menuItems3)) ===
+        JSON.stringify(
+          ["逆翻訳", "LLM の判定"].flatMap((name) => ["表示中のすべての言語", "韓国語", "イギリス英語", "英語", "スペイン語", "中国語", "台湾華語"].map((l) => `${name} を生成（${l}）`)),
+        ),
+      "一括アクションのメニューに、逆翻訳と、LLM の判定の生成が、「表示中のすべての言語」と、言語ごとに並ぶ",
+      await evaluate(menuItems3),
+    );
+    await evaluate(`document.body.dispatchEvent(new MouseEvent("mousedown", { bubbles: true })), true`);
+    const allStatus = await backTranslateAll();
+    check(allStatus.includes("対象のセル 6 / キャッシュにあり生成しなかったセル 0 / 生成したセル 6 / エラー 0 件"), "1 回の操作で、6 つの言語をまとめて、レビュー待ちの 6 件だけを逆翻訳する（承認済みと未翻訳は、対象にしない）", allStatus);
+    check(
+      JSON.stringify([...jrequests].sort()) ===
+        JSON.stringify(
+          [
+            "<b>포션</b>은 체력을 <color=green>50</color> 회복한다.",
+            "<icon=bag>Items",
+            "A Potion restores <color=green>50</color> HP.",
+            "Welcome to the item shop of the <color=yellow>Royal Capital</color>.<wait=0.5>What are you looking for?",
+            "소지품",
+            "좋은 아침이다, 용사여.",
+          ].sort(),
+        ),
+      "LLM に送ったのは、レビュー待ちの訳文（韓国語 3 件、英語 3 件）だけ",
+      jrequests,
+    );
+    const againStatus = await backTranslateAll();
+    check(againStatus.includes("対象のセル 6 / キャッシュにあり生成しなかったセル 6 / 生成したセル 0 / エラー 0 件") && jrequests.length === 6, "もう一度押しても、逆翻訳の済んだ訳文は送らない", againStatus);
+    await show("Korean");
+    await until(`${cellAt(0, COL.Korean.back)}.textContent.includes("（逆翻訳のまね）좋은 아침이다, 용사여.")`, "逆翻訳の結果が、列に出る");
+    check((await evaluate(`${cellAt(0, COL.Korean.back)}.querySelector(".gen-badge").textContent.trim()`)) === "最新", "逆翻訳の結果が、韓国語（Korean）の「逆翻訳」の列に出る");
+    await shot("label-json-back-translated");
+
+    // ---- LLM の判定: 一括アクションで、レビュー待ちの訳文を、原文（日本語）と比べさせる。
+    const judgeStatus = await generateAllVisible("LLM の判定");
+    check(judgeStatus.includes("対象のセル 6 / キャッシュにあり生成しなかったセル 0 / 生成したセル 6 / エラー 0 件") && jjudges.length === 6, "LLM の判定も、1 回の操作で、レビュー待ちの 6 件だけを送る", { judgeStatus, sent: jjudges.length });
+    check(
+      jjudges.includes("原文（日本語）:\nおはよう、{勇者|ゆうしゃ}よ。\n\n訳文（韓国語）:\n좋은 아침이다, 용사여."),
+      "判定には、原文（日本語）と訳文を、言語の名前を付けて送る",
+      jjudges,
+    );
+
+    // ---- レビュー: 逆翻訳か判定のセルを開くと、翻訳元（日本語）、逆翻訳の結果、逆翻訳した文章が横に並び、その下に LLM の判定が出る。
+    const cardsDialog = `__t.dialog(/^値を並べて見る$/)`;
+    const readCards = () =>
+      evaluate(`(() => {
+        const d = ${cardsDialog};
+        return [...d.querySelectorAll(".view-card-row")].map((row) =>
+          [...row.querySelectorAll(".view-card")].map((c) => {
+            const r = c.getBoundingClientRect();
+            return {
+              title: c.querySelector(".view-card-title").textContent,
+              value: c.querySelector("[data-card-value]").textContent,
+              comment: c.querySelector("[data-card-comment]")?.textContent ?? null,
+              issues: [...c.querySelectorAll(".issue-msg")].map((i) => i.textContent),
+              ruby: c.querySelectorAll("ruby").length,
+              tags: [...c.querySelectorAll('[data-markup="tag"]')].map((e) => e.textContent),
+              terms: [...c.querySelectorAll('[data-markup="term"]')].map((e) => e.textContent),
+              left: Math.round(r.left),
+              top: Math.round(r.top),
+              width: Math.round(r.width),
+            };
+          }),
+        );
+      })()`);
+    const closeCards = async () => {
+      await click(`__t.all("button", ${cardsDialog}).find((b) => __t.name(b) === "閉じる")`, "カードの画面を閉じる");
+      await until(`!${cardsDialog}`, "カードの画面が閉じる");
+    };
+    // 判定が NG の訳文（英語の POTION_DESC。タグが足りない）: 判定のセルから開く。
+    await show("English");
+    await until(`${cellAt(2, COL.English.judge)}.textContent.includes("NG")`, "判定の結果が、列に出る");
+    await evaluate(`${cellAt(2, COL.English.judge)}.dispatchEvent(new MouseEvent("dblclick", { bubbles: true })), true`);
+    await until(`${cardsDialog}?.querySelectorAll(".view-card").length === 4 && ${cardsDialog}.querySelectorAll('[data-markup="tag"]').length > 0`, "カードを並べた画面が開く");
+    const ng = await readCards();
+    check(
+      JSON.stringify(ng.map((row) => row.map((c) => c.title))) === JSON.stringify([["翻訳元（日本語）", "逆翻訳の結果最新", "逆翻訳した文章（英語）"], ["LLM の判定最新"]]),
+      "判定のセルを開くと、上の段に、翻訳元（日本語）、逆翻訳の結果、逆翻訳した文章のカードが並び、下の段に、LLM の判定のカードが出る",
+      ng.map((row) => row.map((c) => c.title)),
+    );
+    check(
+      ng[1][0].value === "NG" && ng[1][0].comment === "（判定のまね）タグの数が、原文と違います（原文 4 個、訳文 2 個）。",
+      "LLM の判定のカードに、判定（NG）と、LLM の返した理由が出る",
+      ng[1][0],
+    );
+    check(
+      JSON.stringify(ng[0][2].issues) === JSON.stringify(["エラータグ <b> の数が、日本語の本文と違います（日本語 1 個、この本文 0 個）。", "エラータグ </b> の数が、日本語の本文と違います（日本語 1 個、この本文 0 個）。"]) &&
+        ng[0][0].issues.length === 0 &&
+        ng[0][1].issues.length === 0,
+      "逆翻訳した文章のカードに、その本文の検証の指摘が出る（ほかのカードには出ない）",
+      ng[0].map((c) => c.issues),
+    );
+    check(
+      ng[0][0].ruby === 1 && JSON.stringify(ng[0][0].tags) === JSON.stringify(["<b>", "</b>", "<color=green>", "</color>"]) && JSON.stringify(ng[0][0].terms) === JSON.stringify(["ポーション"]) && JSON.stringify(ng[0][2].terms) === JSON.stringify(["Potion"]),
+      "本文のカードは、本文の列の独自描画が描く（ルビは実際のルビ、タグは色つき、単語帳の単語は、その言語の表記に下線）",
+      ng[0].map((c) => ({ ruby: c.ruby, tags: c.tags, terms: c.terms })),
+    );
+    check(
+      ng[0][0].top === ng[0][1].top && ng[0][1].top === ng[0][2].top && ng[0][0].left < ng[0][1].left && ng[0][1].left < ng[0][2].left && Math.abs(ng[0][0].width - ng[0][2].width) <= 1 && ng[1][0].top > ng[0][0].top,
+      "上の段の 3 枚は、同じ高さの位置に、同じ幅で横に並び、判定のカードは、その下に出る",
+      ng.map((row) => row.map((c) => [c.left, c.top, c.width])),
+    );
+    await shot("label-json-review-ng");
+    await closeCards();
+    // 判定が OK の訳文（韓国語の GREETING_MORNING）: 逆翻訳のセルから開く。
+    await show("Korean");
+    await evaluate(`${cellAt(0, COL.Korean.back)}.dispatchEvent(new MouseEvent("dblclick", { bubbles: true })), true`);
+    await until(`${cardsDialog}?.querySelectorAll(".view-card").length === 4 && !!${cardsDialog}.querySelector("ruby")`, "カードを並べた画面が開く");
+    const ok = await readCards();
+    check(
+      JSON.stringify(ok.map((row) => row.map((c) => `${c.title}=${c.value}`))) ===
+        JSON.stringify([["翻訳元（日本語）=おはよう、勇者ゆうしゃよ。", "逆翻訳の結果最新=（逆翻訳のまね）좋은 아침이다, 용사여.", "逆翻訳した文章（韓国語）=좋은 아침이다, 용사여."], ["LLM の判定最新=OK"]]) &&
+        ok[1][0].comment === "（判定のまね）タグの数は、原文と同じです。意味は見ていません。" &&
+        ok[0][2].issues.length === 0 &&
+        JSON.stringify(ok[0][2].terms) === JSON.stringify(["용사"]),
+      "逆翻訳のセルを開くと、同じ並びで、翻訳元（日本語）、逆翻訳の結果、逆翻訳した文章（韓国語）と、LLM の判定（OK と理由）が出る",
+      ok,
+    );
+    await shot("label-json-review");
+    // 「本文を編集」で編集画面に移り、参照（英語、日本語、逆翻訳、判定）を見ながら、ステータスを承認にする。
+    await click(`__t.button(/^本文を編集$/, ${cardsDialog})`, "本文を編集");
+    await until(
+      `!!document.querySelector("#edit-textarea") && __t.all('[role="dialog"] [aria-label="参照"] .ref-text').length >= 4 && !__t.all('[role="dialog"] [aria-label="参照"] .ref-text').some((e) => e.textContent.includes("読み込み中"))`,
+      "編集画面が開き、参照が並ぶ",
+    );
+    const editRefs2 = await evaluate(
+      `__t.all('[role="dialog"] [aria-label="参照"] .ref-block').filter((b) => b.querySelector(".ref-text")).map((b) => b.querySelector(".ref-label").textContent.replace(/\\s+/g, " ").trim() + " = " + b.querySelector(".ref-text").textContent)`,
+    );
+    check(
+      JSON.stringify(editRefs2.slice(0, 3)) === JSON.stringify(["英語 （基になる言語） = Good morning, hero.", "日本語 = おはよう、{勇者|ゆうしゃ}よ。", "逆翻訳 最新 = （逆翻訳のまね）좋은 아침이다, 용사여."]) &&
+        editRefs2.length === 4 &&
+        editRefs2[3].startsWith("LLM の判定 最新 = OK"),
+      "編集画面の参照欄に、基の言語（英語）の本文、日本語の本文、逆翻訳の結果、LLM の判定が並ぶ",
+      editRefs2,
+    );
+    await until(`__t.all('[role="dialog"] [aria-label="参照"] .term-item').length === 1`, "「原文の用語」が出る");
+    const termList = await evaluate(`__t.all('[role="dialog"] [aria-label="参照"] .term-item').map((li) => li.textContent.replace(/\\s+/g, ""))`);
+    check(JSON.stringify(termList) === JSON.stringify(["hero→용사"]), "編集画面の「原文の用語」に、基の本文（英語）に出てくる単語と、韓国語の訳語が並ぶ", termList);
+    const editTokensOf = `[...__t.dialog(/^本文の編集$/).querySelectorAll('[aria-label="参照"] [data-token]')].map((e) => e.getAttribute("data-token") + ":" + e.textContent)`;
+    await until(`${editTokensOf}.length >= 5`, "参照欄の本文に、種類の印が付く");
+    const editTokens = await evaluate(editTokensOf);
+    check(
+      JSON.stringify(editTokens) === JSON.stringify(["term:hero", "control:{", "term:勇者", "control:|ゆうしゃ}", "term:용사"]),
+      "編集画面の参照欄でも、単語帳の単語（英語、日本語、逆翻訳の結果の中の韓国語）とルビの印に、種類の印が付く",
+      editTokens,
+    );
+    await click(`__t.dialog(/^本文の編集$/).querySelector(".edit-cols button.enum-btn")`, "ステータスの選択");
+    await click(`__t.all('[role="listbox"] [role="option"]').find((o) => o.textContent.trim() === "承認")`, "承認");
+    await untilFile(() => readFileSync(CH1_FILE, "utf8").includes('{ "kind": "Korean", "text": "좋은 아침이다, 용사여.", "status": "approved", "modifiedAt": "2026-12-02T08:40:00.000Z" }'), "ステータスが、JSON に書かれる");
+    check(true, "編集画面でステータスを「承認」にすると、JSON のその言語の要素（kind: Korean）の status だけが変わる");
+    await evaluate(`document.querySelector("#edit-textarea").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })), true`);
+    await until(`!document.querySelector("#edit-textarea")`, "編集画面が閉じる");
+
+    // ---- 翻訳: 未翻訳の訳文を入れて保存すると、ステータスがレビュー待ちになり、更新日時が入る。
+    await evaluate(`${cellAt(1, COL.Korean.text)}.dispatchEvent(new MouseEvent("dblclick", { bubbles: true })), true`);
+    await until(`!!document.querySelector("#edit-textarea")`, "編集画面が開く");
+    await evaluate(`__t.setValue(document.querySelector("#edit-textarea"), "<color=yellow>왕도</color>의 도구점에 어서 오세요.<wait=0.5>무엇을 찾으세요?"), true`);
+    await evaluate(`document.querySelector("#edit-textarea").dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, bubbles: true })), true`);
+    await until(`!document.querySelector("#edit-textarea")`, "確定して、編集画面が閉じる");
+    check((await evaluate(`${cellAt(1, COL.Korean.status)}.textContent`)).includes("未翻訳"), "本文を確定しただけ（未保存）では、ステータスは変わらない");
+    await click(`document.querySelector('[role="group"][aria-label="保存"] button.primary')`, "保存");
+    await until(`${cellAt(1, COL.Korean.status)}.textContent.includes("レビュー待ち")`, "ステータスが、レビュー待ちになる");
+    const savedLine = readFileSync(CH1_FILE, "utf8").split("\n").find((l) => l.includes('"kind": "Korean", "text": "<color=yellow>왕도'));
+    check(
+      /^ {6}\{ "kind": "Korean", "text": "<color=yellow>왕도<\/color>의 도구점에 어서 오세요.<wait=0.5>무엇을 찾으세요\?", "status": "in-review", "modifiedAt": "\d{4}-\d\d-\d\dT[^"]+" \},$/.test(savedLine ?? ""),
+      "訳文を保存すると、JSON のその言語の要素に、本文、status（in-review）、modifiedAt が入る（ほかの要素の並べ方に合わせて）",
+      savedLine,
+    );
+    await until(`${markup(1, COL.Korean.text, "term")}.join(",") === "왕도"`, "保存した訳文の単語に、下線が付く");
+    check(true, "保存した訳文も、タグと単語帳の単語（Korean の表記）に色が付く");
+    // 新しく入った訳文だけが、次の「全逆翻訳」の対象になる。
+    const nextStatus = await backTranslateAll();
+    check(
+      nextStatus.includes("対象のセル 6 / キャッシュにあり生成しなかったセル 5 / 生成したセル 1 / エラー 0 件") && jrequests.length === 7 && jrequests[6].startsWith("<color=yellow>왕도"),
+      "次に「全逆翻訳」を押すと、新しく入った訳文の 1 件だけを LLM に送る（承認した訳文は、対象から外れる）",
+      { nextStatus, sent: jrequests.slice(6) },
+    );
+
+    // ---- セルを選んでの生成: ステータスが承認の訳文でも実行でき、生成済みのセルは生成し直せる。プロンプトやモデルは、その実行だけ変えられる。
+    {
+      const gen = `__t.dialog(/^生成: 逆翻訳$/)`;
+      const counts = `[...(${gen}?.querySelectorAll('table[aria-label="生成するセルの件数"] tr') ?? [])].map((tr) => tr.textContent)`;
+      const runGroup = `${gen}?.querySelector('fieldset[aria-label="この実行だけの設定"]')`;
+      const param = (key) => `${runGroup}.querySelector('[data-param="${key}"]').querySelector("input, textarea, select")`;
+      const startButton = `[...${gen}.querySelectorAll(".dialog-footer button, footer button, button.primary")].find((b) => /生成$/.test(b.textContent.trim()))`;
+      const force = `[...${gen}.querySelectorAll("label.check")].find((l) => l.textContent.includes("キャッシュ済みのセルも、生成し直す")).querySelector("input")`;
+      const openGenerate = async () => {
+        await show("Chinese");
+        await click(`${cellAt(1, COL.Chinese.back)}.querySelector("button.mini-btn")`, "中国語の SHOP_WELCOME の逆翻訳の、生成のボタン");
+        await until(`${counts}.length === 4`, "生成を確かめる画面に、件数が出る");
+      };
+      const start = async (label) => {
+        await until(`(() => { const b = ${startButton}; return !!b && !b.disabled && b.textContent.trim() === "1 件を生成"; })()`, `${label}: 「1 件を生成」を押せる`);
+        await click(startButton, `${label}: 1 件を生成`);
+        await until(`!${gen}`, "生成を確かめる画面が閉じる");
+      };
+      await show("Chinese");
+      check((await evaluate(`${cellAt(1, COL.Chinese.status)}.textContent`)).includes("承認"), "中国語の SHOP_WELCOME は、ステータスが承認（まとめての生成の対象ではない）");
+      const sentBefore = jrequests.length;
+      await openGenerate();
+      check(
+        JSON.stringify(await evaluate(counts)) === JSON.stringify(["全体1 件", "キャッシュ済み0 件（生成し直します）", "対象外0 件（生成器が、生成しないとしたセル）", "実行する1 件"]),
+        "ステータスが承認の訳文でも、セルを選べば、逆翻訳を実行できる（全体 1 件、実行する 1 件）",
+        await evaluate(counts),
+      );
+      // この実行だけの設定: 生成器が宣言した値の欄が出る。初めの値は、いまの設定の値。
+      const fields = await evaluate(`(() => {
+        const g = ${runGroup};
+        return {
+          labels: [...g.querySelectorAll("[data-param]")].map((f) => f.querySelector("label").textContent.trim()),
+          prompt: [${param("runPrompt")}.tagName, ${param("runPrompt")}.value.split("\\n")[0]],
+          glossary: ${param("runGlossary")}.checked,
+          models: [...${param("runModel")}.options].map((o) => o.value),
+          model: ${param("runModel")}.value,
+          effort: ${param("runEffort")}.value,
+        };
+      })()`);
+      check(
+        JSON.stringify(fields) ===
+          JSON.stringify({ labels: ["プロンプト", "単語帳の訳語をプロンプトに渡す", "モデル", "推論の強さ（effort）"], prompt: ["TEXTAREA", "ユーザーが送る文章を{to}に翻訳してください。"], glossary: true, models: ["mock", "mock-large"], model: "mock", effort: "default" }),
+        "生成を確かめる画面に、「この実行だけの設定」（プロンプト、単語帳を渡すか、モデル、推論の強さ）が出る。初めの値は、いまの設定の値",
+        fields,
+      );
+      // モデルと推論の強さを、この実行だけ変えて、生成する。
+      await evaluate(`(__t.select(${param("runModel")}, "mock-large"), __t.select(${param("runEffort")}, "high"), true)`);
+      await start("この実行だけの設定を変えて");
+      await show("Chinese");
+      await until(`${cellAt(1, COL.Chinese.back)}.textContent.includes("（逆翻訳のまね）欢迎来到")`, "逆翻訳の結果が、列に出る", 60_000);
+      check(
+        jrequests.length === sentBefore + 1 && jrequests.at(-1).startsWith("欢迎来到") && JSON.stringify(jparams.at(-1)) === JSON.stringify({ model: "mock-large", effort: "high" }),
+        "この実行だけ変えたモデルと推論の強さで、LLM に送る",
+        { sent: jrequests.slice(sentBefore), params: jparams.at(-1) },
+      );
+      check((await evaluate(`${cellAt(1, COL.Chinese.back)}.querySelector(".gen-badge").textContent.trim()`)) === "最新", "この実行だけの設定で生成した結果は、「最新」として出る");
+      // 設定の値のまま、もう一度生成する（設定の値での結果は、まだない）。
+      await openGenerate();
+      await start("設定の値で");
+      await untilFile(() => jrequests.length === sentBefore + 2, "設定の値での要求が届く");
+      check(JSON.stringify(jparams.at(-1)) === JSON.stringify({ model: "mock", effort: "" }), "変えなければ、設定のモデルで送り、推論の強さは付けない", jparams.at(-1));
+      // 生成済みのセルを、生成し直す。
+      await openGenerate();
+      check(
+        JSON.stringify(await evaluate(counts)) === JSON.stringify(["全体1 件", "キャッシュ済み1 件（生成し直します）", "対象外0 件（生成器が、生成しないとしたセル）", "実行する1 件"]) && (await evaluate(`${force}.checked`)) === true,
+        "生成済みのセルでも、生成のボタンを押せば、生成し直す側で開く（キャッシュ済み 1 件を、実行する 1 件に数える）",
+        await evaluate(counts),
+      );
+      // 生成し直さない側にすると、実行するセルがなくなり、理由が出る。
+      await click(force, "キャッシュ済みのセルも、生成し直す（オフ）");
+      await until(`${counts}.join("|").includes("キャッシュ済み1 件（実行しません）")`, "数え直す");
+      check(
+        (await evaluate(`${startButton}.disabled`)) === true && (await evaluate(`${gen}.textContent`)).includes("すべてキャッシュ済みです（同じ入力の結果があります）。"),
+        "生成し直さない側では、実行するセルがなく、理由を出して、始められない",
+      );
+      // リソース全体にすると、まとめての生成の対象でないセル（承認の訳文など）が、対象外に数えられる。
+      await click(`[...${gen}.querySelectorAll('input[type="radio"]')][1]`, "このリソース全体");
+      await until(`${counts}.length === 4 && !${counts}[2].startsWith("対象外0 件")`, "リソース全体の件数");
+      const resourceCounts = await evaluate(counts);
+      check(resourceCounts[0] === "全体0 件" && resourceCounts[2] === "対象外3 件（生成器が、生成しないとしたセル）" && (await evaluate(`${gen}.textContent`)).includes("この範囲に、生成の対象のセルはありません。"), "リソース全体の生成では、ステータスが対象でない訳文を、対象外に数えて、理由を出す", resourceCounts);
+      await shot("label-json-generate-dialog");
+      await click(`[...${gen}.querySelectorAll('input[type="radio"]')][0]`, "このセル");
+      await until(`${counts}.join("|").includes("キャッシュ済み1 件（生成し直します）")`, "このセルに戻すと、生成し直す側になる");
+      await start("生成し直す");
+      await untilFile(() => jrequests.length === sentBefore + 3, "生成し直しの要求が届く");
+      check(jrequests.at(-1).startsWith("欢迎来到"), "生成済みのセルを、生成し直せる（同じ訳文を、もう一度 LLM に送る）", jrequests.slice(sentBefore));
+    }
+
+    // ---- ダイアログの大きさ: 端をドラッグして変えられる。窓より大きくはならず、窓を小さくしても操作でき、窓を戻すと、変えた大きさに戻る。
+    {
+      const settings = `__t.dialog(/^設定$/)`;
+      const rectOf = () =>
+        evaluate(`(() => {
+          const r = ${settings}.getBoundingClientRect();
+          return { left: Math.round(r.left), top: Math.round(r.top), width: Math.round(r.width), height: Math.round(r.height), right: Math.round(r.right), bottom: Math.round(r.bottom), vw: window.innerWidth, vh: window.innerHeight };
+        })()`);
+      const handleAt = (edge) =>
+        evaluate(`(() => {
+          const r = ${settings}.querySelector('[data-resize="${edge}"]').getBoundingClientRect();
+          return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+        })()`);
+      /** 取っ手を、本物のマウスの操作（押す、動かす、離す）で、dx / dy だけ動かす。 */
+      const dragHandle = async (edge, dx, dy) => {
+        const p = await handleAt(edge);
+        await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: p.x, y: p.y }, sessionId);
+        await send("Input.dispatchMouseEvent", { type: "mousePressed", x: p.x, y: p.y, button: "left", clickCount: 1 }, sessionId);
+        for (const t of [0.5, 1]) await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: p.x + dx * t, y: p.y + dy * t, button: "left", buttons: 1 }, sessionId);
+        await send("Input.dispatchMouseEvent", { type: "mouseReleased", x: p.x + dx, y: p.y + dy, button: "left", clickCount: 1 }, sessionId);
+      };
+      const openSettings = async () => {
+        await click(`__t.button(/^設定$/)`, "設定");
+        await until(`!!${settings}`, "設定の画面");
+      };
+      const closeSettings = async () => {
+        await click(`__t.all("button", ${settings}).find((b) => __t.name(b) === "閉じる")`, "設定を閉じる");
+        await until(`!${settings}`, "設定の画面が閉じる");
+      };
+      await openSettings();
+      const before = await rectOf();
+      check(before.width === 1080 && before.height === 780 && before.vw > 1200 && Math.abs(before.left - (before.vw - 1080) / 2) <= 1, "設定の画面は、はじめは、スタイルシートの大きさ（1080 x 780）で、窓のまん中に出る", before);
+      // 右下の角を、左上に 150 / 100 動かす。まん中に置いたまま、幅が 300、高さが 200 小さくなる。
+      await dragHandle("se", -150, -100);
+      const smaller = await rectOf();
+      check(
+        smaller.width === 780 && smaller.height === 580 && smaller.left + smaller.width / 2 === before.left + before.width / 2 && smaller.top + smaller.height / 2 === before.top + before.height / 2,
+        "ダイアログの右下の角をドラッグすると、まん中に置いたまま、動かした分の 2 倍、大きさが変わる（つかんだ角が、マウスに付いてくる）",
+        { before, smaller },
+      );
+      check(await evaluate(`!!${settings}`), "取っ手のドラッグでは、ダイアログは閉じない");
+      // 窓を小さくする（500 x 400）。ダイアログは窓に収まり、閉じるボタンと、中のタブを押せる。
+      await send("Emulation.setDeviceMetricsOverride", { width: 500, height: 400, deviceScaleFactor: 1, mobile: false }, sessionId);
+      await until(`window.innerWidth === 500`, "窓が小さくなる");
+      const tiny = await rectOf();
+      const reachable = await evaluate(`(() => {
+        const d = ${settings};
+        const hit = (el) => {
+          const r = el.getBoundingClientRect();
+          const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+          return r.left >= 0 && r.top >= 0 && r.right <= window.innerWidth && r.bottom <= window.innerHeight && (top === el || el.contains(top));
+        };
+        const close = __t.all("button", d).find((b) => __t.name(b) === "閉じる");
+        const body = d.querySelector(".dialog-body");
+        return { close: hit(close), bodyHeight: Math.round(body.getBoundingClientRect().height), scrollable: [...d.querySelectorAll("*")].some((e) => e.scrollHeight > e.clientHeight + 1 && getComputedStyle(e).overflowY !== "visible") };
+      })()`);
+      check(
+        tiny.left >= 0 && tiny.top >= 0 && tiny.right <= 500 && tiny.bottom <= 400 && tiny.width === 452 && tiny.height === 352,
+        "窓を小さくすると、ダイアログは、窓に収まる大きさに縮む（窓からはみ出さない）",
+        tiny,
+      );
+      check(reachable.close && reachable.bodyHeight > 100 && reachable.scrollable, "小さくした窓でも、閉じるボタンが窓の中にあって押せ、中身はスクロールして見られる", reachable);
+      // 窓を、変えた大きさ（780 x 580）より少し小さい大きさにしても、収まる。
+      await send("Emulation.setDeviceMetricsOverride", { width: 700, height: 1000, deviceScaleFactor: 1, mobile: false }, sessionId);
+      await until(`window.innerWidth === 700`, "窓の幅が 700 になる");
+      const narrow = await rectOf();
+      check(narrow.width === 652 && narrow.height === 580, "窓の幅だけを小さくすると、幅だけが縮み、高さは、変えた大きさのまま", narrow);
+      // 窓を戻すと、ドラッグで変えた大きさに戻る。
+      await send("Emulation.clearDeviceMetricsOverride", {}, sessionId);
+      await until(`window.innerWidth === ${before.vw}`, "窓が元の大きさに戻る");
+      const restored = await rectOf();
+      check(restored.width === 780 && restored.height === 580 && restored.left === smaller.left && restored.top === smaller.top, "窓を元の大きさに戻すと、ダイアログは、ドラッグで変えた大きさに戻る", restored);
+      // 窓より大きくは、ドラッグできない。
+      await dragHandle("e", 3000, 0);
+      await dragHandle("s", 0, 3000);
+      const max = await rectOf();
+      check(max.width === max.vw - 48 && max.height === max.vh - 48 && max.left === 24 && max.top === 24, "窓の外までドラッグしても、ダイアログは、窓からまわりの余白を引いた大きさまでしか広がらない", max);
+      // 左の端で、幅を小さくする。小さくできるのは、幅 320 まで。
+      await dragHandle("w", 3000, 0);
+      const min = await rectOf();
+      check(min.width === 320 && min.height === max.height, "左の端のドラッグでは、幅だけが変わる。小さくできるのは、幅 320 まで", min);
+      await dragHandle("sw", -240, -100);
+      const chosen = await rectOf();
+      check(chosen.width === 800 && chosen.height === max.height - 200, "左下の角のドラッグで、幅と高さを変えられる", chosen);
+      // 閉じて開き直しても、変えた大きさで出る。ほかの種類のダイアログの大きさは、変わらない。
+      await closeSettings();
+      await openSettings();
+      const reopened = await rectOf();
+      check(reopened.width === chosen.width && reopened.height === chosen.height, "ダイアログを閉じて開き直すと、変えた大きさで出る", reopened);
+      // ページを読み直しても（サーバー側に保存した画面の状態から）、変えた大きさで出る。
+      await until(
+        `fetch("/api/rpc/uiState", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ params: {} }) }).then((r) => r.json()).then((j) => j.result?.state?.dialogSizes?.settings?.width === 800)`,
+        "変えた大きさが、サーバー側の画面の状態に保存される",
+      );
+      await send("Page.navigate", { url: `${jbase}/?token=${TOKEN}` }, sessionId);
+      await until("document.readyState === 'complete'", "ページの読み込み");
+      await evaluate(HELPERS);
+      await until(`!!document.querySelector('[data-row="0"] .k-key')`, "読み直したあとに、表が出る", 60_000);
+      await openSettings();
+      const reloaded = await rectOf();
+      check(reloaded.width === chosen.width && reloaded.height === chosen.height, "ページを読み直しても、変えた大きさで出る（サーバー側に保存した画面の状態から戻す）", reloaded);
+      // 取っ手のダブルクリックで、元の大きさに戻る。
+      const p = await handleAt("e");
+      await send("Input.dispatchMouseEvent", { type: "mousePressed", x: p.x, y: p.y, button: "left", clickCount: 1 }, sessionId);
+      await send("Input.dispatchMouseEvent", { type: "mouseReleased", x: p.x, y: p.y, button: "left", clickCount: 1 }, sessionId);
+      await send("Input.dispatchMouseEvent", { type: "mousePressed", x: p.x, y: p.y, button: "left", clickCount: 2 }, sessionId);
+      await send("Input.dispatchMouseEvent", { type: "mouseReleased", x: p.x, y: p.y, button: "left", clickCount: 2 }, sessionId);
+      await until(`Math.round(${settings}.getBoundingClientRect().width) === 1080`, "元の大きさに戻る");
+      const reset = await rectOf();
+      check(reset.width === 1080 && reset.height === 780, "取っ手をダブルクリックすると、元の大きさ（1080 x 780）に戻る", reset);
+      await closeSettings();
+    }
+
+    // ---- プラグインの設定: 設定の画面に、対象にする名前、プロンプト、単語帳をプロンプトに渡すかの欄が出る。除くフォルダを変えると、ツリーが変わる。
+    {
+      const settings = `__t.dialog(/^設定$/)`;
+      const form = `document.querySelector('[role="dialog"] section[aria-label="プラグイン labeljson の設定"]')`;
+      const field = (label) => `(() => { const l = [...${form}.querySelectorAll("label")].find((x) => x.textContent.trim() === ${JSON.stringify(label)}); return l?.querySelector("input, textarea, select") ?? (l?.htmlFor ? document.getElementById(l.htmlFor) : null); })()`;
+      await click(`__t.button(/^設定$/)`, "設定");
+      await until(`!!${settings}`, "設定の画面");
+      await click(`__t.all('[role="tab"]', ${settings}).find((t) => t.textContent.trim() === "プラグインの設定")`, "「プラグインの設定」のタブ");
+      await settingsPage("labeljson");
+      await until(`!!${form}`, "labeljson の設定の欄が出る");
+      const labels = await evaluate(`[...${form}.querySelectorAll("label")].map((l) => l.textContent.trim())`);
+      check(
+        JSON.stringify(labels) ===
+          JSON.stringify(["対象にするファイルの名前", "除くファイルの名前", "対象にするフォルダの名前", "除くフォルダの名前", "単語帳にする名前", "まとめての生成で対象にするステータス", "逆翻訳のプロンプト", "単語帳の訳語をプロンプトに渡す", "単語帳の指示", "逆翻訳のモデル", "翻訳の判定のモデル", "推論の強さ（effort）", "翻訳の判定のプロンプト"]),
+        "設定の画面の「プラグインの設定」に、対象にする名前、まとめての生成で対象にするステータス、プロンプト、単語帳をプロンプトに渡すか、モデル、推論の強さの欄が出る",
+        labels,
+      );
+      const kinds = await evaluate(`[${field("逆翻訳のプロンプト")}.tagName, ${field("単語帳の訳語をプロンプトに渡す")}.type, ${field("単語帳の訳語をプロンプトに渡す")}.checked, ${field("除くフォルダの名前")}.value]`);
+      check(JSON.stringify(kinds) === JSON.stringify(["TEXTAREA", "checkbox", true, "_*, .*, debug"]), "プロンプトは複数行の入力欄、単語帳を渡すかはチェック、除くフォルダには設定ファイルの値が入っている", kinds);
+      await evaluate(`(__t.setValue(${field("除くフォルダの名前")}, "_*, .*"), true)`);
+      await click(`__t.button(/^設定を保存$/, ${form})`, "設定を保存");
+      await untilFile(() => JSON.parse(readFileSync(path.join(jproject, "loc-studio-plugin-settings", "labeljson.json"), "utf8")).excludeDirs === "_*, .*", "設定ファイルに書かれる");
+      // 保存のあと、欄は値を読み直す（そのあいだ、欄がいったん消える）。読み直して、保存のボタンが無効に戻るまで待つ。
+      await until(`!!${form} && __t.button(/^設定を保存$/, ${form})?.disabled === true && ${field("除くフォルダの名前")}?.value === "_*, .*"`, "保存が済む");
+      await click(`__t.all("button", ${settings}).find((b) => __t.name(b) === "閉じる")`, "設定を閉じる");
+      await until(`!${settings}`, "設定の画面が閉じる");
+      await until(`${treeNames}.includes("debug")`, "ツリーに、debug のフォルダが出る");
+      check(
+        JSON.stringify(await evaluate(treeNames)) === JSON.stringify(["debug", "test.json", "glossary", "terms.json（用語集）", "scenario", "chapter01.json", "chapter02.json", "ui", "menu.json"]),
+        "設定の画面で「除くフォルダの名前」から debug を外すと、ツリーに debug のフォルダとファイルが出る",
+        await evaluate(treeNames),
+      );
+    }
+    const labelErrors = await evaluate(`__t.toasts().filter((t) => /できませんでした|失敗/.test(t))`);
+    check(labelErrors.length === 0, "操作の途中で、失敗の通知は出ていない", labelErrors);
+
+    // ---- 信頼の確認をしない設定（trust: "always"）: はじめての PC（信頼の記録がない）でも、確認の窓を出さずに開く。
+    labelServer.kill();
+    {
+      const file = path.join(jproject, "loc-studio.project.json");
+      const config = JSON.parse(readFileSync(file, "utf8"));
+      config.trust = "always";
+      writeFileSync(file, JSON.stringify(config, null, 2));
+    }
+    const sport = await freePort();
+    const sbase = `http://127.0.0.1:${sport}`;
+    labelServer = spawn(process.execPath, [launcher], {
+      env: { ...jenv, PORT: String(sport), LOC_STUDIO_USER_DATA_DIR: path.join(tmp, "label-json-user-2") },
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    labelServer.stdout.on("data", (d) => (serverLog += d));
+    labelServer.stderr.on("data", (d) => (serverLog += d));
+    for (let i = 0; ; i++) {
+      try {
+        await fetch(sbase);
+        break;
+      } catch {
+        if (i > 100) throw new Error(`label-json の確認用のサーバー（2 つ目）が起動しませんでした:\n${serverLog.slice(-500)}`);
+        await sleep(300);
+      }
+    }
+    await send("Page.navigate", { url: `${sbase}/?token=${TOKEN}` }, sessionId);
+    await until("document.readyState === 'complete'", "ページの読み込み");
+    await evaluate(HELPERS);
+    // 確認の窓のボタンは押さない。表が出るまで待つ。
+    await until(`!!document.querySelector('[data-row="0"] .k-key')`, "確認なしで、表が出る", 60_000);
+    const skipped = await evaluate(`(async () => {
+      const info = await fetch("/api/rpc/info", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ params: {} }) }).then((r) => r.json());
+      return { dialogs: document.querySelectorAll('[role="dialog"]').length, untrusted: info.result.untrustedPlugins, restricted: info.result.restricted === true, tree: __t.all(".tree-row").length };
+    })()`);
+    check(
+      skipped.dialogs === 0 && skipped.untrusted === 0 && !skipped.restricted && skipped.tree > 0,
+      '設定ファイルに trust: "always" と書いたプロジェクトは、信頼の記録のない PC でも、確認の窓を出さずに、プラグインを読み込んで開く',
+      skipped,
+    );
+  }
+
   console.log("== Web モード（ログインと、役割による操作の絞り込み） ==");
   const web = prepareWebMode();
   const wport = await freePort();
@@ -1838,6 +2620,8 @@ export default {
   firstServer?.kill();
   llmServer?.kill();
   viewServer?.kill();
+  labelServer?.kill();
+  labelMock?.kill();
   mockLlm?.closeAllConnections();
   mockLlm?.close();
   webServer?.kill();

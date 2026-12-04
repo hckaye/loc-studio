@@ -142,15 +142,16 @@ const OPEN_MODES = ["edit", "view", "text", "expand", "none"] as const;
 /** 列の open（セルを開いたときの動き）の書き方を確かめる。問題があれば理由を返す。 */
 function openProblem(column: ColumnDef, config: ProjectConfig, registry: PluginRegistry): string | undefined {
   const open: unknown = column.open;
-  const forms = `${OPEN_MODES.map((m) => `"${m}"`).join(" / ")} か、{ "action": "アクションの ID" }、{ "renderer": "独自描画の ID" }`;
+  const forms = `${OPEN_MODES.map((m) => `"${m}"`).join(" / ")} か、{ "action": "アクションの ID" }、{ "renderer": "独自描画の ID" }、{ "cards": [[カード, …], …] }`;
   if (typeof open === "string") {
     if (!(OPEN_MODES as readonly string[]).includes(open)) return `"${open}" という動きはありません（${forms} のどれかにしてください）`;
     if (open === "edit" && column.scope !== "language") return `"edit"（本文の編集画面）は、言語ごとの列（scope: "language"）にだけ使えます`;
     return undefined;
   }
   if (typeof open !== "object" || open === null || Array.isArray(open)) return `${forms} のどれかにしてください`;
-  const { action, renderer } = open as { action?: unknown; renderer?: unknown };
-  if ((action === undefined) === (renderer === undefined)) return `action か renderer のどちらか 1 つを書いてください`;
+  const { action, renderer, cards } = open as { action?: unknown; renderer?: unknown; cards?: unknown };
+  if ([action, renderer, cards].filter((v) => v !== undefined).length !== 1) return `action、renderer、cards のどれか 1 つを書いてください`;
+  if (cards !== undefined) return cardsProblem(cards, config, registry);
   if (action !== undefined) {
     if (typeof action !== "string" || action === "") return "action はアクションの ID（文字列）にしてください";
     const registered = registry.get("action", action);
@@ -167,6 +168,48 @@ function openProblem(column: ColumnDef, config: ProjectConfig, registry: PluginR
   if (registry.get("renderer", renderer) === undefined) {
     const ids = registry.list("renderer").map((e) => `"${e.id}"`).join(", ") || "なし";
     return `独自描画 "${renderer}" は登録されていません（使える renderer: ${ids}）`;
+  }
+  return undefined;
+}
+
+/** 列の open の cards（カードを並べた画面）の書き方を確かめる。問題があれば理由を返す。 */
+function cardsProblem(cards: unknown, config: ProjectConfig, registry: PluginRegistry): string | undefined {
+  if (!Array.isArray(cards) || cards.length === 0) return "cards は、段の配列にしてください（段は、カードの配列。例: [[{ \"column\": \"text\" }]]）";
+  // 設定の列の ID（use で選んで id を書かない列は、登録の ID）と、操作の列。
+  const configured = config.columns ?? DEFAULT_COLUMNS;
+  const idOf = (c: ColumnDef | { use: string; id?: string }): string => c.id ?? (c as { use: string }).use;
+  const ids = new Set(configured.map(idOf));
+  const isActions = (id: string): boolean => {
+    const c = configured.find((x) => idOf(x) === id);
+    if (!c) return false;
+    const kind = "kind" in c ? c.kind : registry.get("column", (c as { use: string }).use)?.kind;
+    return kind === "actions";
+  };
+  const languages = new Set((config.languages ?? []).map((l) => l.id));
+  for (const [r, row] of cards.entries()) {
+    const where = `cards の ${r + 1} 段目`;
+    if (!Array.isArray(row) || row.length === 0) return `${where}は、カードの配列にしてください（1 枚以上）`;
+    for (const [c, card] of row.entries()) {
+      const at = `${where}の ${c + 1} 枚目`;
+      if (typeof card !== "object" || card === null || Array.isArray(card)) return `${at}は、{ "column": "列の ID" } の形にしてください`;
+      const { column, language, basedOn, label, renderer } = card as Record<string, unknown>;
+      if (typeof column !== "string" || column === "") return `${at}の column は、列の ID（文字列）にしてください`;
+      if (!ids.has(column)) return `${at}の列 "${column}" は、設定の columns にありません（使える列: ${[...ids].map((id) => `"${id}"`).join(", ")}）`;
+      if (isActions(column)) return `${at}の列 "${column}" は操作の列（kind: "actions"）なので、カードにできません`;
+      if (language !== undefined && (typeof language !== "string" || !languages.has(language))) {
+        return `${at}の language ${JSON.stringify(language)} という言語はありません（使える言語: ${[...languages].map((id) => `"${id}"`).join(", ")}）`;
+      }
+      if (basedOn !== undefined && typeof basedOn !== "boolean") return `${at}の basedOn は true か false にしてください`;
+      if (basedOn === true && language !== undefined) return `${at}に、language と basedOn の両方は書けません（どちらか 1 つ）`;
+      if (label !== undefined && typeof label !== "string") return `${at}の label は文字列にしてください`;
+      if (renderer !== undefined) {
+        if (typeof renderer !== "string" || renderer === "") return `${at}の renderer は独自描画の ID（文字列）にしてください`;
+        if (registry.get("renderer", renderer) === undefined) {
+          const known = registry.list("renderer").map((e) => `"${e.id}"`).join(", ") || "なし";
+          return `${at}の独自描画 "${renderer}" は登録されていません（使える renderer: ${known}）`;
+        }
+      }
+    }
   }
   return undefined;
 }

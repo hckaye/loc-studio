@@ -2,12 +2,12 @@
  * 生成列の生成。結果は kv("core.generated") に鍵（生成器 id + version + cacheParams + 入力）で置き、
  * セルごとに最後に使った鍵と入力の版を cells("core.generated-cells") に置く。
  */
-import type { CellRef, CellWrite, ColumnDef, EntryData, GeneratorInput, GeneratorOutput, LanguageId } from "@loc-studio/sdk";
-import { stableStringify } from "@loc-studio/core";
+import type { CellRef, CellWrite, ColumnDef, EntryData, Generator, GeneratorInput, GeneratorOutput, GeneratorParamDef, LanguageId, Options } from "@loc-studio/sdk";
+import { settingValueProblem, stableStringify, validateSettingDefs } from "@loc-studio/core";
 import { ApiError } from "./api-types.js";
 import type { GenerateParams, GenerateResult } from "./api-types.js";
 import { batchSizeOf } from "./batch-size.js";
-import { loadSourceValues, pageRowReader } from "./cells.js";
+import { keyedInput, loadSourceValues, pageRowReader } from "./cells.js";
 import type { GeneratedCellRecord, GeneratedValue } from "./cells.js";
 import type { WsContext } from "./context.js";
 import { errorText, GENERATED_CELLS_NS, GENERATED_NS } from "./context.js";
@@ -33,6 +33,45 @@ interface Unique {
   cacheKey: string;
   inputHash: string;
   refs: CellRef[];
+}
+
+/**
+ * 生成器が宣言した、実行のたびに変えられる値。宣言の形が誤っていれば、警告にして、宣言がないものとして扱う
+ * （その生成器には、その実行だけの値を渡せない）。
+ */
+export function generatorParams(ctx: WsContext, generator: Generator, options: Options): GeneratorParamDef[] {
+  if (typeof generator.params !== "function") return [];
+  let defs: unknown;
+  try {
+    defs = generator.params(options);
+  } catch (err) {
+    ctx.warn(`生成器 "${generator.id}" の params が失敗しました: ${errorText(err)}`);
+    return [];
+  }
+  const problems = validateSettingDefs(defs);
+  if (problems.length > 0) {
+    ctx.warn(`生成器 "${generator.id}" の params の宣言に誤りがあります（実行のたびに変えられる値は、使えません）: ${problems.join(" ").replaceAll("settings", "params")}`);
+    return [];
+  }
+  return (defs as GeneratorParamDef[] | undefined) ?? [];
+}
+
+/** その実行だけの値（generate の overrides）を、宣言と照らして確かめる。なければ undefined。 */
+function overridesOf(generator: Generator, defs: GeneratorParamDef[], raw: unknown): Record<string, unknown> | undefined {
+  if (raw === undefined) return undefined;
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) throw new ApiError("invalid", "overrides はオブジェクト（キーと値）で指定してください。");
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(raw)) {
+    const def = defs.find((d) => d.key === key);
+    if (!def) {
+      const known = defs.map((d) => d.key);
+      throw new ApiError("invalid", `生成器 "${generator.id}" には、実行のたびに変えられる値 "${key}" がありません（${known.length > 0 ? `変えられる値: ${known.join("、")}` : "この生成器は、変えられる値を宣言していません"}）。`);
+    }
+    const problem = settingValueProblem(def, value);
+    if (problem !== undefined) throw new ApiError("invalid", `overrides の "${key}"（${def.label}）: ${problem}`);
+    out[key] = value;
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
 }
 
 async function targetDocs(ctx: WsContext, params: GenerateParams): Promise<{ doc: DocState; entries: EntryData[] }[]> {
@@ -80,9 +119,18 @@ export async function generate(ctx: WsContext, params: GenerateParams): Promise<
   if (!spec) {
     throw new ApiError("invalid", `生成列 "${column.id}" の生成器 "${column.generator ?? ""}" が見つかりません（設定の generators と登録された生成器を確かめてください）。`);
   }
-  const { generator, options } = spec;
+  const { generator } = spec;
+  // その実行だけの値は、設定の options に重ねて、cacheParams、input、run に渡す。
+  const paramDefs = generatorParams(ctx, generator, spec.options);
+  const overrides = overridesOf(generator, paramDefs, params.overrides);
+  const options = overrides ? { ...spec.options, ...overrides } : spec.options;
   // 生成器に 1 回で渡す入力の数。指定がなければ、生成器の既定。
   const batchSize = batchSizeOf(params.batchSize) ?? Math.max(1, Math.floor(generator.batchSize ?? DEFAULT_BATCH_SIZE));
+  if (params.force !== undefined && typeof params.force !== "boolean") throw new ApiError("invalid", "force は true か false で指定してください。");
+  // キャッシュ済みのセルも、生成し直すか。
+  const force = params.force === true;
+  // まとめての生成（リソース全体、プロジェクト全体）か。セルや行を名指しした生成では、入力の bulk が false のセルも生成する。
+  const bulk = params.scope === "resource" || params.scope === "project";
   let languages: (LanguageId | undefined)[];
   if (column.scope === "entry") languages = [undefined];
   else {
@@ -96,6 +144,7 @@ export async function generate(ctx: WsContext, params: GenerateParams): Promise<
   const glossary = generator.usesGlossary === true ? await ctx.glossary({ unrestricted: true }) : undefined;
 
   const items: Item[] = [];
+  let skipped = 0;
   for (const { doc, entries } of await targetDocs(ctx, params)) {
     const values = await preloadValues(ctx, doc, entries);
     for (const data of entries) {
@@ -103,13 +152,17 @@ export async function generate(ctx: WsContext, params: GenerateParams): Promise<
       const entry = ctx.toEntry(doc, data);
       for (const lang of languages) {
         const language = lang !== undefined ? ctx.language(lang) : undefined;
-        let input: GeneratorInput | null;
+        let raw: GeneratorInput | null;
         try {
-          input = generator.input({ entry, column, ...(language ? { language } : {}), row, options, ...(glossary ? { glossary } : {}) });
+          raw = generator.input({ entry, column, ...(language ? { language } : {}), row, options, ...(glossary ? { glossary } : {}) });
         } catch (err) {
           throw new ApiError("failed", `生成器 "${generator.id}" の input が失敗しました（${doc.resource.id} / ${data.key}）: ${errorText(err)}`);
         }
-        if (!input) continue;
+        if (!raw || (bulk && raw.bulk === false)) {
+          skipped++;
+          continue;
+        }
+        const input = keyedInput(raw);
         items.push({
           ref: ctx.cellRef(doc.resource.id, data.key, column, lang),
           input,
@@ -123,12 +176,12 @@ export async function generate(ctx: WsContext, params: GenerateParams): Promise<
   const kv = ctx.shared.kv(GENERATED_NS);
   const existing = items.length > 0 ? await kv.getMany([...new Set(items.map((i) => i.cacheKey))]) : {};
   const cachedItems = items.filter((i) => i.cacheKey in existing);
-  const runItems = items.filter((i) => !(i.cacheKey in existing));
-  const result = { total: items.length, cached: cachedItems.length, toRun: runItems.length, batchSize };
-  if (params.dryRun) return result;
+  const runItems = force ? items : items.filter((i) => !(i.cacheKey in existing));
+  const result = { total: items.length, cached: cachedItems.length, toRun: runItems.length, skipped, batchSize };
+  if (params.dryRun) return { ...result, ...(paramDefs.length > 0 ? { params: paramDefs } : {}) };
 
-  // キャッシュにある分は、セルの記録だけを最新の鍵に合わせる。
-  await syncRecords(ctx, cachedItems);
+  // キャッシュにある分（生成し直さないもの）は、セルの記録だけを最新の鍵に合わせる。
+  await syncRecords(ctx, force ? [] : cachedItems, overrides);
   if (runItems.length === 0) return result;
 
   const uniques = new Map<string, Unique>();
@@ -139,7 +192,7 @@ export async function generate(ctx: WsContext, params: GenerateParams): Promise<
   }
   const label = `生成: ${column.label ?? column.id}（${runItems.length} 件）`;
   const job = ctx.jobs.start("generate", label, runItems.length, (handle) =>
-    runGeneration(ctx, column, [...uniques.values()], handle, batchSize),
+    runGeneration(ctx, column, [...uniques.values()], handle, batchSize, options, overrides),
   );
   return { ...result, jobId: job.id };
 }
@@ -155,7 +208,7 @@ async function preloadValues(ctx: WsContext, doc: DocState, entries: EntryData[]
   return loadSourceValues(ctx, doc.resource.id, entries.map((e) => e.key), specs);
 }
 
-async function syncRecords(ctx: WsContext, items: Item[]): Promise<void> {
+async function syncRecords(ctx: WsContext, items: Item[], overrides: Record<string, unknown> | undefined): Promise<void> {
   if (items.length === 0) return;
   const cells = ctx.shared.cells(GENERATED_CELLS_NS);
   const current = await cells.get(items.map((i) => i.ref));
@@ -164,7 +217,7 @@ async function syncRecords(ctx: WsContext, items: Item[]): Promise<void> {
   for (const i of items) {
     const rec = have.get(`${i.ref.resourceId}\u0000${i.ref.entryKey}\u0000${i.ref.language ?? ""}`);
     if (rec?.key === i.cacheKey) continue;
-    const value: GeneratedCellRecord = { key: i.cacheKey, inputHash: i.inputHash };
+    const value: GeneratedCellRecord = { key: i.cacheKey, inputHash: i.inputHash, ...(overrides ? { overrides } : {}) };
     writes.push({ ...i.ref, value });
   }
   if (writes.length > 0) {
@@ -173,10 +226,18 @@ async function syncRecords(ctx: WsContext, items: Item[]): Promise<void> {
   }
 }
 
-async function runGeneration(ctx: WsContext, column: ColumnDef, uniques: Unique[], job: JobHandle, batchSize: number): Promise<void> {
+async function runGeneration(
+  ctx: WsContext,
+  column: ColumnDef,
+  uniques: Unique[],
+  job: JobHandle,
+  batchSize: number,
+  options: Options,
+  overrides: Record<string, unknown> | undefined,
+): Promise<void> {
   const spec = ctx.generatorFor(column);
   if (!spec) throw new Error(`生成列 "${column.id}" の生成器が見つかりません。`);
-  const { generator, options } = spec;
+  const { generator } = spec;
   const concurrency = Math.max(1, Math.floor(generator.concurrency ?? 1));
   const retries = Math.max(0, Math.floor(generator.retries ?? 0));
   const kv = ctx.shared.kv(GENERATED_NS);
@@ -215,7 +276,7 @@ async function runGeneration(ctx: WsContext, column: ColumnDef, uniques: Unique[
         if (typeof out.comment === "string" && out.comment !== "") value.comment = out.comment;
         if (out.meta !== undefined) value.meta = out.meta;
         await kv.set(u.cacheKey, value);
-        const rec: GeneratedCellRecord = { key: u.cacheKey, inputHash: u.inputHash };
+        const rec: GeneratedCellRecord = { key: u.cacheKey, inputHash: u.inputHash, ...(overrides ? { overrides } : {}) };
         await cells.set(u.refs.map((ref) => ({ ...ref, value: rec })));
         job.info.done += u.refs.length;
       }

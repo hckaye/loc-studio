@@ -14,6 +14,9 @@ const REQUIRED = [
   "node_modules/react/package.json",
   "node_modules/jiti/package.json",
   "node_modules/@loc-studio/sdk/package.json",
+  // コマンドライン（loc-studio-cli が動かす）。package.json は、dist を ES モジュールとして読むために要る。
+  "apps/cli/dist/index.js",
+  "apps/cli/package.json",
 ];
 
 function copyServer(from, to) {
