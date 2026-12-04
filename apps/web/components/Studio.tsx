@@ -316,7 +316,7 @@ function StudioInner({
         restoredRef.current = false;
         setFilters(EMPTY_FILTERS);
         setSort(null);
-        push("warning", "前回の絞り込みと並べ替えが、いまの設定に合わないため外しました。");
+        push("warning", "前回の絞り込み・並べ替えが現在の設定に合わないため解除しました");
         return;
       }
       reportError(err, "行の読み込み");
@@ -406,7 +406,7 @@ function StudioInner({
         if (!web && i.untrustedPlugins > 0 && !i.restricted) setTrustOpen(true);
         refreshAll();
       })
-      .catch((err: unknown) => reportError(err, "プロジェクトの読み直し"));
+      .catch((err: unknown) => reportError(err, "プロジェクトの再読み込み"));
   }, [resumeToken, api, web, refreshAll, reportError]);
   useEffect(() => {
     const poll = () => {
@@ -506,7 +506,7 @@ function StudioInner({
         if (r.errors.length > 0) {
           push("error", `${entry.label}: ${r.errors.length} 件を${direction === "undo" ? "元に戻せませんでした" : "やり直せませんでした"}（${r.errors[0]}）`);
         } else if (r.skipped.length > 0) {
-          push("warning", `${entry.label}: ${r.applied} 件を${verb}。${r.skipped.length} 件は、あとでほかの変更があったため変えていません（${r.skipped.slice(0, 3).join("、")}${r.skipped.length > 3 ? " など" : ""}）`);
+          push("warning", `${entry.label}: ${r.applied} 件を${verb}（${r.skipped.length} 件は後続の変更があるためスキップ: ${r.skipped.slice(0, 3).join("、")}${r.skipped.length > 3 ? " など" : ""}）`);
         } else {
           push("success", `${verb}: ${entry.label}`);
         }
@@ -597,7 +597,7 @@ function StudioInner({
     (open: NonNullable<Awaited<ReturnType<ClientApi["runAction"]>>["open"]>) => {
       if ("url" in open) {
         // http / https だけを開く。ほかの形式は開かずに文字として知らせる
-        if (!openExternal(open.url)) push("warning", `開けない形式の URL のため開きませんでした: ${String(open.url).slice(0, 200)}`);
+        if (!openExternal(open.url)) push("warning", `サポートされていない URL 形式のため開けませんでした: ${String(open.url).slice(0, 200)}`);
         return;
       }
       const label = `${open.file}${open.line ? `:${open.line}` : ""}`;
@@ -642,7 +642,7 @@ function StudioInner({
         });
         if (res.jobId) {
           jobs.track(res.jobId);
-          push("info", `${action.label} をジョブとして始めました`);
+          push("info", `${action.label} をジョブとして開始しました`);
         } else {
           push("success", res.message ?? `${action.label}: ${res.patched} 件を更新しました`);
         }
@@ -660,7 +660,7 @@ function StudioInner({
   const onOpenAction = useCallback(
     (row: RowInfo, gc: GridColumn, actionId: string) => {
       const action = info.actions.find((a) => a.id === actionId);
-      if (!action) return push("warning", `アクション "${actionId}" は、このプロジェクトでは使えません（設定の actions を確かめてください）。`);
+      if (!action) return push("warning", `アクション "${actionId}" はこのプロジェクトで利用できません（設定の actions を確認してください）`);
       const allowed = canRunAction(info, action.id);
       if (!allowed.ok) return push("info", allowed.reason ?? `${action.label} は実行できません`);
       void runAction(action, [row.key], gc);
@@ -675,7 +675,7 @@ function StudioInner({
     (rowIndex: number, gc: GridColumn) => {
       const textColumn = textColumnOf(info);
       if (gc.language === undefined || !textColumn || !columnAppliesTo(textColumn, gc.language)) {
-        return push("info", "この列の言語には本文の列がないため、編集画面を開けません。");
+        return push("info", "この言語には本文列がないため、編集画面を開けません");
       }
       setCellView(null);
       setEdit({ rowIndex, gc: gc.kind === "text" ? gc : { ...gc, col: textColumn, kind: "text", cellId: cellIdOf(textColumn, gc.language) } });
@@ -689,7 +689,7 @@ function StudioInner({
     try {
       const res = await api.save({ resourceId });
       if (res.conflicts.length > 0) {
-        push("warning", `${res.saved} 件を保存しました。${res.conflicts.length} 件はリソースが外部で変更されていたため保存していません`);
+        push("warning", `${res.saved} 件を保存しました（${res.conflicts.length} 件は外部変更との競合により未保存）`);
         setSaveConflicts(res.conflicts);
       } else push("success", res.saved > 0 ? `${res.saved} 件を保存しました` : "保存する変更はありません");
       refreshAll();
@@ -794,7 +794,7 @@ function StudioInner({
   );
   const hideLanguage = useCallback(
     (lang: string) => {
-      if (visibleLanguages.length <= 1) return push("info", "少なくとも 1 つの言語は表示します");
+      if (visibleLanguages.length <= 1) return push("info", "少なくとも 1 つの言語を表示する必要があります");
       updatePrefs({ visibleLanguages: visibleLanguages.filter((l) => l !== lang), pinnedLanguages: pins.filter((p) => p !== lang) });
     },
     [visibleLanguages, pins, updatePrefs, push],
@@ -824,7 +824,7 @@ function StudioInner({
         const r = await rowsRef.current.loadRow(idx);
         if (r?.key !== hit.key) idx = rowsRef.current.findIndex(hit.key);
         if (idx < 0) {
-          push("warning", `${hit.key} の行が表に見つかりませんでした`);
+          push("warning", `${hit.key} の行が見つかりませんでした`);
           return;
         }
         let col = hit.language ? layout.all.findIndex((c) => c.kind === "text" && c.language === hit.language) : -1;
@@ -835,7 +835,7 @@ function StudioInner({
           gridRef.current?.focus();
         });
       } catch (err) {
-        reportError(err, "検索結果の行へ移れませんでした");
+        reportError(err, "検索結果の行へ移動できませんでした");
       }
     })();
   }, [pendingJump, resourceId, rows.loaded, query, layout, api, push, reportError]);
@@ -892,10 +892,10 @@ function StudioInner({
     if (!resourceId) return;
     try {
       await api.reloadResource({ resourceId });
-      push("success", "リソースを読み直しました");
+      push("success", "リソースを再読み込みしました");
       refreshAll();
     } catch (err) {
-      reportError(err, "読み直せませんでした");
+      reportError(err, "再読み込みできませんでした");
     }
   }, [api, resourceId, push, refreshAll, reportError]);
 
@@ -960,7 +960,7 @@ function StudioInner({
           </button>
         )}
         {web && info.permissions && (
-          <span className="badge" title={info.permissions.languages ? `担当の言語: ${info.permissions.languages.join(", ")}` : "すべての言語"}>
+          <span className="badge" title={info.permissions.languages ? `担当言語: ${info.permissions.languages.join(", ")}` : "すべての言語"}>
             {roleLabel(info)}
             {info.permissions.languages ? `（${info.permissions.languages.join(", ")}）` : ""}
           </span>
@@ -969,7 +969,7 @@ function StudioInner({
         {web ? (
           <UserMenu session={web} />
         ) : (
-          <span className="user" title={`ユーザー名（${info.user.locked ? "プロジェクト設定で固定" : "ローカル設定で変更できます"}）`}>
+          <span className="user" title={`ユーザー名（${info.user.locked ? "プロジェクト設定で固定" : "ローカル設定で変更可"}）`}>
             👤 {info.user.name}
           </span>
         )}
@@ -986,14 +986,14 @@ function StudioInner({
         <button type="button" className="btn small topbar-btn" onClick={() => setPluginsOpen(true)}>
           プラグイン{info.pluginErrors.length > 0 && <span className="count-badge err">{info.pluginErrors.length}</span>}
         </button>
-        <button type="button" className="btn small topbar-btn" aria-label="設定" title="プロジェクト設定と、この PC の設定を開く" onClick={() => setSettingsOpen(true)}>
+        <button type="button" className="btn small topbar-btn" aria-label="設定" title="プロジェクト設定・ローカル設定を開く" onClick={() => setSettingsOpen(true)}>
           <span aria-hidden="true">⚙</span> 設定
         </button>
       </header>
       {!web && info.untrustedPlugins > 0 && !trustOpen && (
         <div className="trust-banner" role="status">
           <span>
-            ⚠ {info.untrustedPlugins} 個のプラグインを読み込んでいません。それらが提供するバリデータ・列・アクションなどは使えません。
+            ⚠ 未信頼のプラグインが {info.untrustedPlugins} 件あります。対象のバリデータ・列・アクションなどは無効です。
           </span>
           <button type="button" className="btn small" onClick={() => setTrustOpen(true)}>
             確認する
@@ -1020,6 +1020,7 @@ function StudioInner({
             visibleLanguages={visibleLanguages}
             filters={filters}
             onFilters={setFilters}
+            namedFilters={info.filters}
             onOpenLanguages={() => setLangPicker(true)}
             density={density}
             onDensity={(d) => updatePrefs({ density: d })}
@@ -1062,7 +1063,7 @@ function StudioInner({
                     // 対象は、選んでいるセルのある行（追加は、その最後の行の後ろ。行がなければ末尾）。
                     const keys = rows.total > 0 ? await selectedKeys() : [];
                     if (kind === "add") setStructure({ kind, resourceId, ...(keys.length > 0 ? { after: keys[keys.length - 1]! } : {}) });
-                    else if (keys.length === 0) push("info", "行を選んでから実行してください");
+                    else if (keys.length === 0) push("info", "行を選択してから実行してください");
                     else setStructure({ kind, resourceId, keys });
                   },
                   selectedRows: rows.total > 0 ? selectedRowCount : 0,
@@ -1117,10 +1118,10 @@ function StudioInner({
                     label: `${keys.length - blocked.size} 行の ${columnLabel(gc.col)}${gc.language ? `（${languageLabel(gc.language)}）` : ""}`,
                     changes: targets.filter((r) => !blocked.has(r.key)).map((r) => ({ kind: "cell" as const, key: r.key, cellId: gc.cellId, before: r.cells[gc.cellId]?.value ?? null, after: value })),
                   });
-                  push(res.blocked.length ? "warning" : "success", `${res.updated} 行の「${columnLabel(gc.col)}」を変更しました${res.blocked.length ? `（${res.blocked.length} 行は問題があるため変更していません）` : ""}`);
+                  push(res.blocked.length ? "warning" : "success", `${res.updated} 行の「${columnLabel(gc.col)}」を変更しました${res.blocked.length ? `（${res.blocked.length} 行は問題があるため未変更）` : ""}`);
                   refreshAll();
                 } catch (err) {
-                  reportError(err, "一括で変更できませんでした");
+                  reportError(err, "一括変更できませんでした");
                 }
               }}
               onAction={async (a) => runAction(a, await selectedKeys(), selCol)}
@@ -1175,13 +1176,13 @@ function StudioInner({
                 onViewportWidth={setViewportWidth}
                 initialScroll={restoreScroll && restoreScroll.resourceId === resourceId ? restoreScroll : undefined}
                 onScrolled={onGridScrolled}
-                emptyMessage={rows.totalAll > 0 ? "条件に合う行がありません" : "このリソースには、まだ行がありません。上の「＋ 行を追加」で足せます。"}
+                emptyMessage={rows.totalAll > 0 ? "条件に一致する行がありません" : "このリソースにはまだ行がありません。ツールバーの「＋ 行を追加」から追加できます。"}
               />
             ) : (
               <div className="grid-empty">
                 {treeLoaded && firstResource(tree) === undefined
-                  ? "このプロジェクトには、まだリソース（テキストのファイル）がありません。左の「リソースを作成」で、最初のファイルを作れます。"
-                  : "左のツリーからリソースを選んでください。"}
+                  ? "このプロジェクトにはまだリソースがありません。左ツリーの「リソースを作成」から作成できます。"
+                  : "左のツリーからリソースを選択してください。"}
               </div>
             )}
             {showDetail && resourceId && view === "grid" && (
@@ -1224,7 +1225,7 @@ function StudioInner({
         )}
         <span className="tb-grow" />
         {layout.autoUnpinned.length > 0 && (
-          <span className="badge" title="固定する列が表の幅の上限（grid.maxPinnedRatio）を超えたため、後ろのピンを一時的に外しています。表を広げると戻ります。">
+          <span className="badge" title="固定列が幅の上限（grid.maxPinnedRatio）を超えたため一部を一時解除しています。表を広げると復元されます">
             固定を一時解除: {layout.autoUnpinned.map((id) => info.languages.find((l) => l.id === id)?.label ?? id).join("、")}
           </span>
         )}
@@ -1236,7 +1237,7 @@ function StudioInner({
             type="button"
             className={`btn small ghost${resourceIssues.error ? " err" : resourceIssues.warning ? " warn" : ""}`}
             aria-pressed={filters.onlyIssues}
-            title="開いているファイルの本文と列を、設定の検証で確かめた結果です。押すと「問題あり」で絞り込みます（もう一度押すと外します）。"
+            title="現在のファイルの検証結果（クリックで「問題あり」の絞り込みを切り替え）"
             onClick={() => setFilters((f) => ({ ...f, onlyIssues: !f.onlyIssues }))}
           >
             {resourceIssues.error + resourceIssues.warning + resourceIssues.info === 0
@@ -1253,7 +1254,7 @@ function StudioInner({
         <button
           type="button"
           className={`btn small ghost${errorCount ? " err" : problemCount ? " warn" : ""}`}
-          title="設定、プラグインの読み込み、ファイルの形式（読めない行など）の警告とエラーです。本文の検証の結果は含みません。押すと一覧を出します。"
+          title="設定・プラグイン・ファイル形式の警告とエラー一覧を表示（本文の検証結果は除く）"
           onClick={() => setProblemsOpen(true)}
         >
           {problemCount === 0
@@ -1454,7 +1455,7 @@ function StudioInner({
           footer={
             <>
               <button type="button" className="btn" onClick={() => setConfirmDiscardAll(false)}>
-                やめる
+                キャンセル
               </button>
               <button
                 type="button"
@@ -1498,7 +1499,7 @@ function StudioInner({
           </ul>
         </Dialog>
       )}
-      {!textCol && <div className="hint-error pad">本文の列（kind: "text"）が設定にありません。</div>}
+      {!textCol && <div className="hint-error pad">本文列（kind: "text"）が設定にありません。</div>}
     </div>
     </DialogSizeProvider>
   );
@@ -1538,7 +1539,7 @@ function BulkBar({
       <strong>{count} 行を選択中</strong>
       {gc && (
         <>
-          <select className="input small" aria-label="一括で変える列" value={gc.cellId} onChange={(e) => (setCellId(e.target.value), setValue(""))}>
+          <select className="input small" aria-label="一括変更する列" value={gc.cellId} onChange={(e) => (setCellId(e.target.value), setValue(""))}>
             {enumCols.map((c) => (
               <option key={c.cellId} value={c.cellId}>
                 {label(c)}
@@ -1546,7 +1547,7 @@ function BulkBar({
             ))}
           </select>
           <select className="input small" aria-label="設定する値" value={value} onChange={(e) => setValue(e.target.value)}>
-            <option value="">値を選ぶ…</option>
+            <option value="">値を選択…</option>
             {opts.map((o) => (
               <option key={o.value} value={o.value}>
                 {optionLabel(o)}
@@ -1554,7 +1555,7 @@ function BulkBar({
             ))}
           </select>
           <button type="button" className="btn small" disabled={!value || editReason !== undefined} title={editReason} onClick={() => onSetEnum(gc, value)}>
-            一括で設定
+            一括設定
           </button>
         </>
       )}

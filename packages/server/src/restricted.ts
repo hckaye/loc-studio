@@ -76,6 +76,7 @@ export async function openRestricted(
       actions: [],
       reviewTargets: [],
       validators: [],
+      filters: [],
       blockComplete: false,
       warnings: [...warnings],
       pluginErrors: [],

@@ -85,7 +85,7 @@ export function MatchActions({ filter, languages, targets, rows, scope, allowPro
 
   if (actions.length === 0 && generations.length === 0) return null;
   const filtering = Object.keys(filter).length > 0;
-  const what = filtering ? "絞り込みに合う" : "すべての";
+  const what = filtering ? "絞り込み条件に一致する" : "すべての";
 
   // 確かめる窓の対象（表のツールバーでは、このリソースか、プロジェクト全体）。
   const ready = wide ? (project?.state === "ready" ? project : null) : { targets, rows };
@@ -125,7 +125,7 @@ export function MatchActions({ filter, languages, targets, rows, scope, allowPro
   const item = (c: MatchChoice) => {
     const allowed = isGenerateChoice(c) ? canGenerate(info, c.column.id) : canRunAction(info, c.action.id);
     // 表のツールバーでは、このリソースに合う行がなくても、プロジェクト全体に広げて実行できる。
-    const reason = !allowed.ok ? allowed.reason : rows === 0 && !allowProject ? "条件に合う行がありません" : undefined;
+    const reason = !allowed.ok ? allowed.reason : rows === 0 && !allowProject ? "条件に一致する行がありません" : undefined;
     const icon = !isGenerateChoice(c) && c.action.icon && [...c.action.icon].length <= 2 ? `${c.action.icon} ` : "";
     return (
       <button key={c.id} type="button" role="menuitem" className="menu-item" disabled={reason !== undefined} title={reason} onClick={() => choose(c)}>
@@ -142,7 +142,7 @@ export function MatchActions({ filter, languages, targets, rows, scope, allowPro
         className="btn small"
         aria-haspopup="menu"
         aria-expanded={open}
-        title={`${scope}の、${what}行（${rows.toLocaleString()} 行）に、アクションや生成をまとめて実行します。選んだ行だけに実行するときは、表で行を範囲で選びます。`}
+        title={`${scope}の${what}行（${rows.toLocaleString()} 行）に対してアクションや生成を一括実行します（特定の行のみ実行する場合は表で範囲選択してください）`}
         onClick={() => setOpen((o) => !o)}
       >
         一括アクション ▾
@@ -150,8 +150,8 @@ export function MatchActions({ filter, languages, targets, rows, scope, allowPro
       {open && (
         <div className="popover right menu-pop" role="menu" aria-label={`${what}行に実行するアクション`}>
           <div className="menu-note muted small">
-            {scope}の、{what} {rows.toLocaleString()} 行に実行
-            {allowProject ? "（次の窓で、プロジェクト全体に広げられます）" : ""}
+            {scope}の{what} {rows.toLocaleString()} 行に実行
+            {allowProject ? "（確認ダイアログでプロジェクト全体へ変更可）" : ""}
           </div>
           {actions.length > 0 && generations.length > 0 && (
             <div className="menu-section" role="presentation">
@@ -161,7 +161,7 @@ export function MatchActions({ filter, languages, targets, rows, scope, allowPro
           {actions.map(item)}
           {generations.length > 0 && (
             <div className="menu-section" role="presentation">
-              生成（列の値を作る）
+              生成
             </div>
           )}
           {generations.map(item)}
@@ -179,10 +179,10 @@ export function MatchActions({ filter, languages, targets, rows, scope, allowPro
             !run ? (
               <>
                 <button type="button" className="btn" onClick={close}>
-                  やめる
+                  キャンセル
                 </button>
                 <button type="button" className="btn primary" disabled={!ready || ready.rows === 0 || batchProblem !== undefined} onClick={() => void start(pending)}>
-                  {ready ? `${ready.rows.toLocaleString()} 行に実行` : "行数を数えています…"}
+                  {ready ? `${ready.rows.toLocaleString()} 行に実行` : "集計中…"}
                 </button>
               </>
             ) : run.finished ? (
@@ -200,36 +200,36 @@ export function MatchActions({ filter, languages, targets, rows, scope, allowPro
             <>
               {allowProject && (
                 <fieldset className="radio-group">
-                  <legend>対象の範囲</legend>
+                  <legend>対象範囲</legend>
                   <label className="check">
                     <input type="radio" name="match-scope" checked={!wide} onChange={() => setWide(false)} />
                     {scope}（{rows.toLocaleString()} 行）
                   </label>
                   <label className="check">
                     <input type="radio" name="match-scope" checked={wide} onChange={() => setWide(true)} />
-                    プロジェクト全体（すべてのリソース）
+                    プロジェクト全体（全リソース）
                     {wide && project?.state === "ready" ? `（${project.rows.toLocaleString()} 行）` : ""}
                   </label>
                 </fieldset>
               )}
               {wide && project?.state === "error" ? (
                 <p className="hint-error" role="alert">
-                  プロジェクト全体の行数を数えられませんでした: {project.message}
+                  プロジェクト全体の行数を集計できませんでした: {project.message}
                 </p>
               ) : !ready ? (
                 <p className="muted small" role="status">
-                  プロジェクト全体の、条件に合う行を数えています…
+                  プロジェクト全体の対象行を集計中…
                 </p>
               ) : (
                 <p>
-                  「{pending.label}」を、{scopeLabel}の、{what} <strong>{ready.rows.toLocaleString()} 行</strong>
-                  {ready.targets.length > 1 ? `（${ready.targets.length} 個のリソース）` : ""}に実行します。
+                  「{pending.label}」を{scopeLabel}の{what} <strong>{ready.rows.toLocaleString()} 行</strong>
+                  {ready.targets.length > 1 ? `（${ready.targets.length} リソース）` : ""}に対して実行します。
                 </p>
               )}
               {supportsBatch(pending) && (
                 <div className="field">
                   <label htmlFor="match-batch-size" className="field-label">
-                    まとめて送る行数（バッチサイズ）
+                    バッチサイズ（1 回のリクエスト行数）
                   </label>
                   <input
                     id="match-batch-size"
@@ -242,7 +242,7 @@ export function MatchActions({ filter, languages, targets, rows, scope, allowPro
                     onChange={(e) => setBatchText(e.target.value)}
                   />
                   <p className="muted small">
-                    外部の API などに、何行分を 1 回で送るかです。空なら既定（{generating ? "生成器の既定。同梱の機械翻訳と翻訳の評価は 1 行ずつ" : "1 行ずつ"}）で実行します。
+                    1 回のリクエストで外部 API などへ送信する行数。空欄時は既定値（{generating ? "生成器の既定。同梱の機械翻訳・翻訳の評価は 1 行ずつ" : "1 行ずつ"}）を使用します。
                   </p>
                   {batchProblem !== undefined && (
                     <p className="hint-error" role="alert">
@@ -252,25 +252,25 @@ export function MatchActions({ filter, languages, targets, rows, scope, allowPro
                 </div>
               )}
               {generating ? (
-                <p className="muted small">結果がキャッシュにある行は、もう一度は生成しません。生成した結果は、すぐに列に出ます。</p>
+                <p className="muted small">キャッシュ済みの行はスキップされます。生成結果は即座に列へ反映されます。</p>
               ) : (
-                <p className="muted small">アクションが本文を変えたときは、未保存の変更になります（保存するまで、ファイルには書きません）。ステータスなどの列の値は、すぐに変わります。</p>
+                <p className="muted small">本文の変更は未保存の変更（ドラフト）として保持され、保存時にファイルへ書き込まれます。ステータスなどの列は即座に反映されます。</p>
               )}
             </>
           ) : (
             <div role="status">
               <p>
-                {run.finished ? (run.stopped ? "途中でやめました。" : "終わりました。") : stop.current ? "中止しています…" : "実行しています…"} リソース {run.done} / {run.total}
+                {run.finished ? (run.stopped ? "中止しました。" : "完了しました。") : stop.current ? "中止中…" : "実行中…"} リソース {run.done} / {run.total}
               </p>
               {run.finished &&
                 (generating ? (
                   <p>
-                    対象のセル {run.rows.toLocaleString()} / キャッシュにあり生成しなかったセル {run.cached.toLocaleString()} / 生成したセル {run.jobRows.toLocaleString()} / エラー {run.errors.length.toLocaleString()} 件
+                    対象セル {run.rows.toLocaleString()} / キャッシュ済み（スキップ） {run.cached.toLocaleString()} / 生成 {run.jobRows.toLocaleString()} / エラー {run.errors.length.toLocaleString()} 件
                   </p>
                 ) : (
                   <p>
-                    条件に合った行 {run.rows.toLocaleString()} / 反映した変更 {run.patched.toLocaleString()}
-                    {run.jobRows > 0 ? ` / ジョブで実行した行 ${run.jobRows.toLocaleString()}` : ""} / エラー {run.errors.length.toLocaleString()} 件
+                    対象行 {run.rows.toLocaleString()} / 反映した変更 {run.patched.toLocaleString()}
+                    {run.jobRows > 0 ? ` / ジョブ実行 ${run.jobRows.toLocaleString()}` : ""} / エラー {run.errors.length.toLocaleString()} 件
                   </p>
                 ))}
               {run.messages.length > 0 && (

@@ -113,7 +113,7 @@ const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "obj
 function requireRoot(value: unknown): string {
   if (typeof value !== "string" || value.trim() === "") throw new ApiError("invalid", "プロジェクトのフォルダを指定してください。");
   const given = value.trim();
-  if (!path.isAbsolute(given)) throw new ApiError("invalid", `プロジェクトのフォルダは、絶対パスで指定してください: ${given}`);
+  if (!path.isAbsolute(given)) throw new ApiError("invalid", `プロジェクトのフォルダは絶対パスで指定してください: ${given}`);
   return path.resolve(given);
 }
 
@@ -124,7 +124,7 @@ async function folderExists(root: string): Promise<boolean> {
     info = await stat(root);
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === "ENOENT") return false;
-    throw new ApiError("failed", `フォルダ ${root} を確かめられませんでした: ${errorText(err)}`);
+    throw new ApiError("failed", `フォルダ ${root} を確認できませんでした: ${errorText(err)}`);
   }
   if (!info.isDirectory()) throw new ApiError("invalid", `${root} はフォルダではありません。プロジェクトを置くフォルダを指定してください。`);
   return true;
@@ -136,7 +136,7 @@ async function existingConfig(root: string): Promise<string | undefined> {
       await stat(path.join(root, name));
       return name;
     } catch (err) {
-      if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw new ApiError("failed", `${path.join(root, name)} を確かめられませんでした: ${errorText(err)}`);
+      if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw new ApiError("failed", `${path.join(root, name)} を確認できませんでした: ${errorText(err)}`);
     }
   }
   return undefined;
@@ -153,7 +153,7 @@ function flatten(nodes: TreeNode[], out: string[] = []): string[] {
 function requireEncoding(value: unknown): NewProjectEncoding {
   if (value === undefined) return "auto";
   if (typeof value !== "string" || !(NEW_PROJECT_ENCODINGS as readonly string[]).includes(value)) {
-    throw new ApiError("invalid", `文字コードは ${NEW_PROJECT_ENCODINGS.join(" / ")} のどれかで指定してください: ${String(value)}`);
+    throw new ApiError("invalid", `文字コードは ${NEW_PROJECT_ENCODINGS.join(" / ")} のいずれかで指定してください: ${String(value)}`);
   }
   return value as NewProjectEncoding;
 }
@@ -173,7 +173,7 @@ export async function inspectProjectFolder(input: { root: string; encoding?: str
   try {
     paths = flatten(await listGlobTree(root));
   } catch (err) {
-    throw new ApiError("failed", `フォルダ ${root} の中を確かめられませんでした: ${errorText(err)}`);
+    throw new ApiError("failed", `フォルダ ${root} の内容を確認できませんでした: ${errorText(err)}`);
   }
   result.totalResources = paths.length;
   for (const resourcePath of paths.slice(0, MAX_INSPECTED_RESOURCES)) {
@@ -201,7 +201,7 @@ function requireLanguages(value: unknown): NewProjectLanguage[] {
     if (!LANGUAGE_ID.test(id)) {
       throw new ApiError("invalid", `言語の ID "${id}" は使えません。半角の英数字で始め、英数字と - _ だけの 40 文字までにしてください（例: ja、en、zh-Hans）。`);
     }
-    if (RESERVED_LANGUAGE_IDS.has(id.toLowerCase())) throw new ApiError("invalid", `言語の ID "${id}" は使えません（条件式で「どれかの言語」「すべての言語」を表す語です）。`);
+    if (RESERVED_LANGUAGE_IDS.has(id.toLowerCase())) throw new ApiError("invalid", `言語の ID "${id}" は使えません（条件式で「いずれかの言語」「すべての言語」を表す予約語です）。`);
     if (seen.has(id)) throw new ApiError("invalid", `言語の ID "${id}" が重複しています。`);
     seen.add(id);
     if (raw.label !== undefined && typeof raw.label !== "string") throw new ApiError("invalid", `言語 "${id}" の表示名は文字列で指定してください。`);
@@ -209,7 +209,7 @@ function requireLanguages(value: unknown): NewProjectLanguage[] {
     if (label.length > MAX_NAME_LENGTH) throw new ApiError("invalid", `言語 "${id}" の表示名は ${MAX_NAME_LENGTH} 文字までにしてください。`);
     const language: NewProjectLanguage = { id, label: label === "" ? id : label };
     if (raw.basedOn !== undefined && raw.basedOn !== "") {
-      if (typeof raw.basedOn !== "string") throw new ApiError("invalid", `言語 "${id}" の翻訳元は、言語の ID で指定してください。`);
+      if (typeof raw.basedOn !== "string") throw new ApiError("invalid", `言語 "${id}" の基準言語は言語の ID で指定してください。`);
       language.basedOn = raw.basedOn.trim();
     }
     if (raw.pinned === true) language.pinned = true;
@@ -217,8 +217,8 @@ function requireLanguages(value: unknown): NewProjectLanguage[] {
   });
   for (const l of out) {
     if (l.basedOn === undefined) continue;
-    if (l.basedOn === l.id) throw new ApiError("invalid", `言語 "${l.id}" の翻訳元に、その言語自身は指定できません。`);
-    if (!seen.has(l.basedOn)) throw new ApiError("invalid", `言語 "${l.id}" の翻訳元 "${l.basedOn}" という言語はありません。`);
+    if (l.basedOn === l.id) throw new ApiError("invalid", `言語 "${l.id}" の基準言語に自身は指定できません。`);
+    if (!seen.has(l.basedOn)) throw new ApiError("invalid", `言語 "${l.id}" の基準言語 "${l.basedOn}" という言語はありません。`);
   }
   return out;
 }
@@ -231,11 +231,11 @@ function formatOptions(mapping: unknown, languages: NewProjectLanguage[]): Recor
   const used = new Map<string, string>();
   const use = (header: string, what: string): void => {
     const other = used.get(header);
-    if (other !== undefined) throw new ApiError("invalid", `列「${header}」を、${other}と${what}の両方に使っています。別の列を選んでください。`);
+    if (other !== undefined) throw new ApiError("invalid", `列「${header}」を${other}と${what}の両方に使っています。別の列を選んでください。`);
     used.set(header, what);
   };
   if (mapping.key !== undefined && mapping.key !== "") {
-    if (typeof mapping.key !== "string") throw new ApiError("invalid", "キーの列は、見出しの文字列で指定してください。");
+    if (typeof mapping.key !== "string") throw new ApiError("invalid", "キーの列は見出しの文字列で指定してください。");
     options.key = mapping.key;
     use(mapping.key, "キー");
   }
@@ -245,7 +245,7 @@ function formatOptions(mapping: unknown, languages: NewProjectLanguage[]): Recor
     const text: Record<string, string> = {};
     for (const [id, header] of Object.entries(mapping.text)) {
       if (!ids.has(id)) throw new ApiError("invalid", `列の対応にある "${id}" という言語はありません。`);
-      if (typeof header !== "string") throw new ApiError("invalid", `言語 "${id}" の本文の列は、見出しの文字列で指定してください。`);
+      if (typeof header !== "string") throw new ApiError("invalid", `言語 "${id}" の本文の列は見出しの文字列で指定してください。`);
       if (header === "") continue;
       use(header, `言語 "${id}" の本文`);
       // 言語 ID と同じ見出しは、書かなくても同じ動きになる。
@@ -260,12 +260,12 @@ function formatOptions(mapping: unknown, languages: NewProjectLanguage[]): Recor
 
 function requireFirstResource(value: unknown): string | undefined {
   if (value === undefined || value === "") return undefined;
-  if (typeof value !== "string") throw new ApiError("invalid", "最初のファイルの場所は、文字列で指定してください。");
+  if (typeof value !== "string") throw new ApiError("invalid", "最初のファイルの場所は文字列で指定してください。");
   const p = value.trim();
   if (/^[\\/]|^[A-Za-z]:|\\/.test(p) || p.split("/").some((s) => s === "" || s === "." || s === "..")) {
-    throw new ApiError("invalid", `最初のファイルの場所は、プロジェクトのフォルダからの相対的な書き方（区切りは "/"）で指定してください: ${p}`);
+    throw new ApiError("invalid", `最初のファイルの場所は、プロジェクトのフォルダからの相対パス（区切りは "/"）で指定してください: ${p}`);
   }
-  if (!/\.(csv|tsv)$/i.test(p)) throw new ApiError("invalid", `最初のファイルの名前は、.csv か .tsv で終わるようにしてください: ${p}`);
+  if (!/\.(csv|tsv)$/i.test(p)) throw new ApiError("invalid", `最初のファイルの名前は .csv か .tsv で終わるようにしてください: ${p}`);
   return p;
 }
 
@@ -302,7 +302,7 @@ export function buildProjectConfig(input: NewProjectInput): Record<string, unkno
     config.validators = [...(whitespace ? ["builtin.whitespace"] : []), ...(untranslated ? ["builtin.untranslated"] : [])];
   }
   const problems = validateProjectConfig(config);
-  if (problems.length > 0) throw new ApiError("invalid", `この内容ではプロジェクトを作れません: ${problems.join(" / ")}`);
+  if (problems.length > 0) throw new ApiError("invalid", `この内容ではプロジェクトを作成できません: ${problems.join(" / ")}`);
   return config;
 }
 
@@ -318,13 +318,13 @@ export async function createProject(input: NewProjectInput, opts: CreateProjectO
   if (exists) {
     const found = await existingConfig(root);
     if (found !== undefined) {
-      throw new ApiError("conflict", `${root} には、すでにプロジェクトの設定ファイル（${found}）があります。新しく作らずに、既存のプロジェクトとして開いてください。`);
+      throw new ApiError("conflict", `${root} には、すでにプロジェクトの設定ファイル（${found}）があります。新規作成せずに、既存のプロジェクトとして開いてください。`);
     }
   } else {
     try {
       await mkdir(root, { recursive: true });
     } catch (err) {
-      throw new ApiError("failed", `フォルダ ${root} を作れませんでした: ${errorText(err)}`);
+      throw new ApiError("failed", `フォルダ ${root} を作成できませんでした: ${errorText(err)}`);
     }
   }
   const configFile = path.join(root, PROJECT_CONFIG_JSON);
@@ -334,9 +334,9 @@ export async function createProject(input: NewProjectInput, opts: CreateProjectO
     await writeFile(configFile, text, { encoding: "utf8", flag: "wx" });
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === "EEXIST") {
-      throw new ApiError("conflict", `${root} には、すでにプロジェクトの設定ファイル（${PROJECT_CONFIG_JSON}）があります。新しく作らずに、既存のプロジェクトとして開いてください。`);
+      throw new ApiError("conflict", `${root} には、すでにプロジェクトの設定ファイル（${PROJECT_CONFIG_JSON}）があります。新規作成せずに、既存のプロジェクトとして開いてください。`);
     }
-    throw new ApiError("failed", `設定ファイル ${configFile} を書けませんでした: ${errorText(err)}`);
+    throw new ApiError("failed", `設定ファイル ${configFile} を書き込めませんでした: ${errorText(err)}`);
   }
   let trusted = false;
   if (opts.localSettingsFile !== undefined) {

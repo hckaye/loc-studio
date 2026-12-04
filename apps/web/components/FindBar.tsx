@@ -99,7 +99,7 @@ function ConditionRow({
               </option>
             ))}
         </optgroup>
-        <optgroup label="そのほか">
+        <optgroup label="その他">
           {fields
             .filter((f) => f.builtin)
             .map((f) => (
@@ -111,7 +111,7 @@ function ConditionRow({
       </select>
       {field.perLanguage && (
         <select className="input small" aria-label={`条件 ${n} の言語`} value={cond.language || LANGUAGE_ANY} onChange={(e) => onChange({ ...cond, language: e.target.value })}>
-          <option value={LANGUAGE_ANY}>表示中のどれかの言語</option>
+          <option value={LANGUAGE_ANY}>表示中のいずれかの言語</option>
           <option value={LANGUAGE_ALL}>表示中のすべての言語</option>
           {field.languages.map((l) => (
             <option key={l} value={l}>
@@ -120,7 +120,7 @@ function ConditionRow({
           ))}
         </select>
       )}
-      <select className="input small" aria-label={`条件 ${n} の比べ方`} value={op.id} onChange={(e) => onChange({ ...cond, op: e.target.value })}>
+      <select className="input small" aria-label={`条件 ${n} の演算子`} value={op.id} onChange={(e) => onChange({ ...cond, op: e.target.value })}>
         {ops.map((o) => (
           <option key={o.id} value={o.id}>
             {o.label}
@@ -238,7 +238,7 @@ function QueryTextInput({ value, onChange, fields, info, onSubmit }: { value: st
         }}
       />
       {result && (
-        <ul ref={listRef} className="query-suggestions" id="query-suggestions" role="listbox" aria-label="入れられるもの">
+        <ul ref={listRef} className="query-suggestions" id="query-suggestions" role="listbox" aria-label="入力候補">
           {result.items.map((item, i) => (
             <li
               key={`${item.label}-${i}`}
@@ -329,15 +329,15 @@ export function QueryPanel({ info, where, builder, onApply, validate }: QueryPan
       </button>
       {pop.open && (
         <div className="popover query-panel" role="dialog" aria-label="条件で絞り込む">
-          <div className="seg" role="group" aria-label="条件の作り方">
-            <button type="button" className={`seg-btn${mode === "build" ? " on" : ""}`} aria-pressed={mode === "build"} title="欄、言語、比べ方、値を選んで、検索の条件を作る" onClick={() => (setMode("build"), setError(null))}>
+          <div className="seg" role="group" aria-label="条件の指定方法">
+            <button type="button" className={`seg-btn${mode === "build" ? " on" : ""}`} aria-pressed={mode === "build"} title="項目・言語・演算子・値を選択して条件を作成" onClick={() => (setMode("build"), setError(null))}>
               検索条件を設定
             </button>
             <button
               type="button"
               className={`seg-btn${mode === "text" ? " on" : ""}`}
               aria-pressed={mode === "text"}
-              title="条件を式（クエリ）で書く。かっこでまとめた条件や否定を書ける。入力に合わせて候補が出る"
+              title="クエリ式で直接記述（括弧・否定に対応、入力補完あり）"
               onClick={() => {
                 // 組み立てた条件があれば、その式から書き始められるようにする。
                 if (mode === "build" && built !== "") setText(built);
@@ -352,14 +352,14 @@ export function QueryPanel({ info, where, builder, onApply, validate }: QueryPan
             <>
               {state.conditions.length > 1 && (
                 <label className="field query-join">
-                  <span>条件のつなぎ方</span>
-                  <select className="input small" aria-label="条件のつなぎ方" value={state.join} onChange={(e) => setState((s) => ({ ...s, join: e.target.value as "and" | "or" }))}>
-                    <option value="and">すべての条件に合う行</option>
-                    <option value="or">どれかの条件に合う行</option>
+                  <span>条件の組み合わせ</span>
+                  <select className="input small" aria-label="条件の組み合わせ" value={state.join} onChange={(e) => setState((s) => ({ ...s, join: e.target.value as "and" | "or" }))}>
+                    <option value="and">すべての条件に一致（AND）</option>
+                    <option value="or">いずれかの条件に一致（OR）</option>
                   </select>
                 </label>
               )}
-              {state.conditions.length === 0 && <p className="muted small">条件がありません。「条件を足す」で始めます。</p>}
+              {state.conditions.length === 0 && <p className="muted small">条件がありません。「＋ 条件を追加」から作成してください。</p>}
               <div className="query-conditions">
                 {state.conditions.map((c, i) => (
                   <ConditionRow
@@ -379,7 +379,7 @@ export function QueryPanel({ info, where, builder, onApply, validate }: QueryPan
                 disabled={!firstField}
                 onClick={() => firstField && setState((s) => ({ ...s, conditions: [...s.conditions, defaultCondition(firstField)] }))}
               >
-                ＋ 条件を足す
+                ＋ 条件を追加
               </button>
               {built !== "" && (
                 <p className="muted small query-preview">
@@ -400,7 +400,7 @@ export function QueryPanel({ info, where, builder, onApply, validate }: QueryPan
                 onSubmit={() => void apply()}
               />
               <p className="muted small">
-                入力に合わせて、入れられるものが出ます（↑↓ で選び、Enter か Tab で入れる。Ctrl+Space でもう一度出す）。and / or / not とかっこでつなげます。
+                入力補完に対応（↑↓ で選択、Enter / Tab で確定、Ctrl+Space で再表示）。and / or / not と括弧で結合できます。
               </p>
             </>
           )}
@@ -419,11 +419,11 @@ export function QueryPanel({ info, where, builder, onApply, validate }: QueryPan
                 pop.setOpen(false);
               }}
             >
-              条件を外す
+              条件を解除
             </button>
             <span className="tb-grow" />
             <button type="button" className="btn small primary" disabled={busy} onClick={() => void apply()}>
-              {busy ? "確かめています…" : "この条件で絞り込む"}
+              {busy ? "検証中…" : "適用"}
             </button>
           </div>
         </div>
@@ -457,19 +457,19 @@ export function FavoritesMenu({ favorites, onApply, onSave, onDelete }: Favorite
   };
   return (
     <div className="popover-anchor" ref={pop.ref} onKeyDown={pop.onKeyDown}>
-      <button type="button" className="btn small" aria-haspopup="dialog" aria-expanded={pop.open} title="絞り込みと並べ替えに名前を付けて覚える（この PC に保存）" onClick={() => pop.setOpen(!pop.open)}>
+      <button type="button" className="btn small" aria-haspopup="dialog" aria-expanded={pop.open} title="現在の絞り込み・並べ替え条件を保存（ローカル保存）" onClick={() => pop.setOpen(!pop.open)}>
         ★ お気に入り{favorites.length > 0 && <span className="count-badge">{favorites.length}</span>} ▾
       </button>
       {pop.open && (
         <div className="popover favorites-panel" role="dialog" aria-label="お気に入りの条件">
-          {favorites.length === 0 && <p className="muted small">まだありません。絞り込んでから、下で名前を付けて保存します。</p>}
+          {favorites.length === 0 && <p className="muted small">保存済みのお気に入りはありません。条件を設定してから下で保存してください。</p>}
           <ul className="plain-list favorites-list">
             {favorites.map((f) => (
               <li key={f.id} className="row">
                 <button
                   type="button"
                   className="menu-item grow"
-                  title={`${f.view === "search" ? "プロジェクト全体の検索結果の表示で開く" : "いまのリソースに当てる"}${f.columns ? "（列と言語の表示も戻す）" : ""}`}
+                  title={`${f.view === "search" ? "プロジェクト全体の検索結果で開く" : "現在のリソースに適用"}${f.columns ? "（列と言語の表示も復元）" : ""}`}
                   onClick={() => {
                     onApply(f);
                     pop.setOpen(false);
@@ -486,7 +486,7 @@ export function FavoritesMenu({ favorites, onApply, onSave, onDelete }: Favorite
           </ul>
           <div className="favorites-save">
             <label className="field">
-              <span>いまの条件を保存</span>
+              <span>現在の条件を保存</span>
               <input
                 type="text"
                 className="input small"
@@ -501,10 +501,10 @@ export function FavoritesMenu({ favorites, onApply, onSave, onDelete }: Favorite
             </label>
             <label className="check">
               <input type="checkbox" checked={includeColumns} onChange={(e) => setIncludeColumns(e.target.checked)} />
-              列と言語の表示も覚える
+              列と言語の表示設定も含める
             </label>
             <button type="button" className="btn small primary" disabled={trimmed === ""} onClick={save}>
-              {overwrite ? "上書きして保存" : "保存"}
+              {overwrite ? "上書き保存" : "保存"}
             </button>
           </div>
         </div>
@@ -549,7 +549,7 @@ export function ColumnsMenu({ columns, hidden, onChange, sets, onSaveSet, onDele
         className={`btn small${hiddenCount > 0 ? " on" : ""}`}
         aria-haspopup="dialog"
         aria-expanded={pop.open}
-        aria-label={`表示する列を選ぶ（${hideable.length - hiddenCount} / ${hideable.length}）`}
+        aria-label={`表示する列を選択（${hideable.length - hiddenCount} / ${hideable.length}）`}
         onClick={() => pop.setOpen(!pop.open)}
       >
         列 {hideable.length - hiddenCount} / {hideable.length} ▾
@@ -559,7 +559,7 @@ export function ColumnsMenu({ columns, hidden, onChange, sets, onSaveSet, onDele
           <fieldset className="filter-set">
             <legend>表示する列</legend>
             {columns.map((c) => (
-              <label key={c.id} className="check" title={canHideColumn(c) ? undefined : "キーの列は、いつも表示します"}>
+              <label key={c.id} className="check" title={canHideColumn(c) ? undefined : "キー列は常に表示されます"}>
                 <input
                   type="checkbox"
                   checked={!hidden.includes(c.id) || !canHideColumn(c)}
@@ -579,20 +579,20 @@ export function ColumnsMenu({ columns, hidden, onChange, sets, onSaveSet, onDele
               type="button"
               className={`btn small${sameSet(textOnly) ? " on" : ""}`}
               aria-pressed={sameSet(textOnly)}
-              title="キーと本文の列だけを残し、ステータス、レビュー、生成列などのほかの列を隠します。言語ごとに本文だけが並ぶので、翻訳だけをするときに使います。"
+              title="キーと本文列のみ表示し、ステータス・レビュー・生成列などを非表示にします"
               onClick={() => onChange(textOnly)}
             >
-              本文だけを表示
+              本文のみ表示
             </button>
           </div>
           {Object.keys(sets).length > 0 && (
-            <ul className="plain-list favorites-list" aria-label="列の表示のプリセット">
+            <ul className="plain-list favorites-list" aria-label="列表示プリセット">
               {Object.entries(sets).map(([setName, ids]) => (
                 <li key={setName} className="row">
                   <button type="button" className={`menu-item grow${sameSet(ids) ? " on" : ""}`} aria-pressed={sameSet(ids)} onClick={() => onChange(ids)}>
                     {setName}
                   </button>
-                  <button type="button" className="icon-btn" aria-label={`列のプリセット「${setName}」を削除`} title="削除" onClick={() => onDeleteSet(setName)}>
+                  <button type="button" className="icon-btn" aria-label={`列プリセット「${setName}」を削除`} title="削除" onClick={() => onDeleteSet(setName)}>
                     ×
                   </button>
                 </li>
@@ -601,8 +601,8 @@ export function ColumnsMenu({ columns, hidden, onChange, sets, onSaveSet, onDele
           )}
           <div className="favorites-save">
             <label className="field">
-              <span>いまの表示をプリセットに保存</span>
-              <input type="text" className="input small" aria-label="列のプリセットの名前" placeholder="名前（例: 翻訳用）" value={name} onChange={(e) => setName(e.target.value)} />
+              <span>現在の表示をプリセット保存</span>
+              <input type="text" className="input small" aria-label="列プリセット名" placeholder="名前（例: 翻訳用）" value={name} onChange={(e) => setName(e.target.value)} />
             </label>
             <button
               type="button"
@@ -613,7 +613,7 @@ export function ColumnsMenu({ columns, hidden, onChange, sets, onSaveSet, onDele
                 setName("");
               }}
             >
-              {trimmed in sets ? "上書きして保存" : "保存"}
+              {trimmed in sets ? "上書き保存" : "保存"}
             </button>
           </div>
         </div>

@@ -28,7 +28,7 @@ async function reviewCell(ctx: WsContext, params: { resourceId: string; key: str
   if (column.kind !== "review") throw new ApiError("invalid", `列 "${column.id}" はレビュー列ではありません。`);
   const resolved = ctx.columnSource(column);
   if (!resolved || !resolved.source.postReview || !resolved.source.listReviews) {
-    throw new ApiError("invalid", `レビュー列 "${column.id}" の出所 "${column.source ?? ""}" はレビューの投稿に対応していません。`);
+    throw new ApiError("invalid", `レビュー列 "${column.id}" の列ソース "${column.source ?? ""}" はレビューの投稿に対応していません。`);
   }
   const doc = await ctx.docs.get(params.resourceId);
   const data = ctx.entryOf(doc, params.key);
@@ -159,7 +159,7 @@ async function forwardOne(
   const links = Array.isArray(result?.links) ? result.links : [];
   if (links.length > 0) {
     if (!rc.source.addReviewLinks) {
-      throw new Error(`レビュー列の出所 "${rc.column.source ?? ""}" はリンクの保存（addReviewLinks）に対応していません。`);
+      throw new Error(`レビュー列の列ソース "${rc.column.source ?? ""}" はリンクの保存（addReviewLinks）に対応していません。`);
     }
     await rc.source.addReviewLinks(post.id, links, rc.sourceCtx);
   }

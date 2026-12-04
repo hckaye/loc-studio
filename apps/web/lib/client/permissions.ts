@@ -9,7 +9,7 @@ import { enumDefault, optionLabel, type ColumnDef, type EnumOption, type GridCol
 export const REASON_READONLY = "読み取り専用です";
 export const REASON_LANGUAGE = "この言語は担当外です";
 export const REASON_LANG_READONLY = "この言語は編集できない設定です";
-export const REASON_COLUMN = "この列は、あなたの役割では変更できません";
+export const REASON_COLUMN = "この列は現在の役割では変更できません";
 
 export interface Allowed {
   ok: boolean;
@@ -77,18 +77,18 @@ export const canRun = (info: ProjectInfo): Allowed => (perms(info).can.run ? YES
 export function canRunAction(info: ProjectInfo, actionId: string): Allowed {
   const run = canRun(info);
   if (!run.ok) return run;
-  return columnAllowed(perms(info).actions, actionId) ? YES : { ok: false, reason: "このアクションは、あなたの役割では実行できません" };
+  return columnAllowed(perms(info).actions, actionId) ? YES : { ok: false, reason: "このアクションは現在の役割では実行できません" };
 }
 
 /** その生成列を生成できるか（役割の generators の絞り込みも見る）。 */
 export function canGenerate(info: ProjectInfo, columnId: string): Allowed {
   const run = canRun(info);
   if (!run.ok) return run;
-  return columnAllowed(perms(info).generators, columnId) ? YES : { ok: false, reason: "この列の生成は、あなたの役割では実行できません" };
+  return columnAllowed(perms(info).generators, columnId) ? YES : { ok: false, reason: "この列の生成は現在の役割では実行できません" };
 }
 export const canStructure = (info: ProjectInfo): Allowed =>
-  perms(info).can.structure ? YES : { ok: false, reason: "行の追加・削除とリソースの作成は、あなたの役割ではできません" };
-export const canManage = (info: ProjectInfo): Allowed => (perms(info).can.manage ? YES : { ok: false, reason: "プロジェクトの管理者だけが変更できます" });
+  perms(info).can.structure ? YES : { ok: false, reason: "行の追加・削除とリソース作成は現在の役割では実行できません" };
+export const canManage = (info: ProjectInfo): Allowed => (perms(info).can.manage ? YES : { ok: false, reason: "プロジェクト管理者のみ変更できます" });
 
 /**
  * 選択肢の遷移の制限（from）と役割の制限（roles）。その値を選べないときは理由を返す。
@@ -100,12 +100,12 @@ export function optionProblem(info: ProjectInfo, col: ColumnDef, option: EnumOpt
   const cur = current === undefined || current === null || current === "" ? enumDefault(col) : current;
   if (cur === option.value) return undefined;
   if (option.roles && !p.unrestricted && !option.roles.includes(p.role)) {
-    return `「${optionLabel(option)}」にできるのは、役割が ${option.roles.join(" / ")} の利用者だけです`;
+    return `「${optionLabel(option)}」に変更できるのは ${option.roles.join(" / ")} の役割のみです`;
   }
   if (option.from && !option.from.includes(String(cur))) {
     const options = typeof col.type === "object" && col.type !== null && "enum" in col.type ? col.type.enum : [];
     const names = option.from.map((v) => optionLabel(options.find((o) => o.value === v) ?? { value: v }));
-    return `「${optionLabel(option)}」には、${names.join("、") || "どの値"} からだけ変えられます`;
+    return `「${optionLabel(option)}」には ${names.join("、") || "いずれの値"} からのみ変更できます`;
   }
   return undefined;
 }

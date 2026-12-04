@@ -119,7 +119,7 @@ export function scanJson(src: string): JNode {
   };
   const root = value();
   skip();
-  if (i < src.length) fail("値のあとに、余分な文字があります");
+  if (i < src.length) fail("値のあとに余分な文字があります");
   return root;
 }
 

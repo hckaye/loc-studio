@@ -20,7 +20,7 @@ export type PluginSettingsScope = "project" | "projectLocal";
 type Item = PluginSettingsInfo["items"][number];
 type Value = string | number | boolean;
 
-const LAYER_LABEL: Record<PluginSettingsInfo["layer"], string> = { builtin: "同梱", app: "アプリ", project: "プロジェクト", local: "個人" };
+const LAYER_LABEL: Record<PluginSettingsInfo["layer"], string> = { builtin: "同梱", app: "アプリ", project: "プロジェクト", local: "この PC" };
 
 /** 入力欄の文字（数値は文字として持ち、保存するときに数にする）。値のない項目は空。 */
 const toDraft = (item: Item, value: Value | undefined): string | boolean => (item.type === "boolean" ? value === true : value === undefined ? "" : String(value));
@@ -32,7 +32,7 @@ function fromDraft(item: Item, draft: string | boolean): { value: Value | null }
   if (item.type === "number") {
     if (text.trim() === "") return { value: null };
     const n = Number(text);
-    return Number.isFinite(n) ? { value: n } : { error: `「${item.label}」は、数値で入力してください。` };
+    return Number.isFinite(n) ? { value: n } : { error: `「${item.label}」は数値で入力してください。` };
   }
   // 文字と選択式: 空は値なし。
   return { value: text === "" ? null : text };
@@ -72,7 +72,7 @@ function PluginForm({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const changed = plugin.items.filter((i) => drafts[i.key] !== savedDraft(i));
-  useUnsaved(`プラグインの設定（${plugin.plugin}）`, changed.length > 0);
+  useUnsaved(`プラグイン設定（${plugin.plugin}）`, changed.length > 0);
   const id = (key: string) => `plugin-setting-${plugin.plugin}-${key}`;
 
   /** 値を、その場所に書く。projectLocal は、loc-studio.local.json に書いてから、一覧を読み直す。 */
@@ -104,7 +104,7 @@ function PluginForm({
       values[item.key] = parsed.value;
     }
     setError(null);
-    await write(values, local ? `プラグイン「${plugin.plugin}」の、この PC だけの上書きを保存しました` : `プラグイン「${plugin.plugin}」の設定を保存しました`);
+    await write(values, local ? `プラグイン「${plugin.plugin}」のローカル上書きを保存しました` : `プラグイン「${plugin.plugin}」の設定を保存しました`);
   };
 
   return (
@@ -129,7 +129,7 @@ function PluginForm({
           setError(null);
           setDrafts((d) => ({ ...d, [item.key]: v }));
         };
-        const defaultNote = item.default !== undefined ? `既定の値: ${showValue(item, item.default)}` : "既定の値なし";
+        const defaultNote = item.default !== undefined ? `既定値: ${showValue(item, item.default)}` : "既定値なし";
         // 「このプロジェクトだけ」の欄には、上書きしないときに使われる値（設定ファイルの値、なければ既定の値）を、薄い文字で出す。
         const inherited = item.storedValue ?? item.default;
         const placeholder = local ? (inherited !== undefined ? String(inherited) : "") : item.default !== undefined ? String(item.default) : "";
@@ -147,7 +147,7 @@ function PluginForm({
                 </label>
                 {item.type === "enum" ? (
                   <select id={id(item.key)} className="input" value={String(draft)} disabled={locked || busy} title={lockedReason} onChange={(e) => set(e.target.value)}>
-                    <option value="">{local ? "（上書きしない）" : "（既定の値を使う）"}</option>
+                    <option value="">{local ? "（上書きしない）" : "（既定値を使用）"}</option>
                     {(item.options ?? []).map((o) => (
                       <option key={o.value} value={o.value}>
                         {o.label ?? o.value}
@@ -159,8 +159,8 @@ function PluginForm({
                     <textarea id={id(item.key)} className="input" rows={6} value={String(draft)} placeholder={placeholder} disabled={locked || busy} title={lockedReason} onChange={(e) => set(e.target.value)} />
                     {item.default !== undefined && (
                       <div className="row">
-                        <button type="button" className="btn small" disabled={locked || busy || draft === String(item.default)} title={lockedReason ?? "既定の文章を入力欄に入れます。そこから書き換えられます。"} onClick={() => set(String(item.default))}>
-                          既定の文章を入力欄に入れる
+                        <button type="button" className="btn small" disabled={locked || busy || draft === String(item.default)} title={lockedReason ?? "既定のテキストを入力欄にコピーします"} onClick={() => set(String(item.default))}>
+                          既定値を入力欄に反映
                         </button>
                       </div>
                     )}
@@ -174,41 +174,41 @@ function PluginForm({
               {item.description && <>{item.description} </>}
               {/* 複数行の項目は、既定の値が長いので、たたんで出す。 */}
               <span>
-                {item.multiline && item.default !== undefined ? "既定の値は、下で見られます" : defaultNote}
-                {!local && item.type !== "boolean" && !item.stored && !item.overridden && "（いまは既定の値で動いています）"}
+                {item.multiline && item.default !== undefined ? "既定値は下で確認できます" : defaultNote}
+                {!local && item.type !== "boolean" && !item.stored && !item.overridden && "（既定値を適用中）"}
               </span>
             </p>
             {item.multiline && item.default !== undefined && (
               <details className="muted small">
-                <summary>既定の値を見る</summary>
+                <summary>既定値を表示</summary>
                 <pre>{String(item.default)}</pre>
               </details>
             )}
             {!local && item.overridden && (
               <p className="small" role="note">
-                <span className="badge warn">この PC だけの上書き</span> いまは、この PC の <span className="mono">loc-studio.local.json</span> の値（
-                <span className="mono">{String(item.value)}</span>）で動いています。ここで保存した値は、チームには共有されますが、この PC では上書きをやめるまで使われません。
+                <span className="badge warn">ローカル上書き中</span> この PC では <span className="mono">loc-studio.local.json</span> の値（
+                <span className="mono">{String(item.value)}</span>）が適用されています。ここで保存した値はチームに共有されますが、この PC では上書きを解除するまで反映されません。
               </p>
             )}
             {local &&
               (item.overridden ? (
                 <p className="small" role="note">
-                  <span className="badge warn">この PC だけ上書き中</span> この PC では、ここに書いた値で動いています。{" "}
+                  <span className="badge warn">ローカル上書き中</span> この PC ではこの値が適用されています。{" "}
                   <button
                     type="button"
                     className="btn small"
                     disabled={busy}
-                    aria-label={`${item.label} の上書きをやめる`}
-                    title="loc-studio.local.json からこの項目を消して、プロジェクトの値を使います"
-                    onClick={() => void write({ [item.key]: null }, `「${item.label}」の上書きをやめました。プロジェクトの値を使います`)}
+                    aria-label={`${item.label} の上書きを解除`}
+                    title="loc-studio.local.json からこの項目を削除し、プロジェクト設定に戻します"
+                    onClick={() => void write({ [item.key]: null }, `「${item.label}」の上書きを解除しました（プロジェクト設定が適用されます）`)}
                   >
-                    上書きをやめる
+                    上書きを解除
                   </button>
                 </p>
               ) : (
                 <p className="muted small" role="note">
-                  上書きしていません。いまは、{item.stored ? "プロジェクトの設定ファイルの値" : item.default !== undefined ? "既定の値" : "値なし"}
-                  {item.value !== undefined && item.type !== "boolean" && !item.multiline ? `（${showValue(item, item.value)}）` : ""}で動いています。
+                  未上書き（{item.stored ? "プロジェクト設定" : item.default !== undefined ? "既定値" : "未設定"}
+                  {item.value !== undefined && item.type !== "boolean" && !item.multiline ? `: ${showValue(item, item.value)}` : ""}を適用中）
                 </p>
               ))}
           </div>
@@ -221,7 +221,7 @@ function PluginForm({
       )}
       <div className="row">
         <button type="button" className="btn small primary" disabled={locked || busy || changed.length === 0} title={lockedReason} onClick={() => void save()}>
-          {busy ? "保存しています…" : local ? "この PC だけの上書きを保存" : "設定を保存"}
+          {busy ? "保存中…" : local ? "ローカル上書きを保存" : "設定を保存"}
         </button>
         {changed.length > 0 && !busy && (
           <button type="button" className="btn small" onClick={() => (setError(null), setDrafts(Object.fromEntries(plugin.items.map((i) => [i.key, savedDraft(i)]))))}>
@@ -262,7 +262,7 @@ export function PluginSettingsPanel({
     api
       .pluginSettings()
       .then(setLoaded)
-      .catch((err: unknown) => reportError(err, "プラグインの設定の読み込み"));
+      .catch((err: unknown) => reportError(err, "プラグイン設定の読み込み"));
   }, [api, reportError, controlled]);
   useEffect(load, [load]);
 
@@ -270,7 +270,7 @@ export function PluginSettingsPanel({
   if (plugins.length === 0) {
     return (
       <p className="muted small">
-        設定を宣言しているプラグインはありません。プラグインが <span className="mono">settings</span> で項目を宣言すると、ここに入力欄が出ます。
+        設定項目を宣言しているプラグインはありません。プラグインの <span className="mono">settings</span> で項目を宣言すると、ここに表示されます。
       </p>
     );
   }
@@ -278,11 +278,11 @@ export function PluginSettingsPanel({
     <div className="plugin-settings-list">
       {local ? (
         <p className="muted small">
-          プラグインが宣言した設定を、この PC の、このプロジェクトだけ上書きします。保存すると、プロジェクトのフォルダの <span className="mono">loc-studio.local.json</span> に書かれ、チームの設定ファイルは変わりません。
+          プラグイン設定をこの PC のこのプロジェクトのみ上書きします。変更は <span className="mono">loc-studio.local.json</span> に保存され、チーム共有の設定ファイルは変更されません。
         </p>
       ) : (
         <p className="muted small">
-          プラグインが宣言した設定です。保存すると、プロジェクトのフォルダの <span className="mono">loc-studio-plugin-settings/</span> に、プラグインごとのファイルとして書かれ、チームで共有できます。
+          プラグインごとの設定です。保存すると <span className="mono">loc-studio-plugin-settings/</span> に書き出され、チームで共有されます。
           {!manage.ok && ` ${manage.reason}。`}
         </p>
       )}

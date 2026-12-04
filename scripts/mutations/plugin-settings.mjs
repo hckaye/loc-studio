@@ -37,7 +37,7 @@ export default [
   { name: "確認の画面に、プラグインの設定の値を出さない", file: TRUST, from: "    summary: [...summarizeInfra(json, env), ...summarizePluginSettings(pluginSettings)],", to: "    summary: summarizeInfra(json, env),", tests: `${CORE_TEST} ${SERVER_TEST}` },
   { name: "画面から保存した値を、確認済みにしない", file: API, from: "    if (recordTrust && existsSync(configFile)) {", to: "    if (false) {", tests: SERVER_TEST },
   // ---- サービス層の保存
-  { name: "宣言にないキーを保存する", file: API, from: "    if (!def) {\n      throw new ApiError(\"invalid\", `プラグイン \"${name}\" は、設定 \"${key}\" を宣言していません", to: "    if (!def) continue;\n    if (!def) {\n      throw new ApiError(\"invalid\", `プラグイン \"${name}\" は、設定 \"${key}\" を宣言していません", tests: SERVER_TEST },
+  { name: "宣言にないキーを保存する", file: API, from: "    if (!def) {\n      throw new ApiError(\"invalid\", `プラグイン \"${name}\" は設定 \"${key}\" を宣言していません", to: "    if (!def) continue;\n    if (!def) {\n      throw new ApiError(\"invalid\", `プラグイン \"${name}\" は設定 \"${key}\" を宣言していません", tests: SERVER_TEST },
   { name: "種類の合わない値を保存する", file: API, from: "    if (problem !== undefined) throw new ApiError(\"invalid\", `プラグイン \"${name}\" の設定「${def.label}」", to: "    if (false) throw new ApiError(\"invalid\", `プラグイン \"${name}\" の設定「${def.label}」", tests: SERVER_TEST },
   { name: "null で値を消さない", file: API, from: "      if (value === null || value === undefined) delete next[key];\n      else next[key] = value;", to: "      next[key] = value;", tests: SERVER_TEST },
   { name: "設定ファイルにあった、欄のないキーを消す", file: API, from: "    const next: Record<string, unknown> = { ...current };", to: "    const next: Record<string, unknown> = {};", tests: SERVER_TEST },
@@ -49,7 +49,7 @@ export default [
   { name: "変えていない項目も送る", file: PANEL, from: "  const changed = plugin.items.filter((i) => drafts[i.key] !== savedDraft(i));", to: "  const changed = plugin.items;", tests: WEB_TEST },
   { name: "空にした欄を、空の文字として送る", file: PANEL, from: "  return { value: text === \"\" ? null : text };", to: "  return { value: text };", tests: WEB_TEST },
   { name: "空にした数値の欄を、0 として送る", file: PANEL, from: "    if (text.trim() === \"\") return { value: null };\n", to: "", tests: WEB_TEST },
-  { name: "数値でない文字を、そのまま送る", file: PANEL, from: "    return Number.isFinite(n) ? { value: n } : { error: `「${item.label}」は、数値で入力してください。` };", to: "    return { value: n };", tests: WEB_TEST },
+  { name: "数値でない文字を、そのまま送る", file: PANEL, from: "    return Number.isFinite(n) ? { value: n } : { error: `「${item.label}」は数値で入力してください。` };", to: "    return { value: n };", tests: WEB_TEST },
   { name: "権限がなくても、入力できる", file: PANEL, from: "          locked={!local && !manage.ok}", to: "          locked={false}", tests: WEB_TEST },
   { name: "設定ファイルの問題を出さない", file: PANEL, from: "      {plugin.problems.map((p, i) => (", to: "      {[].map((p, i) => (", tests: WEB_TEST },
   { name: "保存のあと、返ってきた値で欄を作り直さない", file: PANEL, from: "      onSaved(next);\n", to: "", tests: WEB_TEST },

@@ -68,7 +68,7 @@ export function parseServerConfig(raw: unknown, opts: { baseDir: string; env: Re
       if (typeof p.id !== "string" || !PROJECT_ID_RE.test(p.id)) return void problems.push(`${at}.id は英数字と . _ - の 1〜64 文字にしてください。`);
       if (ids.has(p.id)) problems.push(`${at}.id "${p.id}" が重複しています。`);
       ids.add(p.id);
-      if (typeof p.root !== "string" || p.root === "") return void problems.push(`${at}.root にプロジェクトのフォルダを書いてください。`);
+      if (typeof p.root !== "string" || p.root === "") return void problems.push(`${at}.root にプロジェクトのフォルダを指定してください。`);
       if (p.name !== undefined && typeof p.name !== "string") problems.push(`${at}.name は文字列にしてください。`);
       if (p.env !== undefined && (!Array.isArray(p.env) || p.env.some((e) => typeof e !== "string" || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(e)))) {
         problems.push(`${at}.env は環境変数の名前の配列にしてください。`);
@@ -102,7 +102,7 @@ export function parseServerConfig(raw: unknown, opts: { baseDir: string; env: Re
     const secretEnv = a.proxySecretEnv;
     if (secretHeader !== undefined && (typeof secretHeader !== "string" || !/^[A-Za-z0-9-]+$/.test(secretHeader))) problems.push("auth.proxySecretHeader は HTTP ヘッダーの名前にしてください。");
     if (secretEnv !== undefined && (typeof secretEnv !== "string" || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(secretEnv))) problems.push("auth.proxySecretEnv は環境変数の名前にしてください。");
-    if ((secretHeader === undefined) !== (secretEnv === undefined)) problems.push("auth.proxySecretHeader と auth.proxySecretEnv は両方書いてください。");
+    if ((secretHeader === undefined) !== (secretEnv === undefined)) problems.push("auth.proxySecretHeader と auth.proxySecretEnv は両方指定してください。");
     auth = {
       mode: mode as "password" | "proxy",
       sessionTtlHours: Number(ttl),
@@ -123,7 +123,7 @@ export function parseServerConfig(raw: unknown, opts: { baseDir: string; env: Re
       if (db.path !== undefined && (typeof db.path !== "string" || db.path === "")) problems.push("serverDb.path は空でない文字列にしてください。");
       else if (typeof db.path === "string") serverDb = { driver: "sqlite", path: path.resolve(opts.baseDir, expand(db.path, "serverDb.path")) };
     } else if (db.driver === "postgres") {
-      if (typeof db.url !== "string" || db.url === "") problems.push("serverDb.url に Postgres の接続先を書いてください（${env:NAME} が使えます）。");
+      if (typeof db.url !== "string" || db.url === "") problems.push("serverDb.url に Postgres の接続先を指定してください（${env:NAME} が使えます）。");
       else {
         serverDb = { driver: "postgres", url: expand(db.url, "serverDb.url") };
         if (db.schema !== undefined) {

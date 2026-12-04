@@ -92,7 +92,7 @@ describe("resolveColumns", () => {
     expect(columns.map((c) => c.id)).toEqual(["text", "r1"]);
     expect(warnings).toHaveLength(8);
     expect(warnings[0]).toContain('"nope"');
-    expect(warnings.some((w) => w.includes("重なって"))).toBe(true);
+    expect(warnings.some((w) => w.includes("重複して"))).toBe(true);
     expect(warnings.some((w) => w.includes('"r2"') && w.includes('"missing"'))).toBe(true);
     expect(warnings.some((w) => w.includes('"r3"'))).toBe(true);
     expect(warnings.some((w) => w.includes('"r4"'))).toBe(true);
@@ -204,11 +204,11 @@ describe("列の open（セルを開いたときの動き）", () => {
 
   it("誤った書き方は、理由を添えて警告にし、open を外す（列は出し、既定の動きにする）", () => {
     const cases: [unknown, string, Partial<ColumnDef>?][] = [
-      ["popup", '"popup" という動きはありません'],
-      [5, 'のどれかにしてください'],
-      [{}, "action、renderer、cards のどれか 1 つを書いてください"],
-      [{ action: "o.cell", renderer: "o.view" }, "action、renderer、cards のどれか 1 つを書いてください"],
-      [{ renderer: "o.view", cards: [[{ column: "note" }]] }, "action、renderer、cards のどれか 1 つを書いてください"],
+      ["popup", '"popup" という動作はありません'],
+      [5, 'のいずれかにしてください'],
+      [{}, "action、renderer、cards のいずれか 1 つを指定してください"],
+      [{ action: "o.cell", renderer: "o.view" }, "action、renderer、cards のいずれか 1 つを指定してください"],
+      [{ renderer: "o.view", cards: [[{ column: "note" }]] }, "action、renderer、cards のいずれか 1 つを指定してください"],
       [{ action: "o.nothing" }, 'アクション "o.nothing" は登録されていません（使えるアクション: "o.cell", "o.row", "o.file", "o.unlisted"）'],
       [{ action: "o.file" }, 'アクション "o.file" の対象（target: "file"）は、セルにも行にも実行できません'],
       [{ action: "o.unlisted" }, 'アクション "o.unlisted" が設定の actions にありません'],
@@ -219,7 +219,7 @@ describe("列の open（セルを開いたときの動き）", () => {
       const { columns, warnings } = resolve(open, over);
       expect(warnings).toEqual([expect.stringContaining('設定の columns[1]（"note"） の open は使えません')]);
       expect(warnings[0]).toContain(message);
-      expect(warnings[0]).toContain("この列は、既定の動きにします。");
+      expect(warnings[0]).toContain("この列は既定の動作にします。");
       expect(columns.map((c) => c.id)).toEqual(["key", "note"]);
       expect("open" in columns[1]!).toBe(false);
     }
@@ -259,18 +259,18 @@ describe("列の open の cards（カードを並べた画面）", () => {
 
   it("誤った書き方は、何段目の何枚目が、なぜ使えないかを添えて警告にし、open を外す", () => {
     const cases: [unknown, string][] = [
-      [{ column: "text" }, "cards は、段の配列にしてください"],
-      [[], "cards は、段の配列にしてください"],
-      [[{ column: "text" }], "cards の 1 段目は、カードの配列にしてください（1 枚以上）"],
-      [[[{ column: "text" }], []], "cards の 2 段目は、カードの配列にしてください（1 枚以上）"],
-      [[["text"]], 'cards の 1 段目の 1 枚目は、{ "column": "列の ID" } の形にしてください'],
-      [[[{ column: "text" }, {}]], "cards の 1 段目の 2 枚目の column は、列の ID（文字列）にしてください"],
-      [[[{ column: "nope" }]], 'cards の 1 段目の 1 枚目の列 "nope" は、設定の columns にありません（使える列: "key", "text", "note", "ops", "o.tools"）'],
-      [[[{ column: "ops" }]], 'cards の 1 段目の 1 枚目の列 "ops" は操作の列（kind: "actions"）なので、カードにできません'],
-      [[[{ column: "o.tools" }]], 'cards の 1 段目の 1 枚目の列 "o.tools" は操作の列（kind: "actions"）なので、カードにできません'],
+      [{ column: "text" }, "cards は段の配列にしてください"],
+      [[], "cards は段の配列にしてください"],
+      [[{ column: "text" }], "cards の 1 段目はカードの配列にしてください（1 枚以上）"],
+      [[[{ column: "text" }], []], "cards の 2 段目はカードの配列にしてください（1 枚以上）"],
+      [[["text"]], 'cards の 1 段目の 1 枚目は { "column": "列の ID" } の形にしてください'],
+      [[[{ column: "text" }, {}]], "cards の 1 段目の 2 枚目の column は列の ID（文字列）にしてください"],
+      [[[{ column: "nope" }]], 'cards の 1 段目の 1 枚目の列 "nope" は設定の columns にありません（使える列: "key", "text", "note", "ops", "o.tools"）'],
+      [[[{ column: "ops" }]], 'cards の 1 段目の 1 枚目の列 "ops" はアクション列（kind: "actions"）なので、カードにできません'],
+      [[[{ column: "o.tools" }]], 'cards の 1 段目の 1 枚目の列 "o.tools" はアクション列（kind: "actions"）なので、カードにできません'],
       [[[{ column: "text", language: "fr" }]], 'cards の 1 段目の 1 枚目の language "fr" という言語はありません（使える言語: "ja", "en"）'],
       [[[{ column: "text", basedOn: "yes" }]], "cards の 1 段目の 1 枚目の basedOn は true か false にしてください"],
-      [[[{ column: "text", language: "ja", basedOn: true }]], "cards の 1 段目の 1 枚目に、language と basedOn の両方は書けません"],
+      [[[{ column: "text", language: "ja", basedOn: true }]], "cards の 1 段目の 1 枚目に language と basedOn の両方は指定できません"],
       [[[{ column: "text", label: 3 }]], "cards の 1 段目の 1 枚目の label は文字列にしてください"],
       [[[{ column: "text", renderer: "o.nothing" }]], 'cards の 1 段目の 1 枚目の独自描画 "o.nothing" は登録されていません（使える renderer: "o.view"）'],
     ];
@@ -317,11 +317,11 @@ describe("resolveBaseColumn（言語の「基にする列」）", () => {
       expect(r.column).toBeUndefined();
       return r.problem ?? "";
     };
-    expect(problem({ basedOnColumn: "nope" })).toContain('basedOnColumn "nope" という列は、設定の columns にありません（使える列: "key", "text", "plain", "note", "jaOnly", "enOnly"）');
+    expect(problem({ basedOnColumn: "nope" })).toContain('basedOnColumn "nope" という列は設定の columns にありません（使える列: "key", "text", "plain", "note", "jaOnly", "enOnly"）');
     expect(problem({ basedOnColumn: "tools" })).toContain("アクション列で、値を持ちません");
-    expect(problem({ basedOnColumn: "mt" })).toContain('basedOnColumn "mt" は生成列で、基の値には使えません');
+    expect(problem({ basedOnColumn: "mt" })).toContain('basedOnColumn "mt" は生成列で、参照値には使えません');
     // 基にする言語（ja）にない列。
-    expect(problem({ basedOnColumn: "enOnly" })).toContain('基にする言語 "ja" にはない列です');
+    expect(problem({ basedOnColumn: "enOnly" })).toContain('基準言語 "ja" にはない列です');
     expect(problem({ basedOnColumn: 3 as unknown as string })).toContain("列の ID（文字列）にしてください");
     const { basedOn: _basedOn, ...source } = lang({ basedOnColumn: "plain" });
     const r = resolveBaseColumn(source, columns);

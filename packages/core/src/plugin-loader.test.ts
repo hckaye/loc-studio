@@ -274,6 +274,25 @@ describe("validatePluginShape", () => {
     ]);
     expect(validatePluginShape({ name: "bad", progress: {} })).toEqual(["progress は配列にしてください。"]);
   });
+
+  it("絞り込みには label、scope（entry か language）、関数 columns と test が要る", () => {
+    const columns = () => [];
+    const test = () => true;
+    expect(validatePluginShape({ name: "ok", filters: [{ id: "f", label: "絞り込み", scope: "language", columns, test }, { id: "g", label: "行", scope: "entry", columns, test }] })).toEqual([]);
+    expect(
+      validatePluginShape({
+        name: "bad",
+        filters: [{ id: "f", label: "絞り込み", scope: "language", test }, { id: "g", label: "行", scope: "entry", columns }, { id: "h", scope: "entry", columns, test }, { id: "i", label: "絞り込み", scope: "cell", columns, test }, { id: "j", label: "絞り込み", columns, test }],
+      }),
+    ).toEqual([
+      'filters[0]（"f"） に関数 columns がありません。',
+      'filters[1]（"g"） に関数 test がありません。',
+      'filters[2]（"h"） の label は文字列にしてください。',
+      'filters[3]（"i"） の scope は "entry" か "language" にしてください。',
+      'filters[4]（"j"） の scope は文字列にしてください。',
+    ]);
+    expect(validatePluginShape({ name: "bad", filters: {} })).toEqual(["filters は配列にしてください。"]);
+  });
 });
 
 describe("秘密情報の宣言（Plugin.secrets）の形", () => {

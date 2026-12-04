@@ -247,7 +247,7 @@ export class WsContext {
         const stop = start();
         if (typeof stop === "function") this.watchers.push(stop);
       } catch (err) {
-        this.warn(`${what}の変更の監視を始められませんでした: ${errorText(err)}`);
+        this.warn(`${what}の変更の監視を開始できませんでした: ${errorText(err)}`);
       }
     };
     begin("リソース", () =>
@@ -277,7 +277,7 @@ export class WsContext {
       try {
         stop();
       } catch (err) {
-        this.project.host.log(`変更の監視をやめる処理が失敗しました: ${errorText(err)}`);
+        this.project.host.log(`変更の監視を停止する処理が失敗しました: ${errorText(err)}`);
       }
     }
   }
@@ -348,7 +348,7 @@ export class WsContext {
       }
       return { column, language };
     }
-    throw new ApiError("not-found", `セル "${cellId}" に当たる列がありません（entry の列は "列 ID"、言語の列は "列 ID@言語 ID"）。`);
+    throw new ApiError("not-found", `セル "${cellId}" に対応する列がありません（entry の列は "列 ID"、言語の列は "列 ID@言語 ID"）。`);
   }
 
   // ---------------------------------------------------------------------------
@@ -391,7 +391,7 @@ export class WsContext {
       try {
         doc = (resource.glossary === true ? undefined : this.docs.peek(resource.id)) ?? (await this.docs.get(resource.id, scope));
       } catch (err) {
-        this.warn(`用語集を作るときに、リソース "${resource.id}" を読めなかったため、その用語は使いません: ${errorText(err)}`);
+        this.warn(`用語集の作成中にリソース "${resource.id}" を読めなかったため、その用語は使いません: ${errorText(err)}`);
         parts.push(`${resource.id}\u0000failed`);
         continue;
       }
@@ -443,7 +443,7 @@ export class WsContext {
             } catch (err) {
               const prev = this.providerCache.get(i);
               const keep = prev && prev.gen === gen;
-              this.warn(`${errorText(err)}（${keep ? "前に読めた用語を使います" : "この用語ソースの用語は使いません"}）`);
+              this.warn(`${errorText(err)}（${keep ? "前回読み込んだ用語を使います" : "この用語ソースの用語は使いません"}）`);
               this.providerCache.set(i, keep ? { ...prev, at } : { gen, at, seq: ++this.providerSeq, terms: [] });
             }
           })().finally(() => this.providerLoading.delete(i));

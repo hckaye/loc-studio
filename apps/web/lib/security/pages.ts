@@ -14,12 +14,12 @@ export function localTokenPage(): string {
   return page(
     "loc-studio を開くには",
     `<h1>loc-studio を開くには</h1>
-<p>このページは、loc-studio を起動したときに表示された URL（<code>?token=…</code> の付いたもの）から開いてください。</p>
-<p>起動したターミナルに <code>loc-studio: http://127.0.0.1:…/?token=…</code> の形で表示されています。デスクトップ版では、アプリが自動で開きます。</p>
-<p>サーバーを起動し直した場合は、新しく表示された URL から開き直してください（URL はほかの人に教えないでください）。</p>`,
+<p>このページは、loc-studio の起動時に表示された URL（<code>?token=…</code> 付き）から開いてください。</p>
+<p>起動したターミナルに <code>loc-studio: http://127.0.0.1:…/?token=…</code> の形式で表示されています。デスクトップ版ではアプリが自動で開きます。</p>
+<p>サーバーを再起動した場合は、新しく表示された URL から開き直してください（URL はほかの人に教えないでください）。</p>`,
   );
 }
 
 export function misconfiguredPage(): string {
-  return page("loc-studio は動いていません", `<h1>loc-studio は動いていません</h1><p>サーバーの設定に問題があるため、要求を受け付けていません。起動した人はサーバーのログを確認してください。</p>`);
+  return page("loc-studio を利用できません", `<h1>loc-studio を利用できません</h1><p>サーバーの設定に問題があるため、リクエストを受け付けていません。サーバーを起動した人はログを確認してください。</p>`);
 }

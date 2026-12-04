@@ -64,13 +64,13 @@ export function validateSettingDefs(defs: unknown): string[] {
     if (typeof raw.label !== "string" || raw.label === "") problems.push(`${label} の label は空でない文字列にしてください。`);
     if (raw.description !== undefined && typeof raw.description !== "string") problems.push(`${label} の description は文字列にしてください。`);
     if (typeof raw.type !== "string" || !(SETTING_TYPES as readonly string[]).includes(raw.type)) {
-      problems.push(`${label} の type は ${SETTING_TYPES.join(" / ")} のどれかにしてください。`);
+      problems.push(`${label} の type は ${SETTING_TYPES.join(" / ")} のいずれかにしてください。`);
       return;
     }
     if (raw.type === "enum") {
       const options = raw.options;
       if (!Array.isArray(options) || options.length === 0) {
-        problems.push(`${label} は type が enum なので、options に選択肢を 1 つ以上書いてください。`);
+        problems.push(`${label} は type が enum なので、options に選択肢を 1 つ以上指定してください。`);
         return;
       }
       const values = new Set<string>();
@@ -83,11 +83,11 @@ export function validateSettingDefs(defs: unknown): string[] {
         values.add(o.value);
       }
     } else if (raw.options !== undefined) {
-      problems.push(`${label} の options は、type が enum のときだけ書けます。`);
+      problems.push(`${label} の options は type が enum のときだけ指定できます。`);
     }
     if (raw.multiline !== undefined) {
       if (typeof raw.multiline !== "boolean") problems.push(`${label} の multiline は true か false にしてください。`);
-      else if (raw.type !== "string") problems.push(`${label} の multiline は、type が string のときだけ書けます。`);
+      else if (raw.type !== "string") problems.push(`${label} の multiline は type が string のときだけ指定できます。`);
     }
     if (raw.default !== undefined) {
       const problem = settingValueProblem(raw as unknown as PluginSettingDef, raw.default);
@@ -223,7 +223,7 @@ export async function loadPluginSettings(
     try {
       raw = await readPluginSettingsFile(file);
     } catch (err) {
-      state.problems.push(`プラグイン "${plugin.name}" の設定ファイル ${file} は${errorMessage(err)} 既定の値で動かします。ファイルを直すか、設定の画面の「プラグインの設定」で保存し直してください。`);
+      state.problems.push(`プラグイン "${plugin.name}" の設定ファイル ${file} は${errorMessage(err)} 既定値で動作します。ファイルを修正するか、設定画面の「プラグイン設定」で保存し直してください。`);
     }
     const localRaw = local?.pluginSettings[plugin.name] ?? {};
     const resolved = resolveSettingValues(defs, raw, localRaw);
@@ -233,16 +233,16 @@ export async function loadPluginSettings(
     for (const p of resolved.problems) {
       const def = defs.find((d) => d.key === p.key)!;
       state.problems.push(
-        `プラグイン "${plugin.name}" の設定「${def.label}」（${file} の "${p.key}"）は${p.problem} ${def.default !== undefined ? `既定の値（${JSON.stringify(def.default)}）` : "値なし"}で動かします。設定の画面の「プラグインの設定」で直せます。`,
+        `プラグイン "${plugin.name}" の設定「${def.label}」（${file} の "${p.key}"）は${p.problem} ${def.default !== undefined ? `既定値（${JSON.stringify(def.default)}）` : "値なし"}で動作します。設定画面の「プラグイン設定」で修正できます。`,
       );
     }
     if (local) {
       // 上書きの誤りは、黙って捨てずに知らせる（書いたつもりの値が効いていないことに気づけるように）。
       for (const p of resolved.localProblems) {
         const def = defs.find((d) => d.key === p.key)!;
-        const fallback = Object.hasOwn(state.stored, p.key) ? "設定ファイルの値" : def.default !== undefined ? `既定の値（${JSON.stringify(def.default)}）` : "値なし";
+        const fallback = Object.hasOwn(state.stored, p.key) ? "設定ファイルの値" : def.default !== undefined ? `既定値（${JSON.stringify(def.default)}）` : "値なし";
         state.problems.push(
-          `プラグイン "${plugin.name}" の設定「${def.label}」の上書き（${local.file} の pluginSettings の "${plugin.name}" の "${p.key}"）は${p.problem} 上書きせずに、${fallback}で動かします。${local.file} を直してください。`,
+          `プラグイン "${plugin.name}" の設定「${def.label}」の上書き（${local.file} の pluginSettings の "${plugin.name}" の "${p.key}"）は${p.problem} 上書きせずに${fallback}で動作します。${local.file} を修正してください。`,
         );
       }
       const undeclared = Object.keys(localRaw).filter((k) => !defs.some((d) => d.key === k));

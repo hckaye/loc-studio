@@ -31,11 +31,11 @@ describe("信頼の確認", () => {
     renderWithStudio(<PluginTrustDialog onTrusted={onTrusted} onSkip={vi.fn()} />, api, info);
     const dialog = await screen.findByRole("dialog", { name: "このプロジェクトのコードを実行しますか" });
     await within(dialog).findByText("/p/loc-studio.config.ts", { selector: ".trust-head .mono" });
-    expect(within(dialog).getByText("コードの設定", { selector: ".badge" })).toBeTruthy();
-    expect(within(dialog).getByText(/プロジェクトのコードの設定（loc-studio\.config\.\*）です/)).toBeTruthy();
+    expect(within(dialog).getByText("コード設定", { selector: ".badge" })).toBeTruthy();
+    expect(within(dialog).getByText(/プロジェクトのコード設定（loc-studio\.config\.\*）です/)).toBeTruthy();
     // 9 ファイルは折りたたむ（details）
     const details = dialog.querySelector("details.trust-files")!;
-    expect(details.querySelector("summary")!.textContent).toBe("確認の対象のファイル（9）");
+    expect(details.querySelector("summary")!.textContent).toBe("対象ファイル（9）");
     expect(within(dialog).getByText("ハッシュ: c0ffee1234567890…")).toBeTruthy();
     fireEvent.click(within(dialog).getByRole("button", { name: "信頼して読み込む" }));
     await waitFor(() =>
@@ -61,7 +61,7 @@ describe("信頼の確認", () => {
     const dialog = await screen.findByRole("dialog", { name: "このプロジェクトのプラグインを実行しますか" });
     await within(dialog).findByText(/ハッシュ: beef/);
     fireEvent.click(within(dialog).getByRole("button", { name: "信頼して読み込む" }));
-    expect(await within(dialog).findByRole("alert")).toHaveProperty("textContent", expect.stringContaining("ファイルが変わりました"));
+    expect(await within(dialog).findByRole("alert")).toHaveProperty("textContent", expect.stringContaining("ファイルが変更されました"));
     await within(dialog).findByText(/ハッシュ: new-hash/);
     expect(onTrusted).not.toHaveBeenCalled();
     fireEvent.click(within(dialog).getByRole("button", { name: "信頼して読み込む" }));
@@ -92,15 +92,15 @@ describe("設定ファイルの確認", () => {
     renderWithStudio(<PluginTrustDialog restricted onTrusted={onTrusted} onSkip={vi.fn()} />, api, info);
     const dialog = await screen.findByRole("dialog", { name: "このプロジェクトの設定を信頼しますか" });
     await within(dialog).findByText("設定ファイル", { selector: ".badge" });
-    expect(within(dialog).getByText(/データの保存先、読み込むプラグインのフォルダ、接続する外部のサービス、使う環境変数を決めます/)).toBeTruthy();
+    expect(within(dialog).getByText(/データ保存先、プラグインフォルダ、外部接続先、参照する環境変数が指定されます/)).toBeTruthy();
     // 要約: 接続先を見落とさないよう、値はそのまま全部出す
     const rows = [...dialog.querySelectorAll(".trust-summary-row")].map((r) => [r.querySelector("dt")!.textContent, r.querySelector("dd > bdi")!.textContent]);
     expect(rows).toEqual(settings.summary.map((r) => [r.label, r.value]));
     // 設定がないと動かないので「読み込まずに開く」はない（信頼するか、閉じるか）
     expect(within(dialog).queryByRole("button", { name: "読み込まずに開く" })).toBeNull();
     expect(within(dialog).getByRole("button", { name: "プロジェクトを閉じる" })).toBeTruthy();
-    expect(within(dialog).getByText(/設定ファイルを信頼するまで開けません/)).toBeTruthy();
-    expect(within(dialog).queryByText(/実行されるコードが/)).toBeNull();
+    expect(within(dialog).getByText(/設定ファイルを信頼するまでプロジェクトを開けません/)).toBeTruthy();
+    expect(within(dialog).queryByText(/実行対象のコードが/)).toBeNull();
     fireEvent.click(within(dialog).getByRole("button", { name: "信頼して開く" }));
     await waitFor(() => expect(api.trustPlugins).toHaveBeenCalledWith({ items: [{ path: settings.path, hash: settings.hash }] }));
     await waitFor(() => expect(onTrusted).toHaveBeenCalled());
@@ -126,7 +126,7 @@ describe("設定ファイルの確認", () => {
     expect(rows[0]!.querySelector("dd > bdi")!.textContent).toBe("https://good.example@evil.example/v1");
     expect(rows[1]!.querySelector(".trust-host")).toBeNull();
     // 接続先は先頭にもまとめて出す
-    expect(dialog.querySelector(".trust-hosts")!.textContent).toBe("この設定で接続する先: evil.example");
+    expect(dialog.querySelector(".trust-hosts")!.textContent).toBe("接続先ホスト: evil.example");
   });
 
   it("設定を信頼してもまだ制限された状態なら、続けてコードの設定を確認する", async () => {
@@ -140,7 +140,7 @@ describe("設定ファイルの確認", () => {
     const first = await screen.findByRole("dialog", { name: "このプロジェクトの設定を信頼しますか" });
     fireEvent.click(await within(first).findByRole("button", { name: "信頼して開く" }));
     const second = await screen.findByRole("dialog", { name: "このプロジェクトのコードを実行しますか" });
-    expect(await within(second).findByRole("status")).toHaveProperty("textContent", expect.stringContaining("続けて、このプロジェクトのコードを確認します"));
+    expect(await within(second).findByRole("status")).toHaveProperty("textContent", expect.stringContaining("続けてこのプロジェクトのコードを確認してください"));
     await within(second).findByText("/p/loc-studio.config.ts", { selector: ".trust-head .mono" });
     fireEvent.click(within(second).getByRole("button", { name: "信頼して読み込む" }));
     await waitFor(() => expect(api.trustPlugins).toHaveBeenLastCalledWith({ items: [{ path: config.path, hash: config.hash }] }));
@@ -165,8 +165,8 @@ describe("設定ファイルの確認", () => {
     renderWithStudio(<PluginTrustDialog restricted onTrusted={vi.fn()} onSkip={vi.fn()} />, api, info);
     const dialog = await screen.findByRole("dialog", { name: "このプロジェクトの設定とコードを信頼しますか" });
     await within(dialog).findByText("設定ファイル", { selector: ".badge" });
-    expect(within(dialog).getByText("コードの設定", { selector: ".badge" })).toBeTruthy();
-    expect(within(dialog).getByText(/実行されるコードが/).textContent).toContain("1 件");
+    expect(within(dialog).getByText("コード設定", { selector: ".badge" })).toBeTruthy();
+    expect(within(dialog).getByText(/実行対象のコードが/).textContent).toContain("1 件");
   });
 });
 
@@ -208,7 +208,7 @@ describe("制限された状態（コードの設定を信頼していない）"
     );
     const dialog = await screen.findByRole("dialog", { name: "このプロジェクトのコードを実行しますか" });
     expect(within(dialog).getByRole("button", { name: "プロジェクトを閉じる" })).toBeTruthy();
-    expect(screen.getByText("このプロジェクトは、設定を確認して信頼するまで開けません。")).toBeTruthy();
+    expect(screen.getByText("このプロジェクトは設定を確認して信頼するまで開けません。")).toBeTruthy();
     expect(calls.some((u) => u.endsWith("/tree") || u.endsWith("/rows"))).toBe(false);
     await within(dialog).findByText("/p/loc-studio.config.ts", { selector: ".trust-head .mono" });
     fireEvent.click(within(dialog).getByRole("button", { name: "信頼して読み込む" }));
@@ -222,7 +222,7 @@ describe("制限された状態（コードの設定を信頼していない）"
     const host = container.querySelector(".studio-host")!;
     expect(host.hasAttribute("hidden")).toBe(true);
     expect(host.hasAttribute("inert")).toBe(true);
-    expect(within(again).getByRole("status").textContent).toMatch(/アプリの外で変わりました.*編集中の入力は残っています/);
+    expect(within(again).getByRole("status").textContent).toMatch(/外部で変更されました.*編集中の入力は保持されます/);
     // 信頼すると、表の画面に戻って読み直す
     const before = calls.filter((u) => u.endsWith("/tree")).length;
     fireEvent.click(within(again).getByRole("button", { name: "信頼して読み込む" }));
@@ -243,7 +243,7 @@ describe("制限された状態（コードの設定を信頼していない）"
         <App />
       </ToastProvider>,
     );
-    const input = (await screen.findByLabelText(/プロジェクトのフォルダ/)) as HTMLInputElement;
+    const input = (await screen.findByLabelText(/プロジェクトフォルダ/)) as HTMLInputElement;
     expect(input.value).toBe("/somewhere/evil");
     await new Promise((r) => setTimeout(r, 30));
     expect(fetch.mock.calls.map((c) => String(c[0]))).toEqual(["/api/session"]);
@@ -300,7 +300,7 @@ describe("プラグインから来た URL", () => {
     await waitFor(() => expect(container.querySelector('[data-row="0"] .k-key')).not.toBeNull());
     fireEvent.click(screen.getByRole("button", { name: "アクション ▾" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "外へ" }));
-    expect(await screen.findByText(/開けない形式の URL のため開きませんでした/)).toBeTruthy();
+    expect(await screen.findByText(/サポートされていない URL 形式のため開けませんでした/)).toBeTruthy();
     expect(open).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "アクション ▾" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "外へ" }));

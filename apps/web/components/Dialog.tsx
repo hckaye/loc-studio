@@ -180,7 +180,7 @@ export function Dialog({ title, onClose, children, footer, className, onEscape, 
             className={`dialog-resize dialog-resize-${edge}${resizing === edge ? " active" : ""}`}
             data-resize={edge}
             aria-hidden="true"
-            title="ドラッグで、大きさを変える。ダブルクリックで、元の大きさに戻す"
+            title="ドラッグでサイズ変更・ダブルクリックでリセット"
             onMouseDown={(e) => startResize(e, edge)}
             onDoubleClick={resetSize}
           />

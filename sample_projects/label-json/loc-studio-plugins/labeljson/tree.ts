@@ -38,7 +38,7 @@ function rootOf(ctx: TreeContext): string {
   const raw = ctx.options["root"];
   if (raw === undefined) return "";
   if (typeof raw !== "string" || raw.includes("\\") || path.isAbsolute(raw) || raw.split("/").some((p) => p === "..")) {
-    throw new Error(`labeljson.tree のオプション root は、プロジェクトからの相対パス（区切りは "/"）で指定してください: ${JSON.stringify(raw)}`);
+    throw new Error(`labeljson.tree のオプション root はプロジェクトからの相対パス（区切りは "/"）で指定してください: ${JSON.stringify(raw)}`);
   }
   return raw.split("/").filter((p) => p !== "" && p !== ".").join("/");
 }
@@ -100,7 +100,7 @@ async function revisionOf(file: string): Promise<string | undefined> {
     return `${st.mtimeNs.toString(36)}-${st.size.toString(36)}`;
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === "ENOENT") return undefined;
-    throw new Error(`ファイルの版を確かめられませんでした: ${file}（${(err as Error).message}）`);
+    throw new Error(`ファイルの版を確認できませんでした: ${file}（${(err as Error).message}）`);
   }
 }
 
@@ -145,7 +145,7 @@ export function labelJsonTree(settings: PluginSettingsReader): TreeProvider {
         if (opts?.expectedRevision !== undefined) {
           const current = await revisionOf(file);
           if (current !== opts.expectedRevision) {
-            throw new RevisionConflictError(resource.id, `ファイル ${file} は、読み込んだあとで書き換えられています。`);
+            throw new RevisionConflictError(resource.id, `ファイル ${file} は読み込み後に変更されています。`);
           }
         }
         await rename(tmp, file);
@@ -162,19 +162,19 @@ export function labelJsonTree(settings: PluginSettingsReader): TreeProvider {
       const parts = resourcePath.split("/");
       const prefix = root === "" ? [] : root.split("/");
       if (parts.some((p) => p === "" || p === "." || p === "..") || prefix.some((p, i) => parts[i] !== p) || parts.length <= prefix.length) {
-        throw new Error(`リソースの場所は、ツリーのフォルダ（${root || "プロジェクトのフォルダ"}）の下の相対パスで指定してください: ${resourcePath}`);
+        throw new Error(`リソースのパスはツリーのフォルダ（${root || "プロジェクトのフォルダ"}）配下の相対パスで指定してください: ${resourcePath}`);
       }
       const dirs = parts.slice(prefix.length, -1);
       const name = parts[parts.length - 1]!;
       const f = filterOf(settings);
-      if (!included(dirs, name, f)) throw new Error(`${resourcePath} は、ツリーの対象にならない名前です（プラグインの設定の、対象にするファイルとフォルダの名前を確かめてください）。`);
+      if (!included(dirs, name, f)) throw new Error(`${resourcePath} はツリーの対象外の名前です（プラグイン設定の対象ファイル名と対象フォルダ名を確認してください）。`);
       const file = fileOf(resourcePath, ctx);
       try {
         await mkdir(path.dirname(file), { recursive: true });
         await writeFile(file, data, { flag: "wx" }); // すでにあれば失敗する（上書きしない）
       } catch (err) {
         if ((err as NodeJS.ErrnoException).code === "EEXIST") throw new Error(`${resourcePath} はすでにあります。`);
-        throw new Error(`ファイルを作れませんでした: ${file}（${(err as Error).message}）`);
+        throw new Error(`ファイルを作成できませんでした: ${file}（${(err as Error).message}）`);
       }
       return refOf(root, dirs, name, f);
     },

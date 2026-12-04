@@ -46,9 +46,9 @@ describe("builtin.csvGlossary", () => {
   });
 
   it("path がない、フォルダの外を指す、キーの列がないときは、理由の分かる例外にする", async () => {
-    await expect(csvGlossary.terms(ctx({}))).rejects.toThrow("options.path に、用語集のファイルの場所");
+    await expect(csvGlossary.terms(ctx({}))).rejects.toThrow("options.path に用語集ファイルのパス");
     await expect(csvGlossary.terms(ctx({ path: "../outside.csv" }))).rejects.toThrow("プロジェクトのルートの外は扱えません");
     await put("terms.csv", "ID,ja\nHERB,薬草\n");
-    await expect(csvGlossary.terms(ctx({ path: "terms.csv", key: "Key" }))).rejects.toThrow("terms.csv を読めませんでした: キーの列「Key」が見出しにありません");
+    await expect(csvGlossary.terms(ctx({ path: "terms.csv", key: "Key" }))).rejects.toThrow("terms.csv を読み込めませんでした: キーの列「Key」が見出しにありません");
   });
 });

@@ -84,12 +84,12 @@ export function pastedValue(text: string, gc: GridColumn): { value: unknown } | 
   if (gc.kind === "number") {
     if (first.trim() === "") return { value: null };
     const n = Number(first);
-    return Number.isNaN(n) ? { error: `数値ではないため、貼り付けられません: ${first.slice(0, 40)}` } : { value: n };
+    return Number.isNaN(n) ? { error: `数値ではないため貼り付けられません: ${first.slice(0, 40)}` } : { value: n };
   }
   if (gc.kind === "enum") {
     const options = enumOptions(gc.col) ?? [];
     const found = options.find((o) => o.value === first) ?? options.find((o) => optionLabel(o) === first);
-    return found ? { value: found.value } : { error: `「${columnLabel(gc.col)}」の選択肢にない値のため、貼り付けられません: ${first.slice(0, 40)}（選択肢: ${options.map(optionLabel).join("、")}）` };
+    return found ? { value: found.value } : { error: `「${columnLabel(gc.col)}」の選択肢にない値のため貼り付けられません: ${first.slice(0, 40)}（選択肢: ${options.map(optionLabel).join("、")}）` };
   }
   return { error: "この列には貼り付けられません" };
 }
@@ -134,7 +134,7 @@ export function buildCellMenu(request: CellMenuRequest, deps: CellMenuDeps): Con
   }
   // 値を持つ列のセルは、見比べる画面で開ける（基になる言語の値、参照の言語と列を並べて見る。編集はしない）。
   if (cellCount === 1 && gc.kind !== "actions" && gc.kind !== "key" && gc.kind !== "issues") {
-    items.push({ id: "view-cell", label: "値を見比べる…", onSelect: () => deps.viewCell(request.rowIndex, gc) });
+    items.push({ id: "view-cell", label: "値を比較…", onSelect: () => deps.viewCell(request.rowIndex, gc) });
   }
   if (gc.kind === "review") {
     if (cellCount === 1) {
@@ -152,7 +152,7 @@ export function buildCellMenu(request: CellMenuRequest, deps: CellMenuDeps): Con
       const reason = allowed.length === 0 ? canReview(info, gc.col.scope === "language" ? gc.language : undefined, gc.col.id).reason : undefined;
       items.push({
         id: "bulk-review",
-        label: `レビューを一括で投稿…${cellSuffix}`,
+        label: `レビューを一括投稿…${cellSuffix}`,
         disabledReason: reason,
         onSelect: guarded("レビューを開けませんでした", async () => {
           const list: BulkReviewTarget[] = [];
@@ -166,7 +166,7 @@ export function buildCellMenu(request: CellMenuRequest, deps: CellMenuDeps): Con
   // ---- 選択式の列の値を変える
   if (gc.kind === "enum" && !gc.col.renderer) {
     const options = enumOptions(gc.col) ?? [];
-    items.push({ kind: "header", id: "enum-head", label: `「${columnLabel(gc.col)}」を変える${cellSuffix}` });
+    items.push({ kind: "header", id: "enum-head", label: `「${columnLabel(gc.col)}」を変更${cellSuffix}` });
     const setTo = (option: EnumOption) =>
       guarded(`${columnLabel(gc.col)} を変更できませんでした`, async () => {
         if (cellCount === 1) {
@@ -185,7 +185,7 @@ export function buildCellMenu(request: CellMenuRequest, deps: CellMenuDeps): Con
           updated += res.updated;
           blocked += res.blocked.length;
         }
-        deps.notify(blocked > 0 ? "warning" : "success", `${updated} 件の「${columnLabel(gc.col)}」を「${optionLabel(option)}」にしました${blocked > 0 ? `（${blocked} 件は変更していません）` : ""}`);
+        deps.notify(blocked > 0 ? "warning" : "success", `${updated} 件の「${columnLabel(gc.col)}」を「${optionLabel(option)}」に変更しました${blocked > 0 ? `（${blocked} 件は未変更）` : ""}`);
         deps.refresh();
       });
     for (const option of options) {
@@ -204,7 +204,7 @@ export function buildCellMenu(request: CellMenuRequest, deps: CellMenuDeps): Con
     id: "copy",
     label: `コピー${copyCount > 1 ? `（${copyCount} セル）` : ""}`,
     onSelect: guarded("コピーできませんでした", async () => {
-      if (!navigator.clipboard?.writeText) throw new Error("このブラウザでは、クリップボードに書けません。");
+      if (!navigator.clipboard?.writeText) throw new Error("このブラウザではクリップボードに書き込めません。");
       let text: string;
       if (copyCount <= 1) {
         const row = await rowAt(request.rowIndex);
@@ -219,7 +219,7 @@ export function buildCellMenu(request: CellMenuRequest, deps: CellMenuDeps): Con
         text = lines.join("\n");
       }
       await navigator.clipboard.writeText(text);
-      deps.notify("success", copyCount > 1 ? `${copyCount} セルをコピーしました（表計算ソフトに貼り付けられます）` : "コピーしました");
+      deps.notify("success", copyCount > 1 ? `${copyCount} セルをコピーしました（TSV 形式）` : "コピーしました");
     }),
   });
   const pasteReason = !PASTE_KINDS.has(gc.kind) || (gc.kind === "enum" && gc.col.renderer) ? "この列には貼り付けられません" : edit.reason;
@@ -228,7 +228,7 @@ export function buildCellMenu(request: CellMenuRequest, deps: CellMenuDeps): Con
     label: `貼り付け${cellSuffix}`,
     disabledReason: pasteReason,
     onSelect: guarded("貼り付けられませんでした", async () => {
-      if (!navigator.clipboard?.readText) throw new Error("このブラウザでは、クリップボードを読めません。");
+      if (!navigator.clipboard?.readText) throw new Error("このブラウザではクリップボードを読み込めません。");
       const text = await navigator.clipboard.readText();
       const parsed = pastedValue(text, gc);
       if ("error" in parsed) return deps.notify("error", parsed.error);
@@ -279,7 +279,7 @@ export function buildCellMenu(request: CellMenuRequest, deps: CellMenuDeps): Con
       id: "generate",
       label: `生成…${rowSuffix}`,
       disabledReason: canGenerate(info, gc.col.id).reason,
-      onSelect: guarded("生成を始められませんでした", async () => {
+      onSelect: guarded("生成を開始できませんでした", async () => {
         deps.generate({ column: gc.col, resourceId, keys: await keysOf(rowIndexes), languages: languages.length > 0 ? languages : deps.visibleLanguages, scope: rowCount > 1 ? "selection" : "cell" });
       }),
     });

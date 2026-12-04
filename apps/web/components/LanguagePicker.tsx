@@ -145,7 +145,7 @@ export function LanguagePicker(props: LanguagePickerProps) {
                     {onCount} / {g.langs.length}
                   </span>
                   <button type="button" className="btn small" onClick={() => setGroup(g.langs, onCount < g.langs.length)}>
-                    {onCount < g.langs.length ? "すべて表示" : "すべて隠す"}
+                    {onCount < g.langs.length ? "すべて表示" : "すべて非表示"}
                   </button>
                 </div>
               )}
@@ -163,7 +163,7 @@ export function LanguagePicker(props: LanguagePickerProps) {
                       className={`icon-btn small${pins.includes(l.id) ? " on" : ""}`}
                       aria-pressed={pins.includes(l.id)}
                       aria-label={`${l.label} を左に固定`}
-                      title={pins.includes(l.id) ? "固定を外す" : "左に固定"}
+                      title={pins.includes(l.id) ? "固定を解除" : "左に固定"}
                       onClick={() => togglePin(l.id)}
                     >
                       📌
@@ -185,7 +185,7 @@ export function LanguagePicker(props: LanguagePickerProps) {
           setSetName("");
         }}
       >
-        <input className="input" placeholder="いまの選択をセットとして保存" aria-label="表示セットの名前" value={setName} onChange={(e) => setSetName(e.target.value)} />
+        <input className="input" placeholder="現在の選択をセットとして保存" aria-label="表示セットの名前" value={setName} onChange={(e) => setSetName(e.target.value)} />
         <button type="submit" className="btn small" disabled={setName.trim() === "" || visible.length === 0}>
           保存
         </button>

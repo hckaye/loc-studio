@@ -37,6 +37,8 @@ import { collectGlossary, loadProviderTerms } from "./glossary.js";
 import { createPluginHost, envSecrets } from "./host.js";
 import { createProjectReader } from "./project-reader.js";
 import { resolveRoles } from "./roles.js";
+import { resolveRowFilters } from "./row-filters.js";
+import type { ResolvedRowFilter } from "./row-filters.js";
 import { createMemoryDb } from "./memory-db.js";
 import { defaultPluginDirs, loadPluginDirs } from "./plugin-loader.js";
 import type { PluginCandidate } from "./plugin-loader.js";
@@ -169,6 +171,8 @@ export interface Project {
   glossaryContext(options: Options): GlossaryProviderContext;
   /** 設定の grid.progress で選んだ進捗の計算。選んでいない、登録されていない場合は undefined（警告は開いたときに出している）。 */
   progressCalculator(): { calculator: ProgressCalculator; options: Options } | undefined;
+  /** 設定の filters で選んだ絞り込み（使えないものは除く。警告は開いたときに出している）。 */
+  rowFilters(): ResolvedRowFilter[];
   /**
    * その言語の「基にする列」（LanguageDef.basedOnColumn）。指定がない、使えない、本文の列を指している場合は undefined
    * （基の値は、基にする言語の本文）。使えない指定の警告は、開いたときに出している。
@@ -279,6 +283,7 @@ interface ProjectState {
   warnings: string[];
   columns: ColumnDef[];
   roles: Record<string, RoleDef>;
+  rowFilters: ResolvedRowFilter[];
   pluginSettings: PluginSettingsState[];
 }
 
@@ -330,6 +335,7 @@ async function buildState(root: string, opts: OpenProjectOptions): Promise<Proje
   const roles = resolveRoles(config, resolved.columns);
   // 言語の「基にする列」の、使えない指定。
   const baseColumnWarnings = config.languages.flatMap((l) => resolveBaseColumn(l, resolved.columns).problem ?? []);
+  const rowFilters = resolveRowFilters(config, registry, resolved.columns);
   const warnings = [
     ...loaded.local.warnings,
     ...dirWarnings,
@@ -337,6 +343,7 @@ async function buildState(root: string, opts: OpenProjectOptions): Promise<Proje
     ...checkConfigRefs(config, registry),
     ...resolved.warnings,
     ...baseColumnWarnings,
+    ...rowFilters.warnings,
     ...roles.warnings,
     ...pluginSettings.warnings,
   ];
@@ -355,6 +362,7 @@ async function buildState(root: string, opts: OpenProjectOptions): Promise<Proje
     warnings,
     columns: resolved.columns,
     roles: roles.roles,
+    rowFilters: rowFilters.filters,
     pluginSettings: pluginSettings.states,
   };
 }
@@ -411,10 +419,10 @@ function checkConfigRefs(config: ProjectConfig, registry: PluginRegistry): strin
   if (progress !== undefined) {
     const use = typeof progress === "string" ? progress : typeof progress === "object" && progress !== null ? (progress as { use?: unknown }).use : undefined;
     if (typeof use !== "string" || use === "") {
-      warnings.push(`設定の grid.progress は、進捗の計算の ID か { "use": "ID", "options": { … } } の形にしてください。列の選択肢から数える、既定の進捗を出します。`);
+      warnings.push(`設定の grid.progress は進捗の計算の ID か { "use": "ID", "options": { … } } の形にしてください。列の選択肢から集計する既定の進捗を表示します。`);
     } else if (registry.get("progress", use) === undefined) {
       const ids = registry.list("progress").map((e) => `"${e.id}"`);
-      warnings.push(`設定の grid.progress にある進捗の計算 "${use}" は登録されていません（使える進捗の計算: ${ids.join(", ") || "なし"}）。列の選択肢から数える、既定の進捗を出します。`);
+      warnings.push(`設定の grid.progress にある進捗の計算 "${use}" は登録されていません（使える進捗の計算: ${ids.join(", ") || "なし"}）。列の選択肢から集計する既定の進捗を表示します。`);
     }
   }
   for (const [name, ref] of Object.entries(config.sources ?? {})) missing("source", normalizeUse(ref).use, `sources.${name}`);
@@ -554,17 +562,17 @@ class ProjectImpl implements Project {
   newResourceBytes(resourcePath: string): { data: Uint8Array; format: Format } {
     const { provider } = this.treeProvider();
     if (typeof provider.create !== "function") {
-      throw new Error(`ツリー "${provider.id}" は、新しいリソースの作成に対応していません。`);
+      throw new Error(`ツリー "${provider.id}" は新しいリソースの作成に対応していません。`);
     }
     const name = resourcePath.split("/").pop() ?? resourcePath;
     const candidate: ResourceRef = { id: resourcePath, path: resourcePath, name };
     const found = this.formatFor(candidate);
     if (!found) {
       const ids = this.registry.list("format").map((e) => `"${e.id}"`).join(", ") || "なし";
-      throw new Error(`リソース ${resourcePath} を扱えるフォーマットがありません（登録されているフォーマット: ${ids}）。拡張子と、設定の formats を確かめてください。`);
+      throw new Error(`リソース ${resourcePath} を扱えるフォーマットがありません（登録されているフォーマット: ${ids}）。拡張子と設定の formats を確認してください。`);
     }
     if (typeof found.format.create !== "function") {
-      throw new Error(`フォーマット "${found.format.id}" は、新しいリソースの作成に対応していません。`);
+      throw new Error(`フォーマット "${found.format.id}" は新しいリソースの作成に対応していません。`);
     }
     return { data: found.format.create([], this.formatContext(candidate, found.options)), format: found.format };
   }
@@ -572,7 +580,7 @@ class ProjectImpl implements Project {
   async createResource(resourcePath: string, data: Uint8Array): Promise<ResourceRef> {
     const { provider, ctx } = this.treeProvider();
     if (typeof provider.create !== "function") {
-      throw new Error(`ツリー "${provider.id}" は、新しいリソースの作成に対応していません。`);
+      throw new Error(`ツリー "${provider.id}" は新しいリソースの作成に対応していません。`);
     }
     return provider.create(resourcePath, data, ctx);
   }
@@ -636,7 +644,7 @@ class ProjectImpl implements Project {
       resources: () => this.resources(),
       entries: async (resource) => (await this.readDocument(resource)).document.entries,
       onResourceError: (resource, err) =>
-        this.host.log(`用語集を作るときに、リソース "${resource.id}" を読めなかったため、その用語は使いません: ${err instanceof Error ? err.message : String(err)}`),
+        this.host.log(`用語集の作成中にリソース "${resource.id}" を読めなかったため、その用語は使いません: ${err instanceof Error ? err.message : String(err)}`),
       languages: this.languages.map((l) => l.id),
       extraTerms: async () => {
         const out = [];
@@ -702,6 +710,10 @@ class ProjectImpl implements Project {
       syntaxes = (ids ?? this.config.syntaxes ?? []).map((id) => this.registry.get("syntax", id)).filter((s): s is TextSyntax => s !== undefined);
     }
     return combineSyntaxes(syntaxes);
+  }
+
+  rowFilters(): ResolvedRowFilter[] {
+    return this.state.rowFilters;
   }
 
   resolveValidators(): ResolvedValidator[] {

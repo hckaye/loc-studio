@@ -51,7 +51,7 @@ describe("元に戻す", () => {
     expect(redoButton().disabled).toBe(true);
     await chooseDone(container, api);
     await waitFor(() => expect(undoButton().disabled).toBe(false));
-    expect(undoButton().title).toBe("直前の変更を元に戻す（Ctrl+Z）: KEY_0 の 状態（日本語）");
+    expect(undoButton().title).toBe("元に戻す（Ctrl+Z）: KEY_0 の 状態（日本語）");
     fireEvent.click(undoButton());
     await waitFor(() => expect(api.setCell).toHaveBeenLastCalledWith({ resourceId: "res.csv", key: "KEY_0", cellId: "status@ja", value: "todo", expectedVersion: 4 }));
     expect(await screen.findByText("元に戻しました: KEY_0 の 状態（日本語）")).toBeTruthy();
@@ -86,7 +86,7 @@ describe("元に戻す", () => {
     await waitFor(() => expect(undoButton().disabled).toBe(false));
     current.value = "todo"; // ほかの人が戻した
     fireEvent.click(undoButton());
-    expect(await screen.findByText(/KEY_0 の 状態（日本語）: 0 件を元に戻しました。1 件は、あとでほかの変更があったため変えていません（KEY_0）/)).toBeTruthy();
+    expect(await screen.findByText(/KEY_0 の 状態（日本語）: 0 件を元に戻しました（1 件は後続の変更があるためスキップ: KEY_0）/)).toBeTruthy();
     expect(api.setCell).toHaveBeenCalledTimes(1);
   });
 });

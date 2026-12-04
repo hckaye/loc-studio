@@ -113,10 +113,10 @@ export function SearchView({ filter, languages, columns, groupBy, onGroupBy, ref
       if (how === "csv") {
         // 表計算ソフトが文字コードを見分けられるよう、先頭に BOM を付ける。
         download(table === "rows" ? "loc-studio-search.csv" : "loc-studio-summary.csv", BOM + r.text, "text/csv;charset=utf-8");
-        push(r.truncated ? "warning" : "success", `${what} ${r.rows.toLocaleString()} 行を CSV に書き出しました${r.truncated ? "（行数の上限で打ち切りました）" : ""}`);
+        push(r.truncated ? "warning" : "success", `${what} ${r.rows.toLocaleString()} 行を CSV に書き出しました${r.truncated ? "（上限行数で打ち切り）" : ""}`);
       } else {
         await navigator.clipboard.writeText(r.text);
-        push(r.truncated ? "warning" : "success", `${what} ${r.rows.toLocaleString()} 行をコピーしました（表計算ソフトに貼り付けられます）${r.truncated ? "（行数の上限で打ち切りました）" : ""}`);
+        push(r.truncated ? "warning" : "success", `${what} ${r.rows.toLocaleString()} 行をコピーしました（TSV 形式）${r.truncated ? "（上限行数で打ち切り）" : ""}`);
       }
     } catch (err) {
       reportError(err, "書き出せませんでした");
@@ -142,10 +142,10 @@ export function SearchView({ filter, languages, columns, groupBy, onGroupBy, ref
   const withMatches = matchTargets.length;
 
   return (
-    <div className="search-view" role="region" aria-label="検索結果の表示">
+    <div className="search-view" role="region" aria-label="検索結果">
       <div className="search-view-head">
-        <strong>検索結果の表示（プロジェクト全体）</strong>
-        <span className="muted small">{filtering ? "いまの絞り込みに合う行を、すべてのリソースから集めています。" : "絞り込みがないので、すべての行を出しています。上のツールバーで絞り込めます。"}</span>
+        <strong>検索結果（プロジェクト全体）</strong>
+        <span className="muted small">{filtering ? "現在の絞り込み条件に一致する行を全リソースから表示しています。" : "全リソースのすべての行を表示しています（上のツールバーで絞り込み可能）。"}</span>
         <span className="tb-grow" />
         <button type="button" className="btn small" onClick={onClose}>
           表に戻る
@@ -158,14 +158,14 @@ export function SearchView({ filter, languages, columns, groupBy, onGroupBy, ref
       )}
       {result && matched && (
         <p className="search-view-summary" role="status">
-          <strong>{matched.rows.toLocaleString()} 行</strong>（全 {result.totalRows.toLocaleString()} 行のうち。{withMatches} / {result.resources.length} 個のリソース） ・ 原文 {matched.characters.toLocaleString()} 文字 /{" "}
+          <strong>{matched.rows.toLocaleString()} 行</strong>（全 {result.totalRows.toLocaleString()} 行中・{withMatches} / {result.resources.length} リソース） ・ 原文 {matched.characters.toLocaleString()} 文字 /{" "}
           {matched.words.toLocaleString()} 語
           {loading && <span className="spinner small" aria-label="読み込み中" />}
         </p>
       )}
       {result && result.unreadable.length > 0 && (
         <p className="hint-error" role="alert">
-          読めなかったリソースが {result.unreadable.length} 個あります（数に入っていません）: {result.unreadable.map((u) => u.path).join("、")}
+          読み込めなかったリソースが {result.unreadable.length} 件あります（集計対象外）: {result.unreadable.map((u) => u.path).join("、")}
         </p>
       )}
 
@@ -184,7 +184,7 @@ export function SearchView({ filter, languages, columns, groupBy, onGroupBy, ref
                   onGroupBy(next);
                 }}
               >
-                <option value="">{i === 0 ? "区切りを選ぶ…" : "さらに区切らない"}</option>
+                <option value="">{i === 0 ? "区切りを選択…" : "追加の区切りなし"}</option>
                 {groupOptions
                   .filter((o) => o.value === groupBy[i] || !groupBy.includes(o.value))
                   .map((o) => (
@@ -207,7 +207,7 @@ export function SearchView({ filter, languages, columns, groupBy, onGroupBy, ref
           )}
         </div>
         {result?.groups && (
-          <table className="search-table groups" aria-label="集計の表">
+          <table className="search-table groups" aria-label="集計表">
             <thead>
               <tr>
                 {groupBy.map((g) => (
@@ -240,7 +240,7 @@ export function SearchView({ filter, languages, columns, groupBy, onGroupBy, ref
               {result.groups.length === 0 && (
                 <tr>
                   <td colSpan={groupBy.length + 3} className="muted">
-                    条件に合う行がありません。
+                    条件に一致する行がありません。
                   </td>
                 </tr>
               )}
@@ -259,7 +259,7 @@ export function SearchView({ filter, languages, columns, groupBy, onGroupBy, ref
             結果をコピー
           </button>
           <MatchActions filter={filter} languages={languages} targets={matchTargets} rows={matched?.rows ?? 0} scope="プロジェクト全体" onDone={() => onChanged?.()} {...(onJob ? { onJob } : {})} />
-          <span className="muted small">行を押すと、そのリソースのその行へ移ります。</span>
+          <span className="muted small">行をクリックすると該当リソースの行へ移動します。</span>
         </div>
         <div className="search-table-wrap">
           <table className="search-table" aria-label="結果の表">
@@ -301,7 +301,7 @@ export function SearchView({ filter, languages, columns, groupBy, onGroupBy, ref
               {result && rows.length === 0 && !loading && (
                 <tr>
                   <td colSpan={shown.length + 2} className="muted">
-                    条件に合う行がありません。
+                    条件に一致する行がありません。
                   </td>
                 </tr>
               )}

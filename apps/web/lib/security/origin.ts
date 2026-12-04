@@ -29,9 +29,9 @@ export function checkSameOrigin(input: OriginInput): OriginVerdict {
     try {
       originHost = new URL(input.origin).host.toLowerCase();
     } catch {
-      return { ok: false, reason: "Origin の形が正しくありません" };
+      return { ok: false, reason: "Origin の形式が正しくありません" };
     }
-    if (!input.host || originHost !== input.host.toLowerCase()) return { ok: false, reason: "Origin が違います" };
+    if (!input.host || originHost !== input.host.toLowerCase()) return { ok: false, reason: "Origin が一致しません" };
     return { ok: true };
   }
   if (site === "same-origin") return { ok: true };

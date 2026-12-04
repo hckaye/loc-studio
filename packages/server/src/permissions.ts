@@ -93,7 +93,7 @@ export function roleCan(role: Role, capability: Capability, roles: Roles = DEFAU
 }
 
 const unknownRole = (role: string): ApiError =>
-  new ApiError("forbidden", `役割「${role}」は、このプロジェクトの設定にありません。管理者に割り当てを直してもらってください。`);
+  new ApiError("forbidden", `役割「${role}」はこのプロジェクトの設定にありません。管理者に割り当ての修正を依頼してください。`);
 
 /** 呼び出しの利用者が、このメソッドを呼べるか確かめる。 */
 export function checkMethod(call: CallContext, method: keyof WorkspaceApi, roles: Roles = DEFAULT_ROLES): void {

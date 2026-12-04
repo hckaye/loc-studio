@@ -22,7 +22,7 @@ export async function readSession(): Promise<SessionData> {
     text = await readFile(file, "utf8");
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === "ENOENT") return { recentProjects: [] };
-    throw new Error(`最近のプロジェクトの一覧を読めませんでした（${file}）: ${(err as Error).message}`, { cause: err });
+    throw new Error(`最近のプロジェクト一覧を読み込めませんでした（${file}）: ${(err as Error).message}`, { cause: err });
   }
   try {
     const parsed = JSON.parse(text) as Partial<SessionData>;

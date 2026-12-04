@@ -12,7 +12,7 @@ export const dynamic = "force-dynamic";
 export async function POST(request: Request): Promise<Response> {
   const g = await guard(request, "state");
   if (!g.ok) return g.response;
-  if (g.web) return errorResponse({ code: "forbidden", message: "Web モードでは、サーバーのフォルダは確かめられません。" }, 403);
+  if (g.web) return errorResponse({ code: "forbidden", message: "Web モードではサーバー上のフォルダを確認できません。" }, 403);
   const body = await readJsonBody(request, LIMITS.auth);
   if (!body.ok) return errorResponse({ code: "invalid", message: body.message }, body.status);
   try {

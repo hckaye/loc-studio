@@ -231,7 +231,7 @@ export async function writeAtomic(file: string, text: string): Promise<void> {
  * 届かないようにするため（storage、pluginDirs、tree、formats、syntaxes、sources、generators、actions、review）。
  * 役割の定義（roles）も管理者だけが変えられる。manage の権限がある人が、自分の役割の絞り込みを外せないようにするため。
  */
-export const MANAGER_CONFIG_KEYS = ["name", "languages", "columns", "validators", "validation", "languageSets", "grid", "editor", "localSettings"] as const;
+export const MANAGER_CONFIG_KEYS = ["name", "languages", "columns", "validators", "filters", "validation", "languageSets", "grid", "editor", "localSettings"] as const;
 // trust（信頼の確認をするか）は、コードを動かすかどうかを決めるので、管理者だけが変えられる（Web モードは、いつも確認しない）。
 export const ADMIN_CONFIG_KEYS = [...INFRA_CONFIG_KEYS, "roles", "trust"] as const;
 
@@ -248,7 +248,7 @@ function checkConfigKeys(patch: Record<string, unknown>): void {
   const adminKeys = new Set<string>(ADMIN_CONFIG_KEYS);
   const denied = Object.keys(patch).filter((k) => adminKeys.has(k));
   if (denied.length > 0) {
-    throw new ApiError("forbidden", `次の項目はサーバーの管理者だけが変えられます: ${denied.join(", ")}`, { keys: denied });
+    throw new ApiError("forbidden", `次の項目はサーバーの管理者だけが変更できます: ${denied.join(", ")}`, { keys: denied });
   }
   const unknown = Object.keys(patch).filter((k) => !managerKeys.has(k));
   if (unknown.length > 0) throw new ApiError("invalid", `次の項目は設定にありません: ${unknown.join(", ")}`, { keys: unknown });

@@ -217,7 +217,7 @@ class SqliteStore implements Store {
       try {
         mkdirSync(path.dirname(this.path), { recursive: true });
       } catch (err) {
-        throw new Error(`データベースのフォルダを作れませんでした: ${path.dirname(this.path)}: ${errorMessage(err)}`, {
+        throw new Error(`データベースのフォルダを作成できませんでした: ${path.dirname(this.path)}: ${errorMessage(err)}`, {
           cause: err,
         });
       }

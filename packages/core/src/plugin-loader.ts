@@ -171,7 +171,7 @@ async function discoverFolderPlugin(root: string): Promise<PluginEntry | undefin
           return { entry: root, root, manifest, error: `${manifestPath} の main（${manifest.main}）はプラグインのフォルダの外を指しています。` };
         }
       } catch (err) {
-        return { entry: root, root, manifest, error: `${manifestPath} の main を確かめられませんでした: ${errorMessage(err)}` };
+        return { entry: root, root, manifest, error: `${manifestPath} の main を確認できませんでした: ${errorMessage(err)}` };
       }
       return { entry, root, manifest };
     }
@@ -262,6 +262,7 @@ const REQUIRED_FUNCTIONS: Record<ExtensionKind, string[]> = {
   renderer: [],
   glossary: ["terms"],
   progress: ["calculate"],
+  filter: ["columns", "test"],
 };
 
 /** 種類ごとに必須の文字列。 */
@@ -278,6 +279,7 @@ const REQUIRED_STRINGS: Record<ExtensionKind, string[]> = {
   renderer: ["module"],
   glossary: [],
   progress: [],
+  filter: ["label", "scope"],
 };
 
 /**
@@ -395,7 +397,7 @@ export function validatePluginShape(plugin: unknown): string[] {
         }
         if (typeof obj.before !== "function" && typeof obj.after !== "function") problems.push(`${label} に関数 before か after のどちらかが必要です。`);
         if (obj.events !== undefined && (!Array.isArray(obj.events) || obj.events.some((e) => typeof e !== "string"))) {
-          problems.push(`${label} の events は、できごとの種類の配列にしてください。`);
+          problems.push(`${label} の events はイベントの種類の配列にしてください。`);
         }
       }
       if ((kind === "syntax" || kind === "generator") && obj.usesGlossary !== undefined && typeof obj.usesGlossary !== "boolean") {
@@ -403,6 +405,9 @@ export function validatePluginShape(plugin: unknown): string[] {
       }
       if (kind === "glossary" && obj.cacheSeconds !== undefined && (typeof obj.cacheSeconds !== "number" || !Number.isFinite(obj.cacheSeconds) || obj.cacheSeconds < 0)) {
         problems.push(`${label} の cacheSeconds は 0 以上の数にしてください。`);
+      }
+      if (kind === "filter" && typeof obj.scope === "string" && obj.scope !== "entry" && obj.scope !== "language") {
+        problems.push(`${label} の scope は "entry" か "language" にしてください。`);
       }
       if (kind === "progress" && obj.unit !== undefined && typeof obj.unit !== "string") {
         problems.push(`${label} の unit は文字列にしてください。`);
@@ -555,7 +560,7 @@ async function inspect(entry: PluginEntry, layer: PluginLayer, errors: PluginLoa
     }
     return { kind: "plugin", path: entry.root, layer, hash: r.hash, files: r.files };
   } catch (err) {
-    errors.push({ path: entry.root, layer, message: `プラグイン ${entry.root} の中身を確かめられませんでした: ${errorMessage(err)}` });
+    errors.push({ path: entry.root, layer, message: `プラグイン ${entry.root} の内容を確認できませんでした: ${errorMessage(err)}` });
     return undefined;
   }
 }

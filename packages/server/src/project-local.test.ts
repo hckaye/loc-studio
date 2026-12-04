@@ -215,7 +215,7 @@ describe("pluginSettings の欄（プラグインの設定の上書き）", () =
     await putLocal({ pluginSettings: { "mystudio-width": { maxLength: "短く" } } });
     const ws = await tp.open();
     expect(await widthIssues(ws)).toEqual([{ message: "10 文字（上限 9）", severity: "warning" }]);
-    const problem = `プラグイン "mystudio-width" の設定「文字数の上限」の上書き（${localFile()} の pluginSettings の "mystudio-width" の "maxLength"）は数値ではありません。 上書きせずに、設定ファイルの値で動かします。${localFile()} を直してください。`;
+    const problem = `プラグイン "mystudio-width" の設定「文字数の上限」の上書き（${localFile()} の pluginSettings の "mystudio-width" の "maxLength"）は数値ではありません。 上書きせずに設定ファイルの値で動作します。${localFile()} を修正してください。`;
     expect(own(await ws.pluginSettings()).problems).toEqual([problem]);
     expect((await ws.info()).warnings).toContain(problem);
   });
@@ -240,7 +240,7 @@ describe("確認のモード（ローカルモードの画面）", () => {
     expect(untrusted[0]!.summary).toContainEqual({
       label: "秘密情報",
       value: "llm.apiKey",
-      note: "値は表示しません。個人の設定フォルダにこの名前の値がなければ、プラグインはこのファイルの値を、設定の接続先へ送ることがあります",
+      note: "値は表示しません。個人の設定フォルダにこの名前の値がなければ、プラグインはこのファイルの値を設定の接続先へ送ることがあります",
     });
     expect(JSON.stringify(untrusted)).not.toContain("sk-from-file");
 
@@ -323,7 +323,7 @@ describe("Web モード", () => {
     const info = await ws.info();
     expect(info.name).toBe("SampleGame");
     expect(ws.project.host.secrets.get("a")).toBeUndefined();
-    expect(info.warnings).toContain(`プロジェクトのローカル設定 ${localFile()} は、Web モードでは使いません。サーバーでは、設定は loc-studio.project.json、秘密情報は環境変数に書いてください。`);
+    expect(info.warnings).toContain(`プロジェクトのローカル設定 ${localFile()} は Web モードでは使いません。サーバーでは、設定は loc-studio.project.json に、秘密情報は環境変数に設定してください。`);
     // pluginSettings の誤り（宣言にないキー）の警告も出ない（読んでいないので）。
     expect(info.warnings.filter((w) => w.includes("pluginSettings"))).toEqual([]);
 
@@ -424,7 +424,7 @@ describe("設定の画面から書く（updateProjectLocal）", () => {
     const ws = await tp.open();
     const trust = await ws.updateProjectLocal({ settings: { "plugins.trust": {} } }).catch((e: unknown) => e as { code: string; message: string });
     expect(trust).toMatchObject({ code: "invalid" });
-    expect((trust as { message: string }).message).toContain("信頼は、個人の設定フォルダにだけ記録します");
+    expect((trust as { message: string }).message).toContain("信頼は個人の設定フォルダにだけ記録します");
     await expect(ws.updateProjectLocal({ settings: { "secrets.a": "" } })).rejects.toMatchObject({ code: "invalid" });
     await expect(ws.updateProjectLocal({ settings: { "secrets.a": 1 } })).rejects.toMatchObject({ code: "invalid" });
     await expect(ws.updateProjectLocal({ settings: { "secrets.": "x" } })).rejects.toMatchObject({ code: "invalid" });
@@ -524,8 +524,8 @@ describe("秘密情報の一覧（settings().secrets）", () => {
     expect(s.secrets).toEqual([
       {
         name: "llm.apiKey",
-        label: "LLM の API キー",
-        description: "機械翻訳と翻訳の評価の要求に、Authorization: Bearer として付けます。なければ、付けずに送ります。生成器の options の apiKeySecret で名前を変えているときは、その名前で足してください。",
+        label: "LLM API キー",
+        description: "リクエストヘッダーの Authorization: Bearer として送信されます（未設定時は省略）。options.apiKeySecret で名前を変更している場合はその名前で設定してください。",
         plugin: "@loc-studio/plugin-llm",
         user: false,
         projectLocal: false,

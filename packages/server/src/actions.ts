@@ -46,7 +46,7 @@ export async function runAction(ctx: WsContext, params: RunActionParams): Promis
       throw new ApiError("invalid", `アクション "${action.id}"（target: ${action.target}）は、対象の行をまとめて 1 回で受け取るので、batchSize は指定できません。`);
     }
     if (typeof action.runBatch !== "function") {
-      throw new ApiError("invalid", `アクション "${action.id}" は、複数の行をまとめて受け取れません（runBatch がありません）。batchSize を外すか、1 にしてください。`);
+      throw new ApiError("invalid", `アクション "${action.id}" は複数の行をまとめて受け取れません（runBatch がありません）。batchSize を指定しないか、1 にしてください。`);
     }
   }
   const doc = await ctx.docs.get(params.resourceId);
@@ -76,9 +76,9 @@ export async function runAction(ctx: WsContext, params: RunActionParams): Promis
   let matched: EntryData[] | undefined;
   if (params.filter !== undefined) {
     if (typeof params.filter !== "object" || params.filter === null) throw new ApiError("invalid", "filter はオブジェクトで指定してください。");
-    if (keys) throw new ApiError("invalid", "keys と filter は、どちらか一方だけを指定してください。");
+    if (keys) throw new ApiError("invalid", "keys と filter はどちらか一方だけを指定してください。");
     if (action.target !== "cell" && action.target !== "row" && action.target !== "selection") {
-      throw new ApiError("invalid", `アクション "${action.id}"（target: ${action.target}）は、ファイルや列の全体が対象なので、filter（条件に合う行）は指定できません。`);
+      throw new ApiError("invalid", `アクション "${action.id}"（target: ${action.target}）は、ファイルや列の全体が対象なので、filter（条件に一致する行）は指定できません。`);
     }
     matched = await matchEntries(ctx, doc, prepareFilter(ctx, params.filter, requireLanguages(ctx, params.filter.languages)));
     // 合う行がなければ、アクションを呼ばない。

@@ -106,7 +106,7 @@ describe("進捗の計算（grid.progress）", () => {
     const info = await ws.info();
     expect(info.grid.progress).toBeUndefined();
     expect(await progressWarnings()).toEqual([
-      '設定の grid.progress にある進捗の計算 "t.nothing" は登録されていません（使える進捗の計算: "t.progress", "t.noUnit"）。列の選択肢から数える、既定の進捗を出します。',
+      '設定の grid.progress にある進捗の計算 "t.nothing" は登録されていません（使える進捗の計算: "t.progress", "t.noUnit"）。列の選択肢から集計する既定の進捗を表示します。',
     ]);
     expect("custom" in (await statsOf())).toBe(false);
   });
@@ -114,7 +114,7 @@ describe("進捗の計算（grid.progress）", () => {
   it("書き方の誤った grid.progress は、警告にして、使わない", async () => {
     await open({ progress: 5 });
     expect((await ws.info()).grid.progress).toBeUndefined();
-    expect(await progressWarnings()).toEqual([expect.stringContaining('設定の grid.progress は、進捗の計算の ID か { "use": "ID", "options": { … } } の形にしてください')]);
+    expect(await progressWarnings()).toEqual([expect.stringContaining('設定の grid.progress は進捗の計算の ID か { "use": "ID", "options": { … } } の形にしてください')]);
     expect("custom" in (await statsOf())).toBe(false);
   });
 
@@ -134,7 +134,7 @@ describe("進捗の計算（grid.progress）", () => {
     await open({ progress: "t.progress" });
     result = () => [1, 2];
     expect((await statsOf()).custom).toEqual({});
-    expect(await progressWarnings()).toEqual([expect.stringContaining("結果が、言語の ID をキーにしたオブジェクトではありません")]);
+    expect(await progressWarnings()).toEqual([expect.stringContaining("結果が言語の ID をキーにしたオブジェクトではありません")]);
   });
 
   it("正しくない数と、プロジェクトにない言語は、その言語だけ捨てて警告にし、ほかの言語は出す", async () => {
@@ -152,7 +152,7 @@ describe("進捗の計算（grid.progress）", () => {
     for (const lang of ["JaEnglish", "zh-Hans", "ja"]) {
       expect(warnings).toContainEqual(expect.stringContaining(`が言語 "${lang}" に返した値が、{ complete, total }（0 以上の数で、complete は total 以下）の形ではありません`));
     }
-    expect(warnings).toContainEqual(expect.stringContaining('が返した言語 "fr" は、プロジェクトにありません'));
+    expect(warnings).toContainEqual(expect.stringContaining('が返した言語 "fr" はプロジェクトにありません'));
   });
 
   it("プラグインの一覧に、進捗の計算が出る", async () => {

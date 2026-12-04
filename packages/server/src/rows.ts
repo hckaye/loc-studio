@@ -13,7 +13,7 @@ import { lowerOf } from "./documents.js";
 import type { DocState } from "./documents.js";
 import { issueKey, validateEntries } from "./issues.js";
 import { hasResourceScope } from "./permissions.js";
-import { compileQuery, readFacts } from "./query.js";
+import { compileNamed, compileQuery, readFacts } from "./query.js";
 import type { CompiledQuery } from "./query.js";
 
 /** 1 回の rows で返す行の上限。 */
@@ -32,14 +32,19 @@ export function requireLanguages(ctx: WsContext, ids: unknown): LanguageDef[] {
   return [...new Set(ids.map((id) => String(id)))].map((id) => ctx.requireLanguage(id));
 }
 
+/** 列の値の絞り込みの「空」: 値がない、空の文字、空の配列。 */
+const isEmptyCellValue = (v: unknown): boolean => v === undefined || v === null || v === "" || (Array.isArray(v) && v.length === 0);
+
 const sameValue = (a: unknown, b: unknown): boolean => a === b || stableStringify(a ?? null) === stableStringify(b ?? null);
 
 /** 絞り込みの条件（rows と query で同じ）を、要求ごとに 1 回だけ確かめて用意したもの。 */
 export interface PreparedFilter {
   languages: LanguageDef[];
   search: string;
-  filters: { column: ColumnDef; language?: LanguageDef; cellId: string; values: unknown[] | undefined; contains: string | undefined }[];
+  filters: { column: ColumnDef; language?: LanguageDef; cellId: string; values: unknown[] | undefined; contains: string | undefined; empty: boolean | undefined }[];
   where: CompiledQuery | undefined;
+  /** 設定の filters で選んだ絞り込み（RowFilter.named）。 */
+  named: CompiledQuery | undefined;
   onlyUntranslated: boolean;
   onlyIssues: Severity | undefined;
   onlyStale: boolean;
@@ -56,19 +61,21 @@ export function prepareFilter(ctx: WsContext, req: RowFilter, languages: Languag
       const where = `絞り込み "${String(f?.cellId)}"`;
       if (f?.values !== undefined && !Array.isArray(f.values)) throw new ApiError("invalid", `${where} の values は配列で指定してください。`);
       if (f?.contains !== undefined && typeof f.contains !== "string") throw new ApiError("invalid", `${where} の contains は文字列で指定してください。`);
-      if (f?.values === undefined && f?.contains === undefined) throw new ApiError("invalid", `${where} には values か contains を指定してください。`);
-      return { ...ctx.parseCellId(f.cellId), cellId: f.cellId, values: f.values, contains: f.contains?.toLowerCase() };
+      if (f?.empty !== undefined && typeof f.empty !== "boolean") throw new ApiError("invalid", `${where} の empty は true か false で指定してください。`);
+      if (f?.values === undefined && f?.contains === undefined && f?.empty === undefined) throw new ApiError("invalid", `${where} には values、contains、empty のいずれかを指定してください。`);
+      return { ...ctx.parseCellId(f.cellId), cellId: f.cellId, values: f.values, contains: f.contains?.toLowerCase(), empty: f.empty };
     });
   }
   const threshold = req.onlyIssues;
   if (threshold !== undefined && threshold !== "error" && threshold !== "warning" && threshold !== "info") {
-    throw new ApiError("invalid", `onlyIssues は "error" / "warning" / "info" のどれかにしてください（"${String(threshold)}"）。`);
+    throw new ApiError("invalid", `onlyIssues は "error" / "warning" / "info" のいずれかにしてください（"${String(threshold)}"）。`);
   }
   return {
     languages,
     search: typeof req.search === "string" ? req.search.trim().toLowerCase() : "",
     filters,
     where: compileQuery(ctx, req.where, languages),
+    named: compileNamed(ctx, req.named, languages),
     onlyUntranslated: req.onlyUntranslated === true,
     onlyIssues: threshold,
     onlyStale: req.onlyStale === true,
@@ -78,7 +85,7 @@ export function prepareFilter(ctx: WsContext, req: RowFilter, languages: Languag
 
 /** 条件が 1 つもないか（すべての行が合う）。 */
 export const isEmptyFilter = (f: PreparedFilter): boolean =>
-  f.search === "" && f.filters.length === 0 && f.where === undefined && !f.onlyUntranslated && f.onlyIssues === undefined && !f.onlyStale && !f.onlyUnsaved;
+  f.search === "" && f.filters.length === 0 && f.where === undefined && f.named === undefined && !f.onlyUntranslated && f.onlyIssues === undefined && !f.onlyStale && !f.onlyUnsaved;
 
 /** リソースの行のうち、条件に合うもの（リソースの中の順）。条件どうしは「かつ」。 */
 export async function matchEntries(ctx: WsContext, doc: DocState, filter: PreparedFilter): Promise<EntryData[]> {
@@ -128,15 +135,16 @@ export async function matchEntries(ctx: WsContext, doc: DocState, filter: Prepar
       parsed.every((p) => {
         const v = cells[i]![p.cellId]?.value;
         if (p.values !== undefined && !p.values.some((want) => sameValue(want, v))) return false;
+        if (p.empty !== undefined && isEmptyCellValue(v) !== p.empty) return false;
         return p.contains === undefined || cellValueText(v).toLowerCase().includes(p.contains);
       }),
     );
   }
 
-  if (filter.where && candidates.length > 0) {
-    const test = filter.where.test;
-    const facts = await readFacts(ctx, doc, candidates, filter.where.needs);
-    candidates = candidates.filter((_, i) => test(facts[i]!));
+  for (const compiled of [filter.where, filter.named]) {
+    if (!compiled || candidates.length === 0) continue;
+    const facts = await readFacts(ctx, doc, candidates, compiled.needs);
+    candidates = candidates.filter((_, i) => compiled.test(facts[i]!));
   }
 
   if (filter.onlyIssues !== undefined && candidates.length > 0) {
@@ -190,7 +198,7 @@ async function sortEntries(ctx: WsContext, doc: DocState, entries: EntryData[], 
   const dir = sort.dir ?? "asc";
   if (dir !== "asc" && dir !== "desc") throw new ApiError("invalid", `sort.dir は "asc" か "desc" にしてください（"${String(dir)}"）。`);
   const { column, language } = ctx.parseCellId(sort.cellId);
-  if (column.kind === "actions") throw new ApiError("invalid", `列 "${column.id}" はアクション列で、値を持たないため、並べ替えに使えません。`);
+  if (column.kind === "actions") throw new ApiError("invalid", `列 "${column.id}" はアクション列で値を持たないため、並べ替えに使えません。`);
   if (entries.length < 2) return entries;
   const cells = await buildCells(ctx, doc, entries, { columns: [column], languages: language ? [language] : [], issues: false });
   // 選択式の列は、選択肢の並び順（設定に書いた順）で比べる。
@@ -337,16 +345,16 @@ async function customProgress(ctx: WsContext, doc: DocState): Promise<Record<str
   try {
     const rows = await ctx.project.host.project.rows(doc.resource.id);
     const result: unknown = await calculator.calculate({ resource: doc.resource, rows, languages: ctx.project.languages, columns: ctx.columns(), options });
-    if (typeof result !== "object" || result === null || Array.isArray(result)) throw new Error("結果が、言語の ID をキーにしたオブジェクトではありません");
+    if (typeof result !== "object" || result === null || Array.isArray(result)) throw new Error("結果が言語の ID をキーにしたオブジェクトではありません");
     for (const [lang, value] of Object.entries(result as Record<string, unknown>)) {
       if (!ctx.language(lang)) {
-        ctx.warn(`${where}が返した言語 "${lang}" は、プロジェクトにありません。この言語の進捗は出しません。`);
+        ctx.warn(`${where}が返した言語 "${lang}" はプロジェクトにありません。この言語の進捗は表示しません。`);
         continue;
       }
       const { complete, total } = (value ?? {}) as { complete?: unknown; total?: unknown };
       const ok = typeof complete === "number" && typeof total === "number" && Number.isFinite(complete) && Number.isFinite(total) && complete >= 0 && total >= 0 && complete <= total;
       if (!ok) {
-        ctx.warn(`${where}が言語 "${lang}" に返した値が、{ complete, total }（0 以上の数で、complete は total 以下）の形ではありません。この言語の進捗は出しません。`);
+        ctx.warn(`${where}が言語 "${lang}" に返した値が、{ complete, total }（0 以上の数で、complete は total 以下）の形ではありません。この言語の進捗は表示しません。`);
         continue;
       }
       out[lang] = { complete, total };

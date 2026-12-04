@@ -12,7 +12,7 @@ import { createApi, postJson } from "@/lib/client/api";
  */
 
 type Role = string;
-const SELF_REASON = "自分自身には使えません";
+const SELF_REASON = "自分自身には操作できません";
 
 const admin = (op: string, body: unknown = {}) => postJson(`/api/admin/${op}`, body);
 
@@ -23,19 +23,19 @@ export function AdminScreen({ me, onClose, onUnauthorized }: { me: string; onClo
   const loadUsers = useCallback(() => {
     admin("listUsers")
       .then((u) => setUsers(u as AuthUser[]))
-      .catch((err: unknown) => reportError(err, "利用者の一覧を読めませんでした"));
+      .catch((err: unknown) => reportError(err, "利用者一覧を読み込めませんでした"));
   }, [reportError]);
   useEffect(loadUsers, [loadUsers]);
   void onUnauthorized;
 
   return (
     <Dialog sizeKey="admin" title="管理" className="admin-dialog" onClose={onClose}>
-      <div className="tabs" role="tablist" aria-label="管理の種類">
+      <div className="tabs" role="tablist" aria-label="管理項目">
         <button type="button" role="tab" id="tab-users" aria-selected={tab === "users"} aria-controls="panel-users" className={`tab${tab === "users" ? " on" : ""}`} onClick={() => setTab("users")}>
           利用者
         </button>
         <button type="button" role="tab" id="tab-members" aria-selected={tab === "members"} aria-controls="panel-members" className={`tab${tab === "members" ? " on" : ""}`} onClick={() => setTab("members")}>
-          プロジェクトの権限
+          プロジェクト権限
         </button>
       </div>
       {tab === "users" ? (
@@ -197,7 +197,7 @@ function UsersTab({ me, users, reload }: { me: string; users: AuthUser[] | null;
                 disabled={busy || resetPw.length < 8}
                 onClick={() => {
                   const n = resetFor;
-                  void run(`「${n}」のパスワードを再設定しました（その人のログインは無効になりました）`, () => admin("setPassword", { name: n, password: resetPw })).then((ok) => ok && setResetFor(null));
+                  void run(`「${n}」のパスワードを再設定しました（ログイン中のセッションは無効になりました）`, () => admin("setPassword", { name: n, password: resetPw })).then((ok) => ok && setResetFor(null));
                 }}
               >
                 再設定
@@ -220,7 +220,7 @@ function UsersTab({ me, users, reload }: { me: string; users: AuthUser[] | null;
           footer={
             <>
               <button type="button" className="btn" onClick={() => setDeleteFor(null)}>
-                やめる
+                キャンセル
               </button>
               <button
                 type="button"
@@ -236,7 +236,7 @@ function UsersTab({ me, users, reload }: { me: string; users: AuthUser[] | null;
             </>
           }
         >
-          <p>アカウントと権限の割り当てを削除します。履歴やレビューに残った名前は消えません。元に戻せません。</p>
+          <p>アカウントと権限の割り当てを削除します（履歴やレビューに残った名前は削除されません）。この操作は元に戻せません。</p>
         </Dialog>
       )}
     </div>
@@ -261,14 +261,14 @@ function MembersTab({ users }: { users: AuthUser[] }) {
         setProjects(list);
         if (list[0]) setProjectId(list[0].id);
       })
-      .catch((err: unknown) => reportError(err, "プロジェクトの一覧を読めませんでした"));
+      .catch((err: unknown) => reportError(err, "プロジェクト一覧を読み込めませんでした"));
   }, [reportError]);
 
   const load = useCallback(() => {
     if (!projectId) return;
     admin("listMemberships", { projectId })
       .then((m) => setMembers(m as Membership[]))
-      .catch((err: unknown) => reportError(err, "権限の一覧を読めませんでした"));
+      .catch((err: unknown) => reportError(err, "権限一覧を読み込めませんでした"));
   }, [projectId, reportError]);
 
   useEffect(() => {
@@ -280,7 +280,7 @@ function MembersTab({ users }: { users: AuthUser[] }) {
       createApi({ project: projectId })
         .info()
         .then(setInfo)
-        .catch((err: unknown) => reportError(err, "プロジェクトの言語を読めませんでした"));
+        .catch((err: unknown) => reportError(err, "プロジェクトの言語を読み込めませんでした"));
     }
   }, [projectId, load, reportError]);
 
@@ -300,7 +300,7 @@ function MembersTab({ users }: { users: AuthUser[] }) {
     setBusy(true);
     try {
       await admin("removeMembership", { projectId, user });
-      push("success", `「${user}」の割り当てを外しました`);
+      push("success", `「${user}」の割り当てを解除しました`);
       load();
     } catch (err) {
       reportError(err);
@@ -344,7 +344,7 @@ function MembersTab({ users }: { users: AuthUser[] }) {
             <tr>
               <th>利用者</th>
               <th>役割</th>
-              <th>担当の言語</th>
+              <th>担当言語</th>
               <th>操作</th>
             </tr>
           </thead>
@@ -365,7 +365,7 @@ function MembersTab({ users }: { users: AuthUser[] }) {
                     aria-label={`${m.user} の役割`}
                     value={m.role}
                     disabled={busy || !info}
-                    onChange={(e) => void set(m.user, e.target.value, m.languages, `「${m.user}」の役割を変えました`)}
+                    onChange={(e) => void set(m.user, e.target.value, m.languages, `「${m.user}」の役割を変更しました`)}
                   >
                     {roleOptions(m.role).map((r) => (
                       <option key={r.id} value={r.id}>
@@ -376,13 +376,13 @@ function MembersTab({ users }: { users: AuthUser[] }) {
                 </td>
                 <td>
                   <span className="small">{m.languages && m.languages.length ? m.languages.map(langLabel).join("、") : "すべての言語"}</span>{" "}
-                  <button type="button" className="btn small" disabled={busy || !info} onClick={() => setPickFor(m)} aria-label={`${m.user} の担当の言語を選ぶ`}>
-                    言語を選ぶ
+                  <button type="button" className="btn small" disabled={busy || !info} onClick={() => setPickFor(m)} aria-label={`${m.user} の担当言語を選択`}>
+                    言語を選択
                   </button>
                 </td>
                 <td>
                   <button type="button" className="btn small danger" disabled={busy} onClick={() => void remove(m.user)}>
-                    外す
+                    解除
                   </button>
                 </td>
               </tr>
@@ -399,7 +399,7 @@ function MembersTab({ users }: { users: AuthUser[] }) {
         }}
       >
         <select className="input small" aria-label="割り当てる利用者" value={newUser} onChange={(e) => setNewUser(e.target.value)}>
-          <option value="">利用者を選ぶ…</option>
+          <option value="">利用者を選択…</option>
           {candidates.map((u) => (
             <option key={u.name} value={u.name}>
               {u.displayName && u.displayName !== u.name ? `${u.displayName}（${u.name}）` : u.name}
@@ -421,13 +421,13 @@ function MembersTab({ users }: { users: AuthUser[] }) {
         <LanguagePicker
           selectOnly
           allowEmpty
-          title={`${pickFor.user} の担当の言語（選ばなければすべて）`}
+          title={`${pickFor.user} の担当言語（未選択時はすべて）`}
           languages={info.languages}
           projectSets={info.languageSets}
           userSets={{}}
           visible={pickFor.languages ?? []}
           pins={[]}
-          onApply={(langs) => void set(pickFor.user, pickFor.role, langs, `「${pickFor.user}」の担当の言語を変えました`)}
+          onApply={(langs) => void set(pickFor.user, pickFor.role, langs, `「${pickFor.user}」の担当言語を変更しました`)}
           onSaveSet={() => {}}
           onDeleteSet={() => {}}
           onClose={() => setPickFor(null)}

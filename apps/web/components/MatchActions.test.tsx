@@ -38,14 +38,14 @@ describe("一括アクションのメニュー", () => {
   it("行が対象のアクションを、列と言語ごとに並べる（ファイル全体が対象のアクションは出さない）。押しても、確かめるまで実行しない", async () => {
     const { api } = renderMenu();
     openMenu();
-    expect(screen.getByRole("menu", { name: "絞り込みに合う行に実行するアクション" }).textContent).toContain("プロジェクト全体の、絞り込みに合う 12 行に実行");
+    expect(screen.getByRole("menu", { name: "絞り込み条件に一致する行に実行するアクション" }).textContent).toContain("プロジェクト全体の絞り込み条件に一致する 12 行に実行");
     // アクションのあとに、生成列の生成（列と、その列のある言語ごと）が並ぶ。
     expect(screen.getAllByRole("menuitem").map((m) => m.textContent)).toEqual(["チケット（日本語 / 本文）", "チケット（英語 / 本文）", "送る", "逆翻訳 を生成（英語）"]);
     fireEvent.click(screen.getByRole("menuitem", { name: "送る" }));
     const dialog = await screen.findByRole("dialog", { name: "一括アクション: 送る" });
-    expect(dialog.textContent).toContain("「送る」を、プロジェクト全体の、絞り込みに合う 12 行（2 個のリソース）に実行します。");
+    expect(dialog.textContent).toContain("「送る」をプロジェクト全体の絞り込み条件に一致する 12 行（2 リソース）に対して実行します。");
     expect(api.runAction).not.toHaveBeenCalled();
-    fireEvent.click(within(dialog).getByRole("button", { name: "やめる" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "キャンセル" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(api.runAction).not.toHaveBeenCalled();
   });
@@ -57,14 +57,14 @@ describe("一括アクションのメニュー", () => {
     fireEvent.click(screen.getByRole("menuitem", { name: "チケット（英語 / 本文）" }));
     const dialog = await screen.findByRole("dialog", { name: "一括アクション: チケット（英語 / 本文）" });
     await press(() => within(dialog).getByRole("button", { name: "12 行に実行" }));
-    await within(dialog).findByText(/終わりました。/);
+    await within(dialog).findByText(/完了しました。/);
     const filter = { onlyUntranslated: true, languages: ["ja", "en"] };
     expect(api.runAction.mock.calls.map((c) => c[0])).toEqual([
       { actionId: "ticket", resourceId: "a.csv", filter, cellId: "text@en", language: "en" },
       { actionId: "ticket", resourceId: "b.csv", filter, cellId: "text@en", language: "en" },
     ]);
-    expect(within(dialog).getByRole("status").textContent).toContain("終わりました。 リソース 2 / 2");
-    expect(within(dialog).getByRole("status").textContent).toContain("条件に合った行 12 / 反映した変更 2 / エラー 1 件");
+    expect(within(dialog).getByRole("status").textContent).toContain("完了しました。 リソース 2 / 2");
+    expect(within(dialog).getByRole("status").textContent).toContain("対象行 12 / 反映した変更 2 / エラー 1 件");
     expect(within(dialog).getByRole("alert").textContent).toBe("dir/b.csv: KEY_3: 変えられません");
     expect(onDone).toHaveBeenCalledTimes(1);
     // 「閉じる」は、ダイアログの右上と、下の 2 つある。下のボタンで閉じる。
@@ -80,19 +80,19 @@ describe("一括アクションのメニュー", () => {
     fireEvent.click(screen.getByRole("menuitem", { name: "送る" }));
     const dialog = await screen.findByRole("dialog", { name: "一括アクション: 送る" });
     await press(() => within(dialog).getByRole("button", { name: "12 行に実行" }));
-    await within(dialog).findByText(/終わりました。/);
+    await within(dialog).findByText(/完了しました。/);
     expect(onJob).toHaveBeenCalledWith("j9");
-    expect(within(dialog).getByRole("status").textContent).toContain("条件に合った行 30 / 反映した変更 0 / ジョブで実行した行 29 / エラー 1 件");
+    expect(within(dialog).getByRole("status").textContent).toContain("対象行 30 / 反映した変更 0 / ジョブ実行 29 / エラー 1 件");
     expect(within(dialog).getByRole("alert").textContent).toBe("a.csv: KEY_7: 失敗");
   });
 
   it("絞り込みがないときは「すべての行」と出す。合う行がないときと、実行する権限がないときは、理由を付けて押せなくする", () => {
     renderMenu({ filter: {}, rows: 0 });
     openMenu();
-    expect(screen.getByRole("menu", { name: "すべての行に実行するアクション" }).textContent).toContain("プロジェクト全体の、すべての 0 行に実行");
+    expect(screen.getByRole("menu", { name: "すべての行に実行するアクション" }).textContent).toContain("プロジェクト全体のすべての 0 行に実行");
     const item = screen.getByRole("menuitem", { name: "送る" }) as HTMLButtonElement;
     expect(item.disabled).toBe(true);
-    expect(item.title).toBe("条件に合う行がありません");
+    expect(item.title).toBe("条件に一致する行がありません");
   });
 
   it("実行する権限がない役割では、理由を付けて押せなくする", () => {
@@ -122,14 +122,14 @@ describe("生成列の生成を、条件に合う行にまとめて実行する"
     openMenu();
     fireEvent.click(screen.getByRole("menuitem", { name: "逆翻訳 を生成（英語）" }));
     const dialog = await screen.findByRole("dialog", { name: "一括アクション: 逆翻訳 を生成（英語）" });
-    expect(dialog.textContent).toContain("「逆翻訳 を生成（英語）」を、プロジェクト全体の、絞り込みに合う 12 行（2 個のリソース）に実行します。");
-    expect(dialog.textContent).toContain("結果がキャッシュにある行は、もう一度は生成しません。");
-    const batch = within(dialog).getByLabelText("まとめて送る行数（バッチサイズ）") as HTMLInputElement;
+    expect(dialog.textContent).toContain("「逆翻訳 を生成（英語）」をプロジェクト全体の絞り込み条件に一致する 12 行（2 リソース）に対して実行します。");
+    expect(dialog.textContent).toContain("キャッシュ済みの行はスキップされます。");
+    const batch = within(dialog).getByLabelText("バッチサイズ（1 回のリクエスト行数）") as HTMLInputElement;
     expect(batch.placeholder).toBe("既定");
     fireEvent.change(batch, { target: { value: "5" } });
     expect(api.generate).not.toHaveBeenCalled();
     await press(() => within(dialog).getByRole("button", { name: "12 行に実行" }));
-    await within(dialog).findByText(/終わりました。/);
+    await within(dialog).findByText(/完了しました。/);
     const filter = { onlyUntranslated: true, languages: ["ja", "en"] };
     expect(api.generate.mock.calls.map((c) => c[0])).toEqual([
       { columnId: "back", scope: "resource", resourceId: "a.csv", filter, languages: ["en"], batchSize: 5 },
@@ -137,7 +137,7 @@ describe("生成列の生成を、条件に合う行にまとめて実行する"
     ]);
     expect(api.runAction).not.toHaveBeenCalled();
     expect(onJob).toHaveBeenCalledWith("g1");
-    expect(within(dialog).getByRole("status").textContent).toContain("対象のセル 9 / キャッシュにあり生成しなかったセル 5 / 生成したセル 4 / エラー 0 件");
+    expect(within(dialog).getByRole("status").textContent).toContain("対象セル 9 / キャッシュ済み（スキップ） 5 / 生成 4 / エラー 0 件");
     expect(onDone).toHaveBeenCalledTimes(1);
   });
 
@@ -147,7 +147,7 @@ describe("生成列の生成を、条件に合う行にまとめて実行する"
     fireEvent.click(screen.getByRole("menuitem", { name: "逆翻訳 を生成（英語）" }));
     const dialog = await screen.findByRole("dialog", { name: "一括アクション: 逆翻訳 を生成（英語）" });
     await press(() => within(dialog).getByRole("button", { name: "12 行に実行" }));
-    await within(dialog).findByText(/終わりました。/);
+    await within(dialog).findByText(/完了しました。/);
     expect(api.generate.mock.calls.map((c) => c[0])).toEqual([{ columnId: "back", scope: "resource", resourceId: "a.csv", filter: { onlyUntranslated: true, languages: ["ja", "en"] }, languages: ["en"] }]);
   });
 
@@ -156,7 +156,7 @@ describe("生成列の生成を、条件に合う行にまとめて実行する"
     openMenu();
     const item = screen.getByRole("menuitem", { name: "逆翻訳 を生成（英語）" }) as HTMLButtonElement;
     expect(item.disabled).toBe(true);
-    expect(item.title).toBe("この列の生成は、あなたの役割では実行できません");
+    expect(item.title).toBe("この列の生成は現在の役割では実行できません");
     // アクションは実行できる。
     expect((screen.getByRole("menuitem", { name: "送る" }) as HTMLButtonElement).disabled).toBe(false);
   });
@@ -174,19 +174,19 @@ describe("まとめて送る行数（バッチサイズ）", () => {
     openMenu();
     fireEvent.click(screen.getByRole("menuitem", { name: "送る" }));
     let dialog = await screen.findByRole("dialog", { name: "一括アクション: 送る" });
-    expect(within(dialog).queryByLabelText("まとめて送る行数（バッチサイズ）")).toBeNull();
-    fireEvent.click(within(dialog).getByRole("button", { name: "やめる" }));
+    expect(within(dialog).queryByLabelText("バッチサイズ（1 回のリクエスト行数）")).toBeNull();
+    fireEvent.click(within(dialog).getByRole("button", { name: "キャンセル" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 
     openMenu();
     fireEvent.click(screen.getByRole("menuitem", { name: "外部に送る" }));
     dialog = await screen.findByRole("dialog", { name: "一括アクション: 外部に送る" });
-    const batch = within(dialog).getByLabelText("まとめて送る行数（バッチサイズ）") as HTMLInputElement;
+    const batch = within(dialog).getByLabelText("バッチサイズ（1 回のリクエスト行数）") as HTMLInputElement;
     expect(batch.placeholder).toBe("1");
-    expect(dialog.textContent).toContain("空なら既定（1 行ずつ）で実行します。");
+    expect(dialog.textContent).toContain("空欄時は既定値（1 行ずつ）を使用します。");
     fireEvent.change(batch, { target: { value: "20" } });
     await press(() => within(dialog).getByRole("button", { name: "12 行に実行" }));
-    await within(dialog).findByText(/終わりました。/);
+    await within(dialog).findByText(/完了しました。/);
     expect(api.runAction.mock.calls.map((c) => c[0])).toEqual([{ actionId: "mt", resourceId: "a.csv", filter: { onlyUntranslated: true, languages: ["ja", "en"] }, batchSize: 20 }]);
   });
 
@@ -195,7 +195,7 @@ describe("まとめて送る行数（バッチサイズ）", () => {
     openMenu();
     fireEvent.click(screen.getByRole("menuitem", { name: "外部に送る" }));
     const dialog = await screen.findByRole("dialog", { name: "一括アクション: 外部に送る" });
-    const batch = within(dialog).getByLabelText("まとめて送る行数（バッチサイズ）");
+    const batch = within(dialog).getByLabelText("バッチサイズ（1 回のリクエスト行数）");
     for (const value of ["0", "2.5", "1001", "たくさん"]) {
       fireEvent.change(batch, { target: { value } });
       expect(within(dialog).getByRole("alert").textContent).toBe("1 以上 1000 以下の整数で入力してください。");
@@ -204,7 +204,7 @@ describe("まとめて送る行数（バッチサイズ）", () => {
     fireEvent.change(batch, { target: { value: "" } });
     expect(within(dialog).queryByRole("alert")).toBeNull();
     await press(() => within(dialog).getByRole("button", { name: "12 行に実行" }));
-    await within(dialog).findByText(/終わりました。/);
+    await within(dialog).findByText(/完了しました。/);
     // 空なら、batchSize を付けない（1 行ずつ）。
     expect(api.runAction.mock.calls.map((c) => c[0])).toEqual([{ actionId: "mt", resourceId: "a.csv", filter: { onlyUntranslated: true, languages: ["ja", "en"] } }]);
   });
@@ -232,21 +232,21 @@ describe("対象の範囲を、プロジェクト全体に広げる", () => {
     const dialog = await screen.findByRole("dialog", { name: "一括アクション: 送る" });
     // はじめは、このリソース。
     expect((within(dialog).getByRole("radio", { name: "このリソース（3 行）" }) as HTMLInputElement).checked).toBe(true);
-    expect(dialog.textContent).toContain("「送る」を、このリソースの、絞り込みに合う 3 行に実行します。");
+    expect(dialog.textContent).toContain("「送る」をこのリソースの絞り込み条件に一致する 3 行に対して実行します。");
     expect(api.query).not.toHaveBeenCalled();
 
-    fireEvent.click(within(dialog).getByRole("radio", { name: /^プロジェクト全体（すべてのリソース）/ }));
-    await waitFor(() => expect(dialog.textContent).toContain("「送る」を、プロジェクト全体の、絞り込みに合う 9 行（2 個のリソース）に実行します。"));
+    fireEvent.click(within(dialog).getByRole("radio", { name: /^プロジェクト全体（全リソース）/ }));
+    await waitFor(() => expect(dialog.textContent).toContain("「送る」をプロジェクト全体の絞り込み条件に一致する 9 行（2 リソース）に対して実行します。"));
     // 数えるときも、表と同じ条件と、対象の言語を渡す（行は返させない）。
     expect(api.query.mock.calls.map((c) => c[0])).toEqual([{ onlyUntranslated: true, languages: ["ja", "en"], limit: 0 }]);
     await press(() => within(dialog).getByRole("button", { name: "9 行に実行" }));
-    await within(dialog).findByText(/終わりました。/);
+    await within(dialog).findByText(/完了しました。/);
     const filter = { onlyUntranslated: true, languages: ["ja", "en"] };
     expect(api.runAction.mock.calls.map((c) => c[0])).toEqual([
       { actionId: "send", resourceId: "a.csv", filter },
       { actionId: "send", resourceId: "b.csv", filter },
     ]);
-    expect(within(dialog).getByRole("status").textContent).toContain("終わりました。 リソース 2 / 2");
+    expect(within(dialog).getByRole("status").textContent).toContain("完了しました。 リソース 2 / 2");
   });
 
   it("このリソースに合う行がなくても、プロジェクト全体に広げれば実行できる。数えられなければ、理由を出して実行させない", async () => {
@@ -259,9 +259,9 @@ describe("対象の範囲を、プロジェクト全体に広げる", () => {
     const dialog = await screen.findByRole("dialog", { name: "一括アクション: 送る" });
     // このリソースには合う行がないので、そのままでは実行できない。
     expect((within(dialog).getByRole("button", { name: "0 行に実行" }) as HTMLButtonElement).disabled).toBe(true);
-    fireEvent.click(within(dialog).getByRole("radio", { name: /^プロジェクト全体（すべてのリソース）/ }));
-    expect((await within(dialog).findByRole("alert")).textContent).toBe("プロジェクト全体の行数を数えられませんでした: リソース c.csv を読めませんでした");
-    expect((within(dialog).getByRole("button", { name: "行数を数えています…" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(within(dialog).getByRole("radio", { name: /^プロジェクト全体（全リソース）/ }));
+    expect((await within(dialog).findByRole("alert")).textContent).toBe("プロジェクト全体の行数を集計できませんでした: リソース c.csv を読めませんでした");
+    expect((within(dialog).getByRole("button", { name: "集計中…" }) as HTMLButtonElement).disabled).toBe(true);
     expect(api.runAction).not.toHaveBeenCalled();
   });
 
@@ -313,10 +313,10 @@ describe("表と検索結果の表示の一括アクション", () => {
     openMenu();
     fireEvent.click(screen.getByRole("menuitem", { name: "送る" }));
     const dialog = await screen.findByRole("dialog", { name: "一括アクション: 送る" });
-    expect(dialog.textContent).toContain("「送る」を、このリソースの、絞り込みに合う");
+    expect(dialog.textContent).toContain("「送る」をこのリソースの絞り込み条件に一致する");
     const rowsBefore = api.rows.mock.calls.length;
     await press(() => within(dialog).getByRole("button", { name: /行に実行$/ }));
-    await within(dialog).findByText(/終わりました。/);
+    await within(dialog).findByText(/完了しました。/);
     expect(api.runAction.mock.calls.map((c) => c[0])).toEqual([{ actionId: "send", resourceId: "a.csv", filter: { onlyUntranslated: true, languages: ["ja", "en"] } }]);
     // 終わったら、表を読み直す。
     await waitFor(() => expect(api.rows.mock.calls.length).toBeGreaterThan(rowsBefore));
@@ -327,19 +327,19 @@ describe("表と検索結果の表示の一括アクション", () => {
     api.runAction.mockResolvedValue({ patched: 4, matched: 4 });
     fireEvent.click(screen.getByRole("button", { name: "未翻訳のみ" }));
     fireEvent.click(screen.getByRole("button", { name: "全体" }));
-    const view = await screen.findByRole("region", { name: "検索結果の表示" });
+    const view = await screen.findByRole("region", { name: "検索結果" });
     await waitFor(() => expect(within(view).getByRole("status").textContent).toContain("4 行"));
-    // 検索結果の表示を開いている間、表のツールバーの一括アクション（開いているリソースだけが対象）は出さない。
+    // 検索結果を開いている間、表のツールバーの一括アクション（開いているリソースだけが対象）は出さない。
     expect(screen.getAllByRole("button", { name: "一括アクション ▾" })).toHaveLength(1);
     fireEvent.click(within(view).getByRole("button", { name: "一括アクション ▾" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "チケット（日本語 / 本文）" }));
     const dialog = await screen.findByRole("dialog", { name: "一括アクション: チケット（日本語 / 本文）" });
-    expect(dialog.textContent).toContain("プロジェクト全体の、絞り込みに合う 4 行に実行します。");
+    expect(dialog.textContent).toContain("プロジェクト全体の絞り込み条件に一致する 4 行に対して実行します。");
     // 検索結果の表示の問い合わせ（行を返すもの。ツリーの件数の問い合わせは行を返さない）だけを数える。
     const viewQueries = () => api.query.mock.calls.filter((c) => (c[0].limit ?? 0) > 0).length;
     const queriesBefore = viewQueries();
     await press(() => within(dialog).getByRole("button", { name: "4 行に実行" }));
-    await within(dialog).findByText(/終わりました。/);
+    await within(dialog).findByText(/完了しました。/);
     expect(api.runAction.mock.calls.map((c) => c[0])).toEqual([
       { actionId: "ticket", resourceId: "b.csv", filter: { onlyUntranslated: true, languages: ["ja", "en"] }, cellId: "text@ja", language: "ja" },
     ]);

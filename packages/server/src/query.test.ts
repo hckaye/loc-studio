@@ -242,7 +242,7 @@ describe("rows の where（条件式）", () => {
   });
 
   it("誤った式は、リソースを読む前に invalid で断り、何が違うかを伝える", async () => {
-    await expect(keys("nope = 1")).rejects.toMatchObject({ code: "invalid", message: expect.stringContaining('"nope" に当たる列がありません') });
+    await expect(keys("nope = 1")).rejects.toMatchObject({ code: "invalid", message: expect.stringContaining('"nope" に対応する列がありません') });
     await expect(keys("nope = 1")).rejects.toMatchObject({ message: expect.stringContaining("使える列: key, text@言語, textStatus@言語, reviewStatus@言語, maxLength") });
     await expect(keys("textStatus@ko = finished")).rejects.toMatchObject({ code: "invalid", message: expect.stringContaining("選べる値: todo, wip, done") });
     await expect(keys("key@ja = x")).rejects.toMatchObject({ code: "invalid", message: expect.stringContaining('"@言語" は付けられません') });
@@ -339,7 +339,7 @@ describe("query（リソースをまたぐ問い合わせ）", () => {
   });
 
   it("groupBy に、1 つの値に決まらない欄（言語を省いた列、@any）は使えない", async () => {
-    await expect(ws.query({ languages: ALL, groupBy: ["textStatus"] })).rejects.toMatchObject({ code: "invalid", message: expect.stringContaining("言語を 1 つ決めて") });
+    await expect(ws.query({ languages: ALL, groupBy: ["textStatus"] })).rejects.toMatchObject({ code: "invalid", message: expect.stringContaining("言語を 1 つ指定して") });
     await expect(ws.query({ languages: ALL, groupBy: ["textStatus@any"] })).rejects.toMatchObject({ code: "invalid" });
     await expect(ws.query({ languages: ALL, groupBy: ["nope"] })).rejects.toMatchObject({ code: "invalid" });
   });

@@ -32,7 +32,7 @@ const isLoopbackBind = (h) => {
 // --- モード
 const rawMode = process.env.LOC_STUDIO_MODE;
 const mode = rawMode === undefined || rawMode === "" || rawMode === "local" ? "local" : rawMode === "web" ? "web" : null;
-if (!mode) fail(`LOC_STUDIO_MODE は "local" か "web" にしてください（いまの値: "${String(rawMode).slice(0, 40)}"）。`);
+if (!mode) fail(`LOC_STUDIO_MODE には "local" か "web" を指定してください（現在の値: "${String(rawMode).slice(0, 40)}"）。`);
 process.env.LOC_STUDIO_MODE = mode;
 
 // --- バインドするアドレス

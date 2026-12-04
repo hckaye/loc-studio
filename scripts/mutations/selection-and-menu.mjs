@@ -38,7 +38,7 @@ export default [
   { name: "貼り付けのあと、読み直さない", file: MENU, from: "      if (done > 0) deps.refresh();\n", to: "", tests: MENU_TEST },
   { name: "貼り付ける本文の、末尾の改行を落とさない", file: MENU, from: "  const whole = text.replace(/\\r?\\n$/, \"\");", to: "  const whole = text;", tests: MENU_TEST },
   { name: "選択式に、表示名では貼り付けられない", file: MENU, from: "const found = options.find((o) => o.value === first) ?? options.find((o) => optionLabel(o) === first);", to: "const found = options.find((o) => o.value === first);", tests: MENU_TEST },
-  { name: "コピーで、選んでいないセルも入れる", file: MENU, from: "(row && allByCol.get(c)!.includes(r) && columns[c] ? tsvCell(cellCopyText(row, columns[c]!)) : \"\")", to: "(row && columns[c] ? tsvCell(cellCopyText(row, columns[c]!)) : \"\")", tests: MENU_TEST },
+  { name: "コピーで、選んでいないセルも入れる", file: MENU, from: "(row && allByCol.get(c)!.includes(r) && columns[c] ? tsvCell(cellCopyText(info, row, columns[c]!)) : \"\")", to: "(row && columns[c] ? tsvCell(cellCopyText(info, row, columns[c]!)) : \"\")", tests: MENU_TEST },
   { name: "コピーで、選択式の値をそのまま出す", file: MENU, from: "  return option ? optionLabel(option) : displayValue(cell?.value);\n}\n\n/** タブ区切り", to: "  return displayValue(cell?.value);\n}\n\n/** タブ区切り", tests: MENU_TEST },
   { name: "選択が対象のアクションを、メニューに出さない", file: MENU, from: "    ...info.actions.filter((a) => a.target === \"selection\" && (!a.languages || gc.language === undefined || a.languages.includes(gc.language))),\n", to: "", tests: MENU_TEST },
   { name: "アクションを、選んでいる行ではなく押した行だけに実行する", file: MENU, from: "          await deps.runAction(a, await keysOf(rowIndexes), gc);", to: "          await deps.runAction(a, await keysOf([request.rowIndex]), gc);", tests: MENU_TEST },
@@ -54,5 +54,5 @@ export default [
   // ---- ツールバーの行のボタン
   { name: "行を選んでいなくても、削除を押せる", file: TOOLBAR, from: "disabled={props.structureDisabledReason !== undefined || (props.selectedRows ?? 0) === 0}", to: "disabled={props.structureDisabledReason !== undefined}", tests: STRUCTURE_TEST },
   { name: "削除のボタンに、選んでいる行の数を出さない", file: TOOLBAR, from: "                行を削除{(props.selectedRows ?? 0) > 1 ? `（${props.selectedRows}）` : \"\"}", to: "                行を削除", tests: STRUCTURE_TEST },
-  { name: "役割でできなくても、行の追加を押せる", file: TOOLBAR, from: "                disabled={props.structureDisabledReason !== undefined}\n                title={props.structureDisabledReason ?? \"選んでいる行の後ろに", to: "                disabled={false}\n                title={props.structureDisabledReason ?? \"選んでいる行の後ろに", tests: STRUCTURE_TEST },
+  { name: "役割でできなくても、行の追加を押せる", file: TOOLBAR, from: "                disabled={props.structureDisabledReason !== undefined}\n                title={props.structureDisabledReason ?? \"選択行の直後に", to: "                disabled={false}\n                title={props.structureDisabledReason ?? \"選択行の直後に", tests: STRUCTURE_TEST },
 ];

@@ -32,7 +32,7 @@ export function LoginScreen({ onLoggedIn, notice }: { onLoggedIn(): void; notice
       onLoggedIn();
     } catch (err) {
       // 失敗の理由は区別しない（名前の有無を教えない）。待たされているときだけ、待つ時間を出す
-      setError(isRpcError(err, "throttled") ? "ログインの失敗が続いたため、しばらく待ってからやり直してください。" : err instanceof Error ? err.message : String(err));
+      setError(isRpcError(err, "throttled") ? "ログインに連続で失敗しました。しばらく待ってから再試行してください。" : err instanceof Error ? err.message : String(err));
       if (isRpcError(err, "throttled")) {
         const ms = (err.data as { retryAfterMs?: unknown } | undefined)?.retryAfterMs;
         if (typeof ms === "number") {
@@ -80,7 +80,7 @@ export function LoginScreen({ onLoggedIn, notice }: { onLoggedIn(): void; notice
             </p>
           )}
           <button type="submit" className="btn primary" disabled={busy || name.trim() === "" || password === "" || remaining > 0}>
-            {remaining > 0 ? `${remaining} 秒後にやり直せます` : "ログイン"}
+            {remaining > 0 ? `${remaining} 秒後に再試行できます` : "ログイン"}
           </button>
         </form>
       </div>

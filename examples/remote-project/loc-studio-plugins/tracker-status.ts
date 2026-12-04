@@ -16,7 +16,7 @@ interface ApiStatus extends CellRef {
 function baseUrl(ctx: ColumnSourceContext): string {
   const o = ctx.options as { baseUrl?: string; baseUrlEnv?: string };
   const url = (o.baseUrlEnv ? ctx.host.env[o.baseUrlEnv] : undefined) || o.baseUrl;
-  if (!url) throw new Error("タスク管理 API の場所が未設定です。sources の options に baseUrl か baseUrlEnv を設定してください");
+  if (!url) throw new Error("タスク管理 API の URL が未設定です。sources の options に baseUrl か baseUrlEnv を設定してください");
   return url.replace(/\/+$/, "");
 }
 

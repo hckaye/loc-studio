@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import type { ActionInfo } from "@loc-studio/server";
+import type { ActionInfo, RowFilterInfo } from "@loc-studio/server";
 import { Chip } from "@/components/EnumSelect";
 import type { ToolbarFilters } from "@/lib/client/filters";
 import { DENSITIES, type Density, type IssueDisplay } from "@/lib/client/prefs";
@@ -16,6 +16,8 @@ export interface ToolbarProps {
   visibleLanguages: string[];
   filters: ToolbarFilters;
   onFilters(f: ToolbarFilters): void;
+  /** 設定の filters で選んだ絞り込み（プラグインの絞り込み）。「状態で絞り込む」に、ボタンで並べる。 */
+  namedFilters?: RowFilterInfo[];
   onOpenLanguages(): void;
   density: Density;
   onDensity(d: Density): void;
@@ -112,7 +114,7 @@ function FilterPopover({ col, languages, values, onChange }: { col: ColumnDef; l
 
   return (
     <div className="popover-anchor" ref={ref} onKeyDown={(e) => e.key === "Escape" && (e.stopPropagation(), setOpen(false))}>
-      <button type="button" className={`btn small${active ? " on" : ""}`} aria-haspopup="true" aria-expanded={open} title={`「${columnLabel(col)}」の列の値を選んで、行を絞り込む`} onClick={() => setOpen((o) => !o)}>
+      <button type="button" className={`btn small${active ? " on" : ""}`} aria-haspopup="true" aria-expanded={open} title={`「${columnLabel(col)}」列の値で行を絞り込む`} onClick={() => setOpen((o) => !o)}>
         {columnLabel(col)}
         {active > 0 && <span className="count-badge">{active}</span>} ▾
       </button>
@@ -148,12 +150,31 @@ function FilterPopover({ col, languages, values, onChange }: { col: ColumnDef; l
   );
 }
 
-/** 文字・数値の列の「含む」絞り込み。入力が止まってから反映する。 */
-function ContainsPopover({ col, languages, contains, onChange }: { col: ColumnDef; languages: LanguageDef[]; contains: Record<string, string>; onChange(cellId: string, text: string): void }) {
-  const [open, setOpen] = useState(false);
+/**
+ * 選択式でない列（キー、本文、文字、数値、日付、生成列、レビュー列など）の絞り込み。値が空かどうかと、含む文字で絞り込む。
+ * 含む文字は、入力が止まってから反映する。startOpen は、「ほかの列」から選んだ直後に開いた状態で出すため。
+ */
+function ValuePopover({
+  col,
+  languages,
+  contains,
+  empty,
+  startOpen,
+  onChange,
+  onEmpty,
+}: {
+  col: ColumnDef;
+  languages: LanguageDef[];
+  contains: Record<string, string>;
+  empty: Record<string, boolean>;
+  startOpen?: boolean;
+  onChange(cellId: string, text: string): void;
+  onEmpty(cellId: string, empty: boolean | undefined): void;
+}) {
+  const [open, setOpen] = useState(startOpen === true);
   const ref = useRef<HTMLDivElement>(null);
   const cells = col.scope === "entry" ? [{ cellId: col.id, label: "" }] : languages.filter((l) => columnAppliesTo(col, l.id)).map((l) => ({ cellId: cellIdOf(col, l.id), label: l.label }));
-  const active = cells.filter((c) => (contains[c.cellId] ?? "") !== "").length;
+  const active = cells.filter((c) => (contains[c.cellId] ?? "") !== "" || empty[c.cellId] !== undefined).length;
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
@@ -174,7 +195,7 @@ function ContainsPopover({ col, languages, contains, onChange }: { col: ColumnDe
   }, [open]);
   return (
     <div className="popover-anchor" ref={ref} onKeyDown={(e) => e.key === "Escape" && (e.stopPropagation(), setOpen(false))}>
-      <button type="button" className={`btn small${active ? " on" : ""}`} aria-haspopup="true" aria-expanded={open} title={`「${columnLabel(col)}」の列に含む文字で、行を絞り込む`} onClick={() => setOpen((o) => !o)}>
+      <button type="button" className={`btn small${active ? " on" : ""}`} aria-haspopup="true" aria-expanded={open} title={`「${columnLabel(col)}」列の値（空かどうか、含む文字）で行を絞り込む`} onClick={() => setOpen((o) => !o)}>
         {columnLabel(col)}
         {active > 0 && <span className="count-badge">{active}</span>} ▾
       </button>
@@ -182,16 +203,81 @@ function ContainsPopover({ col, languages, contains, onChange }: { col: ColumnDe
         <div className="popover" role="group" aria-label={`${columnLabel(col)} で絞り込む`}>
           {cells.length === 0 && <p className="muted small">表示中の言語にこの列はありません。</p>}
           {cells.map((c) => (
-            <label key={c.cellId} className="field">
-              <span>{c.label ? `${c.label}: ` : ""}この文字を含む</span>
-              <input
-                type="search"
-                className="input small"
-                aria-label={`${columnLabel(col)}${c.label ? `（${c.label}）` : ""} に含む文字`}
-                value={drafts[c.cellId] ?? contains[c.cellId] ?? ""}
-                onChange={(e) => setDrafts((d) => ({ ...d, [c.cellId]: e.target.value }))}
-              />
-            </label>
+            <fieldset key={c.cellId} className="filter-set">
+              {c.label && <legend>{c.label}</legend>}
+              <label className="field">
+                <span>値の有無</span>
+                <select
+                  className="input small"
+                  aria-label={`${columnLabel(col)}${c.label ? `（${c.label}）` : ""} の値の有無`}
+                  value={empty[c.cellId] === undefined ? "" : empty[c.cellId] ? "empty" : "filled"}
+                  onChange={(e) => onEmpty(c.cellId, e.target.value === "" ? undefined : e.target.value === "empty")}
+                >
+                  <option value="">指定なし</option>
+                  <option value="empty">空</option>
+                  <option value="filled">空でない</option>
+                </select>
+              </label>
+              <label className="field">
+                <span>この文字を含む</span>
+                <input
+                  type="search"
+                  className="input small"
+                  aria-label={`${columnLabel(col)}${c.label ? `（${c.label}）` : ""} に含む文字`}
+                  value={drafts[c.cellId] ?? contains[c.cellId] ?? ""}
+                  onChange={(e) => setDrafts((d) => ({ ...d, [c.cellId]: e.target.value }))}
+                />
+              </label>
+            </fieldset>
+          ))}
+          {active > 0 && (
+            <button
+              type="button"
+              className="btn small"
+              onClick={() => {
+                setDrafts({});
+                cells.forEach((c) => (onChange(c.cellId, ""), onEmpty(c.cellId, undefined)));
+              }}
+            >
+              解除
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** ボタンで出していない列を選ぶメニュー。選ぶと、その列の絞り込みが開く。 */
+function OtherColumnsMenu({ columns, onPick }: { columns: ColumnDef[]; onPick(col: ColumnDef): void }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && setOpen(false);
+    window.addEventListener("mousedown", onDown);
+    return () => window.removeEventListener("mousedown", onDown);
+  }, [open]);
+  return (
+    <div className="popover-anchor" ref={ref} onKeyDown={(e) => e.key === "Escape" && (e.stopPropagation(), setOpen(false))}>
+      <button type="button" className="btn small" aria-haspopup="menu" aria-expanded={open} title="ほかの列の値で行を絞り込む" onClick={() => setOpen((o) => !o)}>
+        ほかの列 ▾
+      </button>
+      {open && (
+        <div className="popover menu-pop" role="menu" aria-label="絞り込む列を選択">
+          {columns.map((c) => (
+            <button
+              key={c.id}
+              type="button"
+              role="menuitem"
+              className="menu-item"
+              onClick={() => {
+                setOpen(false);
+                onPick(c);
+              }}
+            >
+              {columnLabel(c)}
+            </button>
           ))}
         </div>
       )}
@@ -216,9 +302,20 @@ export function Toolbar(props: ToolbarProps) {
   }, [search, onFilters]);
 
   const visibleLangs = props.languages.filter((l) => props.visibleLanguages.includes(l.id));
-  const enumCols = props.columns.filter((c) => enumOptions(c) !== undefined);
-  // 文字・数値の値を持つ列（ファイルの中の列、列ソースの列、計算列）は「含む」で絞り込む。
-  const textCols = props.columns.filter((c) => (c.kind === "meta" || c.kind === "computed") && ["string", "number", "computed"].includes(gridKind(c)));
+  /*
+   * 値を持つ列は、どれも絞り込める（アクション列は、値を持たない）。選択式の列は値を選び、ほかの列は、空かどうかと含む文字で絞り込む。
+   * ボタンで出すのは、選択式の列と、絞り込んでいる列と、「ほかの列」から選んだ列。残りは「ほかの列」に並べる。
+   */
+  const [picked, setPicked] = useState<string | null>(null);
+  const filterable = props.columns.filter((c) => c.kind !== "actions");
+  const filtering = (c: ColumnDef): boolean =>
+    (c.scope === "entry" ? [c.id] : visibleLangs.map((l) => cellIdOf(c, l.id))).some(
+      (id) => (filters.values[id]?.length ?? 0) > 0 || (filters.contains[id] ?? "") !== "" || filters.empty[id] !== undefined,
+    );
+  const enumCols = filterable.filter((c) => enumOptions(c) !== undefined);
+  const textCols = filterable.filter((c) => enumOptions(c) === undefined && (filtering(c) || c.id === picked));
+  const otherCols = filterable.filter((c) => !enumCols.includes(c) && !textCols.includes(c));
+  const named = props.namedFilters ?? [];
   const toggle = (k: "onlyUntranslated" | "onlyIssues" | "onlyStale" | "onlyUnsaved", label: string, title: string) => (
     <button type="button" className={`btn small toggle${filters[k] ? " on" : ""}`} aria-pressed={filters[k]} title={title} onClick={() => onFilters({ ...filters, [k]: !filters[k] })}>
       {label}
@@ -231,13 +328,15 @@ export function Toolbar(props: ToolbarProps) {
     (filters.where.trim() !== "" ? 1 : 0) +
     Object.values(filters.values).filter((v) => v.length > 0).length +
     Object.values(filters.contains).filter((v) => v !== "").length +
+    Object.keys(filters.empty).length +
+    filters.named.length +
     [filters.onlyUntranslated, filters.onlyIssues, filters.onlyStale, filters.onlyUnsaved].filter(Boolean).length;
   // 「問題あり」で数える重さは、解除しても選んだまま残す。
   const clearAll = () => {
     setSearch("");
-    onFilters({ ...filters, search: "", where: "", builder: null, values: {}, contains: {}, onlyUntranslated: false, onlyIssues: false, onlyStale: false, onlyUnsaved: false });
+    onFilters({ ...filters, search: "", where: "", builder: null, values: {}, contains: {}, empty: {}, named: [], onlyUntranslated: false, onlyIssues: false, onlyStale: false, onlyUnsaved: false });
   };
-  const hasColumnFilters = enumCols.length + textCols.length > 0;
+  const hasColumnFilters = filterable.length > 0;
 
   /*
    * 上の段は「行を探す・絞り込む」、下の段は「行と表への操作」。それぞれ、役目ごとのまとまりに見出しを付ける。
@@ -256,19 +355,19 @@ export function Toolbar(props: ToolbarProps) {
             className="input search"
             placeholder={props.scope === "project" ? "キーと本文を検索（プロジェクト全体）" : "キーと本文を検索（このファイル）"}
             aria-label="検索"
-            title="キーと、表示中の言語の本文から探す（Ctrl+F。プロジェクト全体から探すときは Ctrl+Shift+F）"
+            title="キーと表示中言語の本文を検索（Ctrl+F / プロジェクト全体は Ctrl+Shift+F）"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === "Enter") onFilters({ ...filters, search });
             }}
           />
-          <div className="seg" role="group" aria-label="探す範囲">
+          <div className="seg" role="group" aria-label="検索範囲">
             <button
               type="button"
               className={`seg-btn${props.scope === "resource" ? " on" : ""}`}
               aria-pressed={props.scope === "resource"}
-              title="開いているファイル（リソース）の中だけを探して、表に出す（Ctrl+F）"
+              title="開いているファイル内を検索（Ctrl+F）"
               onClick={() => props.onScope("resource")}
             >
               このファイル
@@ -277,7 +376,7 @@ export function Toolbar(props: ToolbarProps) {
               type="button"
               className={`seg-btn${props.scope === "project" ? " on" : ""}`}
               aria-pressed={props.scope === "project"}
-              title="プロジェクトのすべてのファイルから探して、合う行を 1 つの表に集める（Ctrl+Shift+F。件数、集計、CSV への書き出しもここから）"
+              title="プロジェクト全体から検索（Ctrl+Shift+F。集計・CSV エクスポートも利用可）"
               onClick={() => props.onScope("project")}
             >
               全体
@@ -287,8 +386,8 @@ export function Toolbar(props: ToolbarProps) {
         </div>
         {hasColumnFilters && (
           <div className="tb-group" role="group" aria-label="列の値で絞り込む">
-            <span className="tb-caption" aria-hidden="true" title="列を選ぶと、その列の値で行を絞り込めます">
-              列の値で絞り込む
+            <span className="tb-caption" aria-hidden="true" title="列の値で行を絞り込む">
+              列で絞り込む
             </span>
             {enumCols.map((c) => (
               <FilterPopover
@@ -305,32 +404,41 @@ export function Toolbar(props: ToolbarProps) {
               />
             ))}
             {textCols.map((c) => (
-              <ContainsPopover
+              <ValuePopover
                 key={c.id}
                 col={c}
                 languages={visibleLangs}
                 contains={filters.contains}
+                empty={filters.empty}
+                startOpen={c.id === picked}
                 onChange={(cellId, text) => {
                   const contains = { ...filtersRef.current.contains };
                   if (text.trim() !== "") contains[cellId] = text.trim();
                   else delete contains[cellId];
                   onFilters({ ...filtersRef.current, contains });
                 }}
+                onEmpty={(cellId, value) => {
+                  const empty = { ...filtersRef.current.empty };
+                  if (value === undefined) delete empty[cellId];
+                  else empty[cellId] = value;
+                  onFilters({ ...filtersRef.current, empty });
+                }}
               />
             ))}
+            {otherCols.length > 0 && <OtherColumnsMenu columns={otherCols} onPick={(c) => setPicked(c.id)} />}
           </div>
         )}
         <div className="tb-group" role="group" aria-label="行の状態で絞り込む">
-          <span className="tb-caption" aria-hidden="true" title="押したボタンの状態に当てはまる行だけを表示します（もう一度押すと外れます）">
-            行の状態で絞り込む
+          <span className="tb-caption" aria-hidden="true" title="選択した状態に該当する行のみ表示（再クリックで解除）">
+            状態で絞り込む
           </span>
-          {toggle("onlyUntranslated", "未翻訳のみ", "表示中の言語のどれかの本文が空の行だけを表示する")}
-          {toggle("onlyIssues", "問題あり", `検証で、${SEVERITY_LABEL[filters.issueLevel]}以上の問題が見つかった行だけを表示する`)}
+          {toggle("onlyUntranslated", "未翻訳のみ", "表示中の言語のいずれかが未入力の行のみ表示")}
+          {toggle("onlyIssues", "問題あり", `検証で ${SEVERITY_LABEL[filters.issueLevel]} 以上の問題がある行のみ表示`)}
           {filters.onlyIssues && (
             <select
               className="input small"
-              aria-label="問題の重さ"
-              title="「問題あり」で数える問題の重さ"
+              aria-label="問題の重要度"
+              title="「問題あり」に含める最小重要度"
               value={filters.issueLevel}
               onChange={(e) => onFilters({ ...filters, issueLevel: e.target.value as Severity })}
             >
@@ -341,11 +449,26 @@ export function Toolbar(props: ToolbarProps) {
               ))}
             </select>
           )}
-          {toggle("onlyStale", "要確認", "レビューのあとで対象の値が変わった行と、基の言語の本文が変わった行だけを表示する")}
-          {toggle("onlyUnsaved", "未保存", "まだ保存していない本文の変更がある行だけを表示する")}
+          {toggle("onlyStale", "要確認", "レビュー後に値が変更された行、または基準言語の本文が更新された行のみ表示")}
+          {toggle("onlyUnsaved", "未保存", "未保存の本文変更がある行のみ表示")}
+          {named.map((f) => {
+            const on = filters.named.includes(f.id);
+            return (
+              <button
+                key={f.id}
+                type="button"
+                className={`btn small toggle${on ? " on" : ""}`}
+                aria-pressed={on}
+                title={f.description ?? `「${f.label}」に該当する行のみ表示`}
+                onClick={() => onFilters({ ...filters, named: on ? filters.named.filter((id) => id !== f.id) : [...filters.named, f.id] })}
+              >
+                {f.label}
+              </button>
+            );
+          })}
         </div>
         {activeCount > 0 && (
-          <button type="button" className="btn small tb-clear" title="検索、条件、列の値、行の状態の絞り込みをすべて外す" onClick={clearAll}>
+          <button type="button" className="btn small tb-clear" title="検索・条件・列・状態の絞り込みをすべて解除" onClick={clearAll}>
             絞り込みを解除（{activeCount}）
           </button>
         )}
@@ -361,7 +484,7 @@ export function Toolbar(props: ToolbarProps) {
                 type="button"
                 className="btn small"
                 disabled={props.structureDisabledReason !== undefined}
-                title={props.structureDisabledReason ?? "選んでいる行の後ろに、新しい行を追加する（行を選んでいなければ、末尾に追加する）"}
+                title={props.structureDisabledReason ?? "選択行の直後に新しい行を追加（未選択時は末尾に追加）"}
                 onClick={() => props.onStructure!("add")}
               >
                 ＋ 行を追加
@@ -370,7 +493,7 @@ export function Toolbar(props: ToolbarProps) {
                 type="button"
                 className="btn small"
                 disabled={props.structureDisabledReason !== undefined || (props.selectedRows ?? 0) === 0}
-                title={props.structureDisabledReason ?? ((props.selectedRows ?? 0) === 0 ? "削除する行を選んでください" : `選んでいる ${props.selectedRows} 行を削除する（確かめてから消します。Ctrl / Shift を押しながら選ぶと、複数の行を選べます）`)}
+                title={props.structureDisabledReason ?? ((props.selectedRows ?? 0) === 0 ? "削除する行を選択してください" : `選択中の ${props.selectedRows} 行を削除（Ctrl / Shift で複数選択可）`)}
                 onClick={() => props.onStructure!("remove")}
               >
                 行を削除{(props.selectedRows ?? 0) > 1 ? `（${props.selectedRows}）` : ""}
@@ -385,7 +508,7 @@ export function Toolbar(props: ToolbarProps) {
                 type="button"
                 className="btn small"
                 disabled={props.undo.undoLabel === undefined}
-                title={props.undo.undoLabel !== undefined ? `直前の変更を元に戻す（Ctrl+Z）: ${props.undo.undoLabel}` : "元に戻せる変更はありません（この画面で変えた列の値と、確定した本文を戻せます）"}
+                title={props.undo.undoLabel !== undefined ? `元に戻す（Ctrl+Z）: ${props.undo.undoLabel}` : "元に戻せる変更はありません"}
                 onClick={props.undo.onUndo}
               >
                 元に戻す
@@ -394,14 +517,14 @@ export function Toolbar(props: ToolbarProps) {
                 type="button"
                 className="btn small"
                 disabled={props.undo.redoLabel === undefined}
-                title={props.undo.redoLabel !== undefined ? `元に戻した変更をやり直す（Ctrl+Y）: ${props.undo.redoLabel}` : "やり直せる変更はありません"}
+                title={props.undo.redoLabel !== undefined ? `やり直す（Ctrl+Y）: ${props.undo.redoLabel}` : "やり直せる変更はありません"}
                 onClick={props.undo.onRedo}
               >
                 やり直す
               </button>
             </>
           )}
-          <button type="button" className="btn small" onClick={props.onReload} title="このリソースをファイルから読み直す（アプリの外で書き換えたとき）">
+          <button type="button" className="btn small" onClick={props.onReload} title="ファイルから再読み込み（外部変更を反映）">
             再読み込み
           </button>
         </div>
@@ -414,8 +537,8 @@ export function Toolbar(props: ToolbarProps) {
             type="button"
             className="btn small"
             onClick={props.onOpenLanguages}
-            aria-label={`言語の表示を選ぶ（${props.visibleLanguages.length} / ${props.languages.length}）`}
-            title="表に出す言語を選ぶ（表示中の数 / 全体の数）"
+            aria-label={`表示する言語を選択（${props.visibleLanguages.length} / ${props.languages.length}）`}
+            title="表示する言語を選択（表示中 / 全体）"
           >
             言語 {props.visibleLanguages.length} / {props.languages.length}
           </button>
@@ -432,8 +555,8 @@ export function Toolbar(props: ToolbarProps) {
                 aria-label={d === "all" ? "全行表示" : `${d} 行表示`}
                 title={
                   d === "all"
-                    ? "行の高さを中身に合わせ、本文とほかの列の値を、切らずにすべて表示する"
-                    : `1 つの行に、本文を ${d} 行まで表示する（切れた行は、セルのダブルクリックで広げられます）`
+                    ? "内容に合わせて行の高さを自動調整し、全文を表示"
+                    : `本文を最大 ${d} 行まで表示（省略された行はダブルクリックで展開）`
                 }
                 onClick={() => props.onDensity(d)}
               >
@@ -442,25 +565,25 @@ export function Toolbar(props: ToolbarProps) {
             ))}
           </div>
           <span className="tb-label" aria-hidden="true">
-            検証の結果
+            検証表示
           </span>
-          <div className="seg" role="group" aria-label="検証の結果の出し方">
+          <div className="seg" role="group" aria-label="検証結果の表示形式">
             <button
               type="button"
               className={`seg-btn${props.issueDisplay === "mark" ? " on" : ""}`}
               aria-pressed={props.issueDisplay === "mark"}
-              aria-label="検証の結果を、セルの印で表示"
-              title="検証の指摘のあるセルに、印を出します。印にカーソルを合わせると、指摘が出ます"
+              aria-label="検証結果をアイコンで表示"
+              title="問題のあるセルにアイコンを表示（ホバーで詳細表示）"
               onClick={() => props.onIssueDisplay("mark")}
             >
-              印
+              アイコン
             </button>
             <button
               type="button"
               className={`seg-btn${props.issueDisplay === "column" ? " on" : ""}`}
               aria-pressed={props.issueDisplay === "column"}
-              aria-label="検証の結果を、列で表示"
-              title="セルの印に加えて、言語ごとに「検証」の列を本文の右に出し、指摘の文を並べます"
+              aria-label="検証結果を列で表示"
+              title="アイコンに加え、各言語の本文右隣に「検証」列を表示"
               onClick={() => props.onIssueDisplay("column")}
             >
               列
@@ -470,7 +593,7 @@ export function Toolbar(props: ToolbarProps) {
             type="button"
             className={`btn small${props.showDetail ? " on" : ""}`}
             aria-pressed={props.showDetail}
-            title="選択した行の、全言語の本文、検証結果、レビューの投稿、変更履歴を右に表示する"
+            title="選択行の全言語本文・検証結果・レビュー・変更履歴を右パネルに表示"
             onClick={props.onToggleDetail}
           >
             詳細

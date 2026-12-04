@@ -46,7 +46,7 @@ describe("init", () => {
     const r = await cli(["init", "--languages", "ja=日本語,en=English,ko", "--name", "My Game", "--resource", "text/main.csv"]);
     expect(r.stderr).toBe("");
     expect(r.code).toBe(0);
-    expect(r.stdout).toContain(`プロジェクトを作りました: ${project}`);
+    expect(r.stdout).toContain(`プロジェクトを作成しました: ${project}`);
     expect(r.stdout).toContain("最初のファイル: text/main.csv");
     // 案内のパスは、そのまま貼れる形（Windows の区切りを二重にしない）。
     expect(r.stdout).toContain(`loc-studio tree --project "${project}" で`);
@@ -129,7 +129,7 @@ describe("init", () => {
     expect(badMap.stderr).toContain("--text-columns は <言語 ID>=<見出し>");
     const badResource = await cli(["init", "--languages", "ja", "--resource", "../x.csv"]);
     expect(badResource.code).toBe(2);
-    expect(badResource.stderr).toContain("相対的な書き方");
+    expect(badResource.stderr).toContain("相対パス");
     const otherCommand = await cli(["tree", "--name", "x"]);
     expect(otherCommand.code).toBe(2);
     expect(otherCommand.stderr).toContain("--name は tree コマンドでは使えません");

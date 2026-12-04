@@ -63,7 +63,7 @@ export const reviewSource: ColumnSource = {
   async save(values) {
     if (values.length === 0) return [];
     throw new Error(
-      `列ソース "builtin.reviews" の値は直接保存できません。レビューの判定は投稿（postReview）で変えてください（対象: ${values
+      `列ソース "builtin.reviews" の値は直接保存できません。レビューの判定は投稿（postReview）で変更してください（対象: ${values
         .map((v) => `${v.resourceId} の ${v.entryKey} / ${v.columnId}`)
         .join(", ")}）。`,
     );

@@ -52,7 +52,7 @@ export default [
   { name: "数値の欄の、数値でない文字を、そのまま送る", file: DIALOG, from: "      if (String(draft).trim() === \"\" || !Number.isFinite(n)) return { error:", to: "      if (false) return { error:", tests: DIALOG_TEST },
   { name: "この実行だけの値を変えるたびに、すぐ数え直す（入力のたびに、サーバーを呼ぶ）", file: DIALOG, from: "    const timer = typed ? setTimeout(count, RECOUNT_DELAY_MS) : undefined;\n    if (!typed) count();", to: "    const timer = undefined;\n    count();", tests: DIALOG_TEST },
   { name: "数え直す前の件数のまま、生成を始められる", file: DIALOG, from: "  const upToDate = counts !== null && counted === countKey;", to: "  const upToDate = counts !== null;", tests: DIALOG_TEST },
-  { name: "対象外の件数を出さない", file: DIALOG, from: "                <td>{counts.skipped} 件（生成器が、生成しないとしたセル）</td>", to: "                <td>（生成器が、生成しないとしたセル）</td>", tests: DIALOG_TEST },
+  { name: "対象外の件数を出さない", file: DIALOG, from: "                <td>{counts.skipped} 件（生成器がスキップしたセル）</td>", to: "                <td>（生成器がスキップしたセル）</td>", tests: DIALOG_TEST },
   { name: "実行するセルがない理由を出さない", file: DIALOG, from: "          {nothing !== undefined && (", to: "          {false && (", tests: DIALOG_TEST },
   { name: "「設定の値に戻す」を押しても、値を戻さない", file: DIALOG, from: "onClick={() => set(draftOf(def))}", to: "onClick={() => {}}", tests: DIALOG_TEST },
 
@@ -65,8 +65,8 @@ export default [
   { name: "--param の「キー=値」の形を確かめない", file: CLI_ARGS, from: "      if (at <= 0) throw new UsageError(`--param は", to: "      if (false) throw new UsageError(`--param は", tests: CLI_TEST },
   { name: "ドライランの JSON に、対象外の件数を入れない", file: CLI, from: "      totals.skipped += r.skipped;\n    }\n    if (opts.json) json(io, { columnId, dryRun: true, ...totals });", to: "    }\n    if (opts.json) json(io, { columnId, dryRun: true, total: totals.total, cached: totals.cached, toRun: totals.toRun });", tests: CLI_TEST },
 
-  { name: "対象にならなかったセルの数を、出力に出さない", file: CLI, from: "    if (n > 0) io.stdout(`対象外（生成器が、生成しないとしたセル）", to: "    if (false) io.stdout(`対象外（生成器が、生成しないとしたセル）", tests: CLI_TEST },
-  { name: "対象にならなかったセルがなくても、対象外の行を出す", file: CLI, from: "    if (n > 0) io.stdout(`対象外（生成器が、生成しないとしたセル）", to: "    if (true) io.stdout(`対象外（生成器が、生成しないとしたセル）", tests: CLI_TEST },
+  { name: "対象にならなかったセルの数を、出力に出さない", file: CLI, from: "    if (n > 0) io.stdout(`対象外（生成器が生成しないと判断したセル）", to: "    if (false) io.stdout(`対象外（生成器が生成しないと判断したセル）", tests: CLI_TEST },
+  { name: "対象にならなかったセルがなくても、対象外の行を出す", file: CLI, from: "    if (n > 0) io.stdout(`対象外（生成器が生成しないと判断したセル）", to: "    if (true) io.stdout(`対象外（生成器が生成しないと判断したセル）", tests: CLI_TEST },
   // ---- 同梱の LLM のプラグイン
   { name: "推論の強さを、要求に付けない", file: CHAT, from: "...(opts.reasoningEffort !== undefined ? { reasoning_effort: opts.reasoningEffort } : {}), messages", to: "messages", tests: `${LLM_TESTS} ${LLM_SERVICE_TEST}` },
   { name: "知らない推論の強さも、そのまま使う", file: CHAT, from: '  return value === "low" || value === "medium" || value === "high" ? value : undefined;', to: "  return value;", tests: LLM_TESTS },

@@ -19,7 +19,7 @@ export function ChangePasswordDialog({ onClose }: { onClose(): void }) {
     setError(null);
     try {
       await postJson("/api/auth/password", { oldPassword, newPassword });
-      push("success", "パスワードを変更しました。ほかの端末のログインは無効になりました。");
+      push("success", "パスワードを変更しました。他の端末のログインは無効になりました。");
       onClose();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -52,7 +52,7 @@ export function ChangePasswordDialog({ onClose }: { onClose(): void }) {
         }}
       >
         <label className="field">
-          <span>いまのパスワード</span>
+          <span>現在のパスワード</span>
           <input className="input" type="password" autoComplete="current-password" value={oldPassword} onChange={(e) => setOld(e.target.value)} />
         </label>
         <label className="field">
@@ -63,8 +63,8 @@ export function ChangePasswordDialog({ onClose }: { onClose(): void }) {
           <span>新しいパスワード（確認）</span>
           <input className="input" type="password" autoComplete="new-password" value={again} onChange={(e) => setAgain(e.target.value)} />
         </label>
-        {tooShort && <p className="hint-error">8 文字以上にしてください。</p>}
-        {mismatch && <p className="hint-error">確認のパスワードが一致しません。</p>}
+        {tooShort && <p className="hint-error">8 文字以上で入力してください。</p>}
+        {mismatch && <p className="hint-error">確認用パスワードが一致しません。</p>}
         {error && (
           <p className="hint-error" role="alert">
             {error}

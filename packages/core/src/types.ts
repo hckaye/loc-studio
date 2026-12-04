@@ -24,7 +24,8 @@ export type ExtensionKind =
   | "hook"
   | "renderer"
   | "glossary"
-  | "progress";
+  | "progress"
+  | "filter";
 
 /** プラグインがどの層から来たか。 */
 export type PluginLayer = "builtin" | "app" | "project" | "local";

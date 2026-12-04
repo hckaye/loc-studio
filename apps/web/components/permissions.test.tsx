@@ -100,7 +100,7 @@ describe("権限に応じた画面", () => {
       generators: ["back"],
     };
     const { container } = await renderAs(lqa);
-    const reason = "この列は、あなたの役割では変更できません";
+    const reason = "この列は現在の役割では変更できません";
     // editColumns にある列は変えられ、ない列（本文、メモ）は変えられない
     expect(btn(cellEl(container, 0, ".k-enum", 0)).disabled).toBe(false);
     expect(cellEl(container, 0, ".k-text", 0).title).toBe(reason);
@@ -112,7 +112,7 @@ describe("権限に応じた画面", () => {
     // actions が空ならアクションは実行できず、generators にある列は生成できる
     const ticket = within(cellEl(container, 0, ".k-actions")).getByRole("button", { name: "チケット" }) as HTMLButtonElement;
     expect(ticket.disabled).toBe(true);
-    expect(ticket.title).toBe("このアクションは、あなたの役割では実行できません");
+    expect(ticket.title).toBe("このアクションは現在の役割では実行できません");
     expect((within(cellEl(container, 0, ".k-generated")).getByRole("button") as HTMLButtonElement).disabled).toBe(false);
     expect(screen.getByText("LQA")).toBeTruthy(); // 上のバーには役割の表示名
     fireEvent.doubleClick(cellEl(container, 0, ".k-text", 1));
@@ -147,7 +147,7 @@ describe("権限に応じた画面", () => {
       const list = await openStatus(container);
       const done = list.getByRole("option", { name: /完了/ });
       expect(done.getAttribute("aria-disabled")).toBe("true");
-      expect(done.title).toBe("「完了」には、作業中 からだけ変えられます");
+      expect(done.title).toBe("「完了」には 作業中 からのみ変更できます");
       fireEvent.click(done);
       expect(api.setCell).not.toHaveBeenCalled();
       expect(list.getByRole("option", { name: /作業中/ }).getAttribute("aria-disabled")).toBe("false");
@@ -159,11 +159,11 @@ describe("権限に応じた画面", () => {
       // 英語の状態はフィクスチャで「完了」なので、いまの値そのものは選べる扱い。日本語（未着手）で確かめる。
       const translator = await renderAs({ ...roles["manager"]!, role: "translator" }, undefined, { columns });
       const t = (await openStatus(translator.container)).getByRole("option", { name: /完了/ });
-      expect(t.title).toBe("「完了」にできるのは、役割が reviewer の利用者だけです");
+      expect(t.title).toBe("「完了」に変更できるのは reviewer の役割のみです");
       translator.unmount();
       const local = await renderAs({ ...roles["manager"]!, unrestricted: true }, undefined, { columns });
       const l = (await openStatus(local.container)).getByRole("option", { name: /完了/ });
-      expect(l.title).toBe("「完了」には、作業中 からだけ変えられます");
+      expect(l.title).toBe("「完了」には 作業中 からのみ変更できます");
     });
   });
 

@@ -88,7 +88,7 @@ describe("validateProjectConfig", () => {
   });
   it("basedOnColumn は、書くなら列の ID（文字列）。文字列なら、ここでは通す（列があるかは、列を解決してから確かめて、警告にする）", () => {
     const langs = (basedOnColumn: unknown) => [{ id: "ja", label: "j" }, { id: "en", label: "e", basedOn: "ja", basedOnColumn }];
-    expect(validateProjectConfig({ languages: langs(3) })).toEqual(['言語 "en" の basedOnColumn は、列の ID（文字列）にしてください。']);
+    expect(validateProjectConfig({ languages: langs(3) })).toEqual(['言語 "en" の basedOnColumn は列の ID（文字列）にしてください。']);
     expect(validateProjectConfig({ languages: langs("plain") })).toEqual([]);
     expect(validateProjectConfig({ languages: langs("no-such-column") })).toEqual([]);
   });

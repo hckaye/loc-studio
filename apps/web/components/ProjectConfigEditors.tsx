@@ -79,7 +79,7 @@ function JsonDetail({ label, value, allowString, disabled, onApply }: { label: s
           onApply(r.value);
         }}
       >
-        この内容にする
+        適用
       </button>
       {error && <span className="hint-error">{error}</span>}
     </div>
@@ -116,10 +116,10 @@ export function LanguagesEditor({
           <tr>
             <th>ID</th>
             <th>表示名</th>
-            <th>基にする言語</th>
-            <th title="基にする言語の、どの列の値を基の値にするか。編集画面の参照欄と、検証が、この列の値を使います。">基にする列</th>
+            <th>基準言語</th>
+            <th title="基準言語のどの列を参照値として使うか（編集画面の参照欄や検証で使用）">基準列</th>
             <th>固定</th>
-            <th>並びと削除</th>
+            <th>並べ替え・削除</th>
           </tr>
         </thead>
         <tbody>
@@ -132,7 +132,7 @@ export function LanguagesEditor({
               <td>
                 <select
                   className="input"
-                  aria-label={`${l.id} の基にする言語`}
+                  aria-label={`${l.id} の基準言語`}
                   value={l.basedOn ?? ""}
                   disabled={off}
                   onChange={(e) =>
@@ -151,16 +151,16 @@ export function LanguagesEditor({
                         {o.label}（{o.id}）
                       </option>
                     ))}
-                  {l.basedOn !== undefined && !draft.some((o) => o.id === l.basedOn) && <option value={l.basedOn}>{l.basedOn}（ありません）</option>}
+                  {l.basedOn !== undefined && !draft.some((o) => o.id === l.basedOn) && <option value={l.basedOn}>{l.basedOn}（存在しません）</option>}
                 </select>
               </td>
               <td>
                 <select
                   className="input"
-                  aria-label={`${l.id} の基にする列`}
+                  aria-label={`${l.id} の基準列`}
                   value={l.basedOnColumn ?? ""}
                   disabled={off || l.basedOn === undefined}
-                  title={l.basedOn === undefined ? "原文の言語には、基にする列はありません" : "基にする言語の、この列の値を基の値にします（編集画面の参照欄と、検証が使います）"}
+                  title={l.basedOn === undefined ? "原文言語には基準列を設定できません" : "基準言語のこの列を参照値として使用します（編集画面の参照欄・検証に適用）"}
                   onChange={(e) =>
                     patch(i, (x) => {
                       const { basedOnColumn: _column, ...rest } = x;
@@ -174,12 +174,12 @@ export function LanguagesEditor({
                       {c.label}（{c.id}）
                     </option>
                   ))}
-                  {l.basedOnColumn !== undefined && !columns.some((c) => c.id === l.basedOnColumn) && <option value={l.basedOnColumn}>{l.basedOnColumn}（ありません）</option>}
+                  {l.basedOnColumn !== undefined && !columns.some((c) => c.id === l.basedOnColumn) && <option value={l.basedOnColumn}>{l.basedOnColumn}（存在しません）</option>}
                 </select>
               </td>
               <td>
                 {Array.isArray(l.pinned) ? (
-                  <span className="muted" title="固定する列が設定ファイルで決められています">
+                  <span className="muted" title="固定する列が設定ファイルで個別に指定されています">
                     列ごと
                   </span>
                 ) : (
@@ -232,7 +232,7 @@ export function LanguagesEditor({
       )}
       <Problems problems={problems} />
       <p className="muted small">
-        言語を消しても、ファイルの中のその言語の本文は消えません。ID を変えたいときや、ここに欄のない項目（読み取り専用、グループなど）は、設定ファイルで変えます。
+        言語を削除しても、ファイル内の本文データは削除されません。ID の変更やその他の項目（読み取り専用、グループなど）は設定ファイルで編集してください。
       </p>
       {!locked && (
         <button type="button" className="btn small primary" disabled={busy || problems.length > 0 || same(draft, languages)} onClick={() => onSave(draft)}>
@@ -250,7 +250,7 @@ export function LanguagesEditor({
 const KIND_LABEL: Record<ColumnDef["kind"], string> = {
   key: "キー",
   text: "本文",
-  meta: "値を持つ列",
+  meta: "メタデータ",
   review: "レビュー",
   computed: "計算",
   generated: "生成",
@@ -278,14 +278,14 @@ export function ColumnsEditor({
 
   return (
     <>
-      {columns === undefined && <p className="muted small">設定に列の並び（columns）がないので、既定の 2 列（キーと本文）を使っています。列を足して保存すると、設定に書きます。</p>}
+      {columns === undefined && <p className="muted small">設定に columns が未定義のため、既定の 2 列（キー・本文）を使用しています。列を追加して保存すると設定ファイルに書き出されます。</p>}
       <table className="table small config-table">
         <thead>
           <tr>
             <th>ID</th>
             <th>表示名</th>
             <th>種類</th>
-            <th>並びと削除</th>
+            <th>並べ替え・削除</th>
           </tr>
         </thead>
         <tbody>
@@ -317,7 +317,7 @@ export function ColumnsEditor({
                   />
                 </td>
                 <td>
-                  {kind ? KIND_LABEL[kind] : <span className="hint-error">登録されていません</span>}
+                  {kind ? KIND_LABEL[kind] : <span className="hint-error">未登録</span>}
                   {use !== undefined && <span className="muted mono"> {use}</span>}
                 </td>
                 <td className="config-row-buttons">
@@ -335,7 +335,7 @@ export function ColumnsEditor({
                     className="btn small"
                     aria-label={`列 ${id} を削除`}
                     disabled={off || kind === "key" || kind === "text"}
-                    title={kind === "key" || kind === "text" ? "キーと本文の列は消せません" : undefined}
+                    title={kind === "key" || kind === "text" ? "キー列と本文列は削除できません" : undefined}
                     onClick={() => (setDetail(null), setDraft((d) => d.filter((_, j) => j !== i)))}
                   >
                     削除
@@ -349,7 +349,7 @@ export function ColumnsEditor({
       {detail !== null && draft[detail] !== undefined && (
         <>
           <p className="muted small">
-            列 <span className="mono">{columnIdOf(draft[detail]!)}</span> の設定（JSON）。選択肢（type.enum）、対象の言語（languages）、対象の列（of）など、上に欄のない項目を書けます。書き方は docs/CONFIG.md にあります。
+            列 <span className="mono">{columnIdOf(draft[detail]!)}</span> の JSON 設定（選択肢 <span className="mono">type.enum</span>、対象言語 <span className="mono">languages</span>、対象列 <span className="mono">of</span> など）。仕様は docs/CONFIG.md を参照してください。
           </p>
           <JsonDetail
             label={`列 ${columnIdOf(draft[detail]!)} の設定（JSON）`}
@@ -372,7 +372,7 @@ export function ColumnsEditor({
               setAddId(e.target.value === "" ? "" : suggestColumnId(e.target.value, ids));
             }}
           >
-            <option value="">追加する列を選ぶ…</option>
+            <option value="">追加する列を選択…</option>
             {available.map((a) => (
               <option key={a.id} value={a.id}>
                 {a.label ?? KIND_LABEL[a.kind]}（{a.id}）
@@ -396,7 +396,7 @@ export function ColumnsEditor({
         </div>
       )}
       <Problems problems={problems} />
-      <p className="muted small">列を消しても、保存してあった値（ステータスやレビューなど）は消えません。同じ ID の列を足し直すと、また見えます。</p>
+      <p className="muted small">列を削除しても、保存済みのデータ（ステータスやレビューなど）は残ります。同じ ID で列を追加し直すと再表示されます。</p>
       {!locked && (
         <button type="button" className="btn small primary" disabled={busy || problems.length > 0 || same(draft, initial)} onClick={() => onSave(draft)}>
           列を保存
@@ -432,9 +432,9 @@ export function ValidatorsEditor({
         <thead>
           <tr>
             <th>検証</th>
-            <th>重さ</th>
-            <th>絞り込みとオプション</th>
-            <th>削除</th>
+            <th>重要度</th>
+            <th>対象・オプション</th>
+            <th>操作</th>
           </tr>
         </thead>
         <tbody>
@@ -451,17 +451,17 @@ export function ValidatorsEditor({
             return (
               <tr key={`${use}-${i}`}>
                 <td>
-                  {known ? known.label : <span className="hint-error">登録されていません</span>} <span className="muted mono">{use}</span>
+                  {known ? known.label : <span className="hint-error">未登録</span>} <span className="muted mono">{use}</span>
                 </td>
                 <td>
                   <select
                     className="input"
-                    aria-label={`${name}の重さ`}
+                    aria-label={`${name}の重要度`}
                     value={o?.severity ?? ""}
                     disabled={off}
                     onChange={(e) => setDraft((d) => d.map((x, j) => (j === i ? withSeverity(x, (e.target.value || undefined) as ValidatorUse["severity"] | undefined) : x)))}
                   >
-                    <option value="">検証の既定</option>
+                    <option value="">既定</option>
                     {(["error", "warning", "info"] as const).map((s) => (
                       <option key={s} value={s}>
                         {SEVERITY_LABEL[s]}
@@ -484,7 +484,7 @@ export function ValidatorsEditor({
           {draft.length === 0 && (
             <tr>
               <td colSpan={4} className="muted">
-                検証を使っていません。
+                検証は設定されていません。
               </td>
             </tr>
           )}
@@ -493,7 +493,7 @@ export function ValidatorsEditor({
       {detail !== null && draft[detail] !== undefined && (
         <>
           <p className="muted small">
-            <span className="mono">{validatorUseOf(draft[detail]!)}</span> の設定（JSON）。オプション（options）、対象の言語（languages）、対象の列（columns）を書けます。
+            <span className="mono">{validatorUseOf(draft[detail]!)}</span> の JSON 設定（<span className="mono">options</span>、対象言語 <span className="mono">languages</span>、対象列 <span className="mono">columns</span> など）。
           </p>
           <JsonDetail
             label={`${validatorUseOf(draft[detail]!)} の設定（JSON）`}
@@ -507,7 +507,7 @@ export function ValidatorsEditor({
       {!locked && (
         <div className="setting-row">
           <select className="input" aria-label="追加する検証" value={addUse} disabled={busy} onChange={(e) => setAddUse(e.target.value)}>
-            <option value="">追加する検証を選ぶ…</option>
+            <option value="">追加する検証を選択…</option>
             {available.map((a) => (
               <option key={a.id} value={a.id}>
                 {a.label}（{a.id}）
@@ -589,12 +589,12 @@ export function MappingEditor({
   const problems = mappingProblems(draft, ids);
   const next = writeMapping(formats, draft, ids);
   const dirty = !same(next, formats ?? null);
-  useUnsaved("CSV / TSV の列の対応", dirty);
+  useUnsaved("CSV / TSV 列マッピング", dirty);
 
   return (
     <>
       <p className="muted small">
-        CSV / TSV の見出しの行にある名前を書きます。空のままにすると、キーは先頭の列、本文は言語の ID と同じ見出しの列を使います。
+        CSV / TSV のヘッダー名を指定します。空欄にすると、キーは先頭列、本文は言語 ID と同じヘッダー名の列が使用されます。
       </p>
       <datalist id="ps-mapping-headers">
         {headers.map((h) => (
@@ -602,13 +602,13 @@ export function MappingEditor({
         ))}
       </datalist>
       <div className="setting-row">
-        <label htmlFor="ps-mapping-key">キーの列の見出し</label>
-        <input id="ps-mapping-key" className="input mono" list="ps-mapping-headers" placeholder="（先頭の列）" value={draft.key} disabled={off} onChange={(e) => setDraft((d) => ({ ...d, key: e.target.value }))} />
+        <label htmlFor="ps-mapping-key">キー列のヘッダー名</label>
+        <input id="ps-mapping-key" className="input mono" list="ps-mapping-headers" placeholder="（先頭列）" value={draft.key} disabled={off} onChange={(e) => setDraft((d) => ({ ...d, key: e.target.value }))} />
       </div>
       {languages.map((l) => (
         <div className="setting-row" key={l.id}>
           <label htmlFor={`ps-mapping-text-${l.id}`}>
-            {l.label}（{l.id}）の本文の列の見出し
+            {l.label}（{l.id}）の本文列ヘッダー名
           </label>
           <input
             id={`ps-mapping-text-${l.id}`}
@@ -622,7 +622,7 @@ export function MappingEditor({
         </div>
       ))}
       <div className="setting-row">
-        <label htmlFor="ps-mapping-encoding">ファイルの文字コード</label>
+        <label htmlFor="ps-mapping-encoding">文字コード</label>
         <select id="ps-mapping-encoding" className="input" value={draft.encoding} disabled={off} onChange={(e) => setDraft((d) => ({ ...d, encoding: e.target.value }))}>
           {MAPPING_ENCODINGS.map((e) => (
             <option key={e} value={e}>
@@ -635,7 +635,7 @@ export function MappingEditor({
       <Problems problems={problems} />
       {!locked && (
         <button type="button" className="btn small primary" disabled={busy || problems.length > 0 || !dirty} onClick={() => onSave(next)}>
-          列の対応を保存
+          列マッピングを保存
         </button>
       )}
     </>

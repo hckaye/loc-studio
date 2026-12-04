@@ -133,7 +133,7 @@ async function cmdGenerate(ws: Workspace, opts: CliOptions, io: CliIO): Promise<
   const columnId = opts.args[0] as string;
   const info = await ws.info();
   checkLanguages(info, opts.languages);
-  if (opts.where !== undefined && opts.keys) throw new UsageError("--where と --keys は、どちらか一方だけを指定してください。");
+  if (opts.where !== undefined && opts.keys) throw new UsageError("--where と --keys はどちらか一方だけを指定してください。");
   const lang = {
     ...(opts.languages ? { languages: opts.languages } : {}),
     // --where: 条件に合う行だけを生成する（条件の「対象の言語」は --languages。省略時はすべての言語）。行を選ぶのはサービス層。
@@ -157,7 +157,7 @@ async function cmdGenerate(ws: Workspace, opts: CliOptions, io: CliIO): Promise<
         const keys = opts.keys.filter((k) => existing.has(k));
         if (keys.length > 0) scopes.push({ scope: "selection", resourceId: r.id, keys });
       }
-      if (scopes.length === 0) throw new ApiError("not-found", `--keys ${opts.keys.join(",")} の行が、対象のリソースにありません。`);
+      if (scopes.length === 0) throw new ApiError("not-found", `--keys ${opts.keys.join(",")} の行が対象のリソースにありません。`);
     }
   }
 
@@ -172,15 +172,15 @@ async function cmdGenerate(ws: Workspace, opts: CliOptions, io: CliIO): Promise<
         throw new UsageError(
           defs.length > 0
             ? `--param ${key}: 生成列 "${columnId}" の生成器には、その値がありません（使えるキー: ${defs.map((d) => `${d.key}（${d.label}）`).join("、")}）`
-            : `--param ${key}: 生成列 "${columnId}" の生成器は、実行のたびに変えられる値を宣言していません`,
+            : `--param ${key}: 生成列 "${columnId}" の生成器は、実行時に変更できる値を宣言していません`,
         );
       }
       if (def.type === "boolean") {
-        if (text !== "true" && text !== "false") throw new UsageError(`--param ${key}（${def.label}）には、true か false を指定してください: ${text}`);
+        if (text !== "true" && text !== "false") throw new UsageError(`--param ${key}（${def.label}）には true か false を指定してください: ${text}`);
         overrides[key] = text === "true";
       } else if (def.type === "number") {
         const n = Number(text);
-        if (text.trim() === "" || !Number.isFinite(n)) throw new UsageError(`--param ${key}（${def.label}）には、数値を指定してください: ${text}`);
+        if (text.trim() === "" || !Number.isFinite(n)) throw new UsageError(`--param ${key}（${def.label}）には数値を指定してください: ${text}`);
         overrides[key] = n;
       } else overrides[key] = text;
     }
@@ -188,7 +188,7 @@ async function cmdGenerate(ws: Workspace, opts: CliOptions, io: CliIO): Promise<
   const extra = overrides ? { overrides } : {};
   /** 対象にならなかったセルがあれば、その数を、件数の行の次の行に出す（件数の行の形は変えない）。 */
   const printSkipped = (n: number): void => {
-    if (n > 0) io.stdout(`対象外（生成器が、生成しないとしたセル）: ${n}\n`);
+    if (n > 0) io.stdout(`対象外（生成器が生成しないと判断したセル）: ${n}\n`);
   };
 
   const totals = { total: 0, cached: 0, toRun: 0, skipped: 0 };
@@ -269,12 +269,12 @@ async function cmdRun(ws: Workspace, opts: CliOptions, io: CliIO): Promise<numbe
   if (opts.batchSize !== undefined && opts.batchSize > 1 && !action.batch) {
     throw new UsageError(
       action.target === "cell" || action.target === "row"
-        ? `アクション "${actionId}" は、複数の行をまとめて受け取れないので、--batch-size は使えません（1 行ずつ実行します）。`
+        ? `アクション "${actionId}" は複数の行をまとめて受け取れないので、--batch-size は使えません（1 行ずつ実行します）。`
         : `アクション "${actionId}"（target: ${action.target}）は、対象の行をまとめて 1 回で受け取るので、--batch-size は使えません。`,
     );
   }
   if (opts.where !== undefined) {
-    if (opts.keys) throw new UsageError("--where と --keys は、どちらか一方だけを指定してください。");
+    if (opts.keys) throw new UsageError("--where と --keys はどちらか一方だけを指定してください。");
     if (action.target === "file" || action.target === "column") {
       throw new UsageError(`アクション "${actionId}"（target: ${action.target}）は、ファイルや列の全体が対象なので、--where は使えません。対象のファイルは --resources で絞ってください。`);
     }
@@ -291,7 +291,7 @@ async function cmdRun(ws: Workspace, opts: CliOptions, io: CliIO): Promise<numbe
   if (action.target === "cell" || action.target === "column") {
     const columnIds = opts.column !== undefined ? [opts.column] : (action.columns ?? []);
     if (columnIds.length === 0) {
-      throw new ApiError("invalid", `アクション "${actionId}"（target: ${action.target}）は列の指定が必要です。--column <id> を付けてください。`);
+      throw new ApiError("invalid", `アクション "${actionId}"（target: ${action.target}）は列の指定が必要です。--column <id> を指定してください。`);
     }
     const langs = opts.languages ?? action.languages ?? info.languages.map((l) => l.id);
     cellIds = [];
@@ -379,14 +379,14 @@ async function cmdRun(ws: Workspace, opts: CliOptions, io: CliIO): Promise<numbe
   if (opts.json) {
     json(io, { actionId, ...(filter ? { matched } : {}), patched, failed, results });
   } else {
-    if (filter && results.length === 0) io.stdout("条件に合う行がありません。\n");
+    if (filter && results.length === 0) io.stdout("条件に一致する行がありません。\n");
     for (const r of results) {
       const head = `${r.resource}${r.cellId ? ` ${r.cellId}` : ""}`;
-      io.stdout(`${head}: ${r.matched !== undefined ? `条件に合う行 ${r.matched} / ` : ""}反映 ${r.patched}${r.jobDone !== undefined ? ` / ジョブ 完了 ${r.jobDone} 失敗 ${r.jobFailed ?? 0}` : ""}\n`);
+      io.stdout(`${head}: ${r.matched !== undefined ? `条件に一致する行 ${r.matched} / ` : ""}反映 ${r.patched}${r.jobDone !== undefined ? ` / ジョブ 完了 ${r.jobDone} 失敗 ${r.jobFailed ?? 0}` : ""}\n`);
       if (r.message) for (const line of r.message.split("\n")) io.stdout(`  ${line}\n`);
       for (const e of r.errors) io.stderr(`  エラー: ${e}\n`);
     }
-    io.stdout(`${action.label}（${actionId}）: リソース ${new Set(results.map((r) => r.resource)).size}${filter ? ` / 条件に合う行 ${matched}` : ""} / 反映 ${patched} / 失敗 ${failed}\n`);
+    io.stdout(`${action.label}（${actionId}）: リソース ${new Set(results.map((r) => r.resource)).size}${filter ? ` / 条件に一致する行 ${matched}` : ""} / 反映 ${patched} / 失敗 ${failed}\n`);
     if (patched > 0) io.stdout("本文の変更は未保存です。save で書き込んでください。\n");
   }
   return failed > 0 ? 1 : 0;
@@ -456,7 +456,7 @@ async function cmdStatus(ws: Workspace, opts: CliOptions, io: CliIO): Promise<nu
     return unreadable > 0 ? 1 : 0;
   }
   const lines: string[] = [];
-  if (unit !== "rows" && outs.length > 0) lines.push(`進捗は、原文の${unit === "characters" ? "文字数" : "語数"}で数えています。`, "");
+  if (unit !== "rows" && outs.length > 0) lines.push(`進捗は原文の${unit === "characters" ? "文字数" : "語数"}で集計しています。`, "");
   for (const o of outs) {
     if (o.error !== undefined) {
       lines.push(`${o.path}  (読めません: ${o.error})`, "");
@@ -490,7 +490,7 @@ async function cmdSave(ws: Workspace, opts: CliOptions, io: CliIO): Promise<numb
   if (opts.json) json(io, r);
   else io.stdout(`保存: リソース ${r.resources} / セル ${r.saved} / 競合 ${r.conflicts}\n`);
   if (r.conflicts > 0) {
-    io.stderr(`${r.conflicts} 件の競合があり、書かずに残しました。画面で確かめてください。\n`);
+    io.stderr(`${r.conflicts} 件の競合があり、書き込まずに残しました。画面で確認してください。\n`);
     for (const c of r.conflictList) io.stderr(`  ${c.resourceId}  ${c.key}  ${c.language}\n`);
   }
   return r.conflicts > 0 ? 1 : 0;
@@ -557,7 +557,7 @@ async function cmdQuery(ws: Workspace, opts: CliOptions, io: CliIO): Promise<num
   checkLanguages(info, opts.languages);
   const languages = opts.languages ?? info.languages.map((l) => l.id);
   const resources = opts.resources !== undefined ? await selectResources(ws, opts.resources) : undefined;
-  if (resources !== undefined && resources.length === 0) throw new UsageError(`--resources に合うリソースがありません: ${opts.resources}`);
+  if (resources !== undefined && resources.length === 0) throw new UsageError(`--resources に一致するリソースがありません: ${opts.resources}`);
   const request = {
     languages,
     ...(resources ? { resourceIds: resources.map((r) => r.id) } : {}),
@@ -587,7 +587,7 @@ async function cmdQuery(ws: Workspace, opts: CliOptions, io: CliIO): Promise<num
     json(io, r);
     return r.unreadable.length > 0 ? 1 : 0;
   }
-  const lines: string[] = [`条件に合う行: ${r.matched.rows} / ${r.totalRows} 行（原文 ${r.matched.characters} 文字 / ${r.matched.words} 語）`];
+  const lines: string[] = [`条件に一致する行: ${r.matched.rows} / ${r.totalRows} 行（原文 ${r.matched.characters} 文字 / ${r.matched.words} 語）`];
   for (const res of r.resources) if (res.matched > 0) lines.push(`  ${res.path}: ${res.matched} / ${res.total}`);
   for (const u of r.unreadable) lines.push(`  ${u.path}  (読めません: ${u.error})`);
   if (r.groups) {
@@ -615,7 +615,7 @@ async function cmdResource(ws: Workspace, opts: CliOptions, io: CliIO): Promise<
   const [resourcePath] = opts.args as [string];
   const { resource } = await ws.createResource({ path: resourcePath });
   if (opts.json) json(io, { resource });
-  else io.stdout(`リソースを作りました: ${resource.path}\n`);
+  else io.stdout(`リソースを作成しました: ${resource.path}\n`);
   return 0;
 }
 

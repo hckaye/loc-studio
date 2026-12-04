@@ -169,7 +169,7 @@ export async function loadProviderTerms(
     throw new Error(`用語ソース "${provider.id}" の ${err instanceof Error ? err.message : String(err)}`);
   }
   if (result.dropped > 0) {
-    warn(`用語ソース "${provider.id}" が返した用語のうち ${result.dropped} 件は、ID（key）が空か重複している、またはプロジェクトの言語の表記がないため、捨てました。`);
+    warn(`用語ソース "${provider.id}" が返した用語のうち ${result.dropped} 件は、ID（key）が空か重複している、またはプロジェクトの言語の表記がないため、破棄しました。`);
   }
   return result.terms;
 }

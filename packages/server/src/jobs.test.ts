@@ -293,14 +293,14 @@ describe("generate: 生成し直す、まとめての生成の対象、その実
   it("overrides に、宣言にないキーや、種類の合わない値があれば、invalid で、生成しない", async () => {
     await expect(ws.generate({ ...one, keys: ["UI_OK"], overrides: { suffix: "!" } })).rejects.toMatchObject({
       code: "invalid",
-      message: '生成器 "fake.tuned" には、実行のたびに変えられる値 "suffix" がありません（変えられる値: mark、upper）。',
+      message: '生成器 "fake.tuned" には、実行時に変更できる値 "suffix" がありません（変更できる値: mark、upper）。',
     });
     await expect(ws.generate({ ...one, keys: ["UI_OK"], overrides: { upper: "yes" } })).rejects.toMatchObject({ code: "invalid", message: 'overrides の "upper"（大文字にする）: true か false ではありません。' });
     await expect(ws.generate({ ...one, keys: ["UI_OK"], overrides: ["mark"] as never })).rejects.toMatchObject({ code: "invalid", message: expect.stringContaining("overrides はオブジェクト") });
     // 宣言のない生成器には、渡せない。
     await expect(ws.generate({ columnId: "back", scope: "cell", resourceId: UI, keys: ["UI_OK"], languages: ["ko"], overrides: { suffix: "?" } })).rejects.toMatchObject({
       code: "invalid",
-      message: expect.stringContaining("この生成器は、変えられる値を宣言していません"),
+      message: expect.stringContaining("この生成器は変更できる値を宣言していません"),
     });
     expect(tuned.calls).toBe(0);
     expect(gen.calls).toBe(0);
@@ -401,11 +401,11 @@ describe("runAction", () => {
   it("filter の誤り: keys との併用、ファイル全体が対象のアクション、条件式の誤りは invalid で、何も変えない", async () => {
     await expect(ws.runAction({ actionId: "fake.mark", resourceId: UI, keys: ["UI_OK"], filter: { languages: ["ko"] } })).rejects.toMatchObject({
       code: "invalid",
-      message: expect.stringContaining("keys と filter は、どちらか一方だけ"),
+      message: expect.stringContaining("keys と filter はどちらか一方だけ"),
     });
     await expect(ws.runAction({ actionId: "fake.file", resourceId: UI, filter: { languages: ["ko"] } })).rejects.toMatchObject({
       code: "invalid",
-      message: expect.stringContaining("filter（条件に合う行）は指定できません"),
+      message: expect.stringContaining("filter（条件に一致する行）は指定できません"),
     });
     await expect(ws.runAction({ actionId: "fake.mark", resourceId: UI, filter: { languages: ["ko"], where: "nope = 1" } })).rejects.toMatchObject({ code: "invalid" });
     await expect(ws.runAction({ actionId: "fake.mark", resourceId: UI, filter: { languages: ["zz"] } })).rejects.toMatchObject({

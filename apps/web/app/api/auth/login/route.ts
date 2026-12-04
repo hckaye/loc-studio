@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
 export async function POST(request: Request): Promise<Response> {
   const g = await guard(request, "state", { anonymous: true });
   if (!g.ok) return g.response;
-  if (!g.web) return errorResponse({ code: "not-found", message: "ローカルモードではログインはありません。" });
+  if (!g.web) return errorResponse({ code: "not-found", message: "ローカルモードではログインは不要です。" });
   const body = await readJsonBody(request, LIMITS.auth);
   if (!body.ok) return errorResponse({ code: "invalid", message: body.message }, body.status);
   const name = body.value["name"];

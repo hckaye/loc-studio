@@ -40,7 +40,7 @@ export async function runBefore(ctx: WsContext, event: WorkflowEvent): Promise<v
     try {
       reason = await hook.before(event, contextOf(ctx, options));
     } catch (err) {
-      throw new ApiError("failed", `フック "${hook.id}" が失敗したため、書き込みをやめました: ${errorText(err)}`, { hook: hook.id });
+      throw new ApiError("failed", `フック "${hook.id}" が失敗したため、書き込みを中止しました: ${errorText(err)}`, { hook: hook.id });
     }
     if (typeof reason === "string" && reason !== "") throw new ApiError("blocked", reason, { hook: hook.id });
   }
@@ -63,7 +63,7 @@ export async function runAfter(ctx: WsContext, event: WorkflowEvent, apply?: App
       const patches = result && Array.isArray(result.patches) ? result.patches : [];
       if (patches.length === 0) continue;
       if (!apply) {
-        ctx.warn(`フック "${hook.id}" は ${event.type} の after で変更点（patches）を返しましたが、このできごとでは反映できません。`);
+        ctx.warn(`フック "${hook.id}" は ${event.type} の after で変更点（patches）を返しましたが、このイベントでは反映できません。`);
         continue;
       }
       const applied = await runAsSystem(() => apply(ctx, patches, { cause: "hook", causeRef: hook.id }));

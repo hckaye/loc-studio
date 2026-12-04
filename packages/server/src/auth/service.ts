@@ -189,7 +189,7 @@ function checkPassword(password: unknown): string {
  * 呼び出し側（ServerRuntime の admin.setMembership）が確かめる。定義にない役割は、権限の確認で何もできない役割になる。
  */
 function checkRole(role: unknown): Role {
-  if (typeof role !== "string" || !ROLE_ID_RE.test(role)) throw new ApiError("invalid", "役割は、英数字と . _ - の 1〜64 文字の ID で指定してください。");
+  if (typeof role !== "string" || !ROLE_ID_RE.test(role)) throw new ApiError("invalid", "役割は英数字と . _ - の 1〜64 文字の ID で指定してください。");
   return role;
 }
 
@@ -294,7 +294,7 @@ export function openAuthService(opts: { db: HostDb; config: AuthConfig; now?: ()
   async function requireUser(raw: string): Promise<StoredUser> {
     const name = checkName(raw);
     const u = await readUser(name);
-    if (!u) throw new ApiError("not-found", `利用者「${name}」はいません。`);
+    if (!u) throw new ApiError("not-found", `利用者「${name}」は存在しません。`);
     return u;
   }
 
@@ -480,7 +480,7 @@ export function openAuthService(opts: { db: HostDb; config: AuthConfig; now?: ()
 
   async function createUser(input: { name: string; password?: string; displayName?: string; admin?: boolean }): Promise<AuthUser> {
     const name = checkName(input?.name);
-    if (await readUser(name)) throw new ApiError("conflict", `利用者「${name}」はすでにいます。`);
+    if (await readUser(name)) throw new ApiError("conflict", `利用者「${name}」はすでに存在します。`);
     const at = now().toISOString();
     const display = typeof input.displayName === "string" ? input.displayName.normalize("NFC").trim().slice(0, 128) : "";
     const u: StoredUser = { name, displayName: display !== "" ? display : name, admin: input.admin === true, disabled: false, createdAt: at, updatedAt: at };
@@ -538,7 +538,7 @@ export function openAuthService(opts: { db: HostDb; config: AuthConfig; now?: ()
           return user !== undefined;
         });
       } catch (err) {
-        if (err instanceof ApiError && err.code === "unauthorized") throw new ApiError("unauthorized", "いまのパスワードが違います。");
+        if (err instanceof ApiError && err.code === "unauthorized") throw new ApiError("unauthorized", "現在のパスワードが違います。");
         throw err;
       }
       await service.setPassword(user!.name, newPassword);

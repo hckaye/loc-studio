@@ -1,4 +1,5 @@
 export * from "./types.js";
+export * from "./row-filters.js";
 export * from "./registry.js";
 export * from "./plugin-loader.js";
 export * from "./plugin-settings.js";

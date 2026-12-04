@@ -45,7 +45,7 @@ export default [
   { name: "Web モードで、ファイルがあることを警告にしない", file: CONFIG, from: "    if (existsSync(local.file)) {\n      local.warnings.push(", to: "    if (false) {\n      local.warnings.push(", tests: `${CORE_TEST} ${SERVER_TEST}` },
   { name: "Web モードでもローカル設定を読む（サービス層）", file: WORKSPACE, from: "  const projectLocal = opts.webMode ? { projectLocal: false } : {};", to: "  const projectLocal = {};", tests: SERVER_TEST },
   // ---- 信頼の確認
-  { name: "ローカル設定を、確認せずに使う", file: CONFIG, from: "    if (lc && !opts.trustConfig(lc)) untrustedLocal = lc;", to: "", tests: `${CORE_TEST} ${SERVER_TEST}` },
+  { name: "ローカル設定を、確認せずに使う", file: CONFIG, from: "    if (lc && !trustConfig(lc)) untrustedLocal = lc;", to: "", tests: `${CORE_TEST} ${SERVER_TEST}` },
   { name: "秘密情報だけのローカル設定を、確認の対象にしない", file: LOCAL, from: "  if (Object.keys(infra).length === 0 && env.length === 0 && pluginNames.length === 0 && secrets.length === 0) return undefined;", to: "  if (Object.keys(infra).length === 0 && env.length === 0 && pluginNames.length === 0) return undefined;", tests: `${CORE_TEST} ${SERVER_TEST}` },
   { name: "プラグインの設定だけのローカル設定を、確認の対象にしない", file: LOCAL, from: "  if (Object.keys(infra).length === 0 && env.length === 0 && pluginNames.length === 0 && secrets.length === 0) return undefined;", to: "  if (Object.keys(infra).length === 0 && env.length === 0 && secrets.length === 0) return undefined;", tests: CORE_TEST },
   { name: "秘密情報の値をハッシュに入れない", file: LOCAL, from: "    secrets: Object.fromEntries(secrets.map((k) => [k, digest(local.settings[k] as string)])),", to: "    secrets: Object.fromEntries(secrets.map((k) => [k, \"\"])),", tests: `${CORE_TEST} ${SERVER_TEST}` },
@@ -85,5 +85,5 @@ export default [
   { name: "入力欄に、設定ファイルの値でなく上書きの値を出す", file: PANEL, from: "item.stored ? (item.overridden ? item.storedValue : item.value)", to: "item.stored ? (item.value)", tests: PANEL_TEST },
   { name: "真偽の項目の入力欄に、上書きの値を出す", file: PANEL, from: "item.type === \"boolean\" ? (item.overridden ? item.default : item.value)", to: "item.type === \"boolean\" ? (item.value)", tests: PANEL_TEST },
   { name: "上書きの知らせを出さない", file: PANEL, from: "            {!local && item.overridden && (", to: "            {false && (", tests: PANEL_TEST },
-  { name: "上書きされた項目に、「既定の値で動いています」と出す", file: PANEL, from: "!item.stored && !item.overridden && \"（いまは既定の値で動いています）\"", to: "!item.stored && \"（いまは既定の値で動いています）\"", tests: PANEL_TEST },
+  { name: "上書きされた項目に、「既定値を適用中」と出す", file: PANEL, from: "!item.stored && !item.overridden && \"（既定値を適用中）\"", to: "!item.stored && \"（既定値を適用中）\"", tests: PANEL_TEST },
 ];

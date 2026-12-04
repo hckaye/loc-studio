@@ -95,7 +95,7 @@ export default [
   // ---- 作ったばかりのプロジェクトの画面
   { name: "リソースがないときの案内を出さない", file: "apps/web/components/Studio.tsx", from: "{treeLoaded && firstResource(tree) === undefined", to: "{false", tests: WEB },
   { name: "ツリーを読む前から、リソースがないと案内する", file: "apps/web/components/Studio.tsx", from: "{treeLoaded && firstResource(tree) === undefined", to: "{firstResource(tree) === undefined", tests: WEB },
-  { name: "絞り込みで行がないときも、行の足し方を出す", file: "apps/web/components/Studio.tsx", from: "rows.totalAll > 0 ? \"条件に合う行がありません\" : ", to: "", tests: WEB },
+  { name: "絞り込みで行がないときも、行の足し方を出す", file: "apps/web/components/Studio.tsx", from: "rows.totalAll > 0 ? \"条件に一致する行がありません\" : ", to: "", tests: WEB },
   // ---- デスクトップ版のメニュー
   { name: "「新しいプロジェクト…」で、開く操作を呼ぶ", file: "apps/desktop/src/menu.ts", from: "accelerator: \"CommandOrControl+N\", click: () => actions.newProject() }", to: "accelerator: \"CommandOrControl+N\", click: () => actions.openProject() }", tests: "apps/desktop/src/menu.test.ts" },
   { name: "preload が、メニューの操作のチャンネルを聞かない", file: "apps/desktop/src/preload.ts", from: "ipcRenderer.on(\"loc-studio:command\",", to: "ipcRenderer.on(\"loc-studio:cmd\",", tests: "apps/desktop/src/menu.test.ts" },

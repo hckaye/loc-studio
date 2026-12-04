@@ -124,14 +124,14 @@ describe("Web モード: ログイン", () => {
     try {
       fireEvent.click(screen.getByRole("button", { name: "ログイン" }));
       const alert = await screen.findByRole("alert");
-      expect(alert.textContent).toContain("ログインの失敗が続いたため、しばらく待ってからやり直してください。");
+      expect(alert.textContent).toContain("ログインに連続で失敗しました。しばらく待ってから再試行してください。");
       const secs = Number(/あと (\d+) 秒/.exec(alert.textContent ?? "")?.[1]);
       expect(secs).toBeGreaterThan(20);
       expect(secs).toBeLessThanOrEqual(30);
     } finally {
       clock.mockRestore();
     }
-    expect((screen.getByRole("button", { name: /秒後にやり直せます/ }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: /秒後に再試行できます/ }) as HTMLButtonElement).disabled).toBe(true);
   });
 
   it("プロジェクトを開き、認証が切れたら（401）ログインの画面に戻る。ログアウトもできる", async () => {
@@ -198,8 +198,8 @@ describe("Web モード: ログイン", () => {
     );
     await waitFor(() => expect(container.querySelector('[data-row="0"] .k-key')).not.toBeNull());
     expect(screen.queryByRole("dialog", { name: /プラグインを実行しますか/ })).toBeNull();
-    expect(screen.queryByText(/プラグインを読み込んでいません/)).toBeNull();
-    expect(screen.queryByLabelText(/プロジェクトのフォルダ/)).toBeNull();
+    expect(screen.queryByText(/未信頼のプラグインが/)).toBeNull();
+    expect(screen.queryByLabelText(/プロジェクトフォルダ/)).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "設定" }));
     fireEvent.click(await screen.findByRole("tab", { name: "個人設定" }));
     await screen.findByLabelText("テーマ");
@@ -243,7 +243,7 @@ describe("管理の画面", () => {
     for (const name of ["無効にする", "管理者から外す", "削除"]) {
       const b = within(adminRow).getByRole("button", { name }) as HTMLButtonElement;
       expect(b.disabled).toBe(true);
-      expect(b.title).toBe("自分自身には使えません");
+      expect(b.title).toBe("自分自身には操作できません");
     }
     const tomRow = (): HTMLElement => screen.getByText("tom", { selector: "td" }).closest("tr")!;
     await press(() => within(tomRow()).getByRole("button", { name: "無効にする" }));
@@ -270,21 +270,21 @@ describe("管理の画面", () => {
 
   it("プロジェクトの権限: 役割の変更、担当の言語を言語の選択パネルで選ぶ、外す、割り当てる", async () => {
     const calls = setup();
-    fireEvent.click(await screen.findByRole("tab", { name: "プロジェクトの権限" }));
+    fireEvent.click(await screen.findByRole("tab", { name: "プロジェクト権限" }));
     const role = (await screen.findByRole("combobox", { name: "tom の役割" })) as HTMLSelectElement;
     expect(role.value).toBe("translator");
     expect(screen.getByText("英語")).toBeTruthy(); // 担当の言語のラベル
     fireEvent.change(role, { target: { value: "reviewer" } });
     await waitFor(() => expect(bodyOf(calls, "/api/admin/setMembership")[0]).toEqual({ projectId: "game", user: "tom", role: "reviewer", languages: ["en"] }));
     // 言語の選択（同じ言語の選択パネル）
-    await waitFor(() => expect((screen.getByRole("button", { name: "tom の担当の言語を選ぶ" }) as HTMLButtonElement).disabled).toBe(false));
-    fireEvent.click(screen.getByRole("button", { name: "tom の担当の言語を選ぶ" }));
-    const picker = await screen.findByRole("dialog", { name: /tom の担当の言語/ });
+    await waitFor(() => expect((screen.getByRole("button", { name: "tom の担当言語を選択" }) as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(screen.getByRole("button", { name: "tom の担当言語を選択" }));
+    const picker = await screen.findByRole("dialog", { name: /tom の担当言語/ });
     expect(within(picker).queryByRole("button", { name: /左に固定/ })).toBeNull();
     fireEvent.click(within(picker).getByRole("checkbox", { name: /^日本語/ }));
     fireEvent.click(within(picker).getByRole("button", { name: "適用" }));
     await waitFor(() => expect(bodyOf(calls, "/api/admin/setMembership").at(-1)).toEqual({ projectId: "game", user: "tom", role: "translator", languages: ["ja", "en"] }));
-    await press(() => screen.getByRole("button", { name: "外す" }));
+    await press(() => screen.getByRole("button", { name: "解除" }));
     await waitFor(() => expect(bodyOf(calls, "/api/admin/removeMembership")).toEqual([{ projectId: "game", user: "tom" }]));
     fireEvent.change(screen.getByRole("combobox", { name: "割り当てる利用者" }), { target: { value: "admin" } });
     fireEvent.change(screen.getByRole("combobox", { name: "割り当てる役割" }), { target: { value: "viewer" } });

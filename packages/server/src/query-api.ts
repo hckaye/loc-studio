@@ -69,7 +69,7 @@ async function plan(ctx: WsContext, req: QueryRequest): Promise<Plan> {
     if (req.cells.length > MAX_CELLS) throw new ApiError("invalid", `cells は ${MAX_CELLS} 個までにしてください。`);
     const parsed = [...new Set(req.cells.map(String))].map((id) => ({ id, ...ctx.parseCellId(id) }));
     for (const p of parsed) {
-      if (p.column.kind === "actions") throw new ApiError("invalid", `列 "${p.column.id}" はアクション列で、値を持たないため、cells に書けません。`);
+      if (p.column.kind === "actions") throw new ApiError("invalid", `列 "${p.column.id}" はアクション列で値を持たないため、cells に指定できません。`);
     }
     cellIds = parsed.map((p) => p.id);
     cellColumns = [...new Map(parsed.map((p) => [p.column.id, p.column])).values()];

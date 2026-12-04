@@ -42,7 +42,7 @@ async function open(plugins: PluginSettingsInfo[], over: Partial<ProjectInfo> = 
   const { api } = mockApi(info);
   api.pluginSettings.mockResolvedValue(plugins);
   renderWithStudio(<SettingsDialog onClose={vi.fn()} onThemeChange={vi.fn()} />, api, info);
-  fireEvent.click(await screen.findByRole("tab", { name: "プラグインの設定" }));
+  fireEvent.click(await screen.findByRole("tab", { name: "プラグイン設定" }));
   return { api };
 }
 
@@ -57,13 +57,13 @@ describe("プラグインの設定", () => {
     expect([max.type, max.value, max.placeholder]).toEqual(["text", "9", "5"]);
     const severity = form.getByLabelText("重さ") as HTMLSelectElement;
     expect(severity.value).toBe("");
-    expect([...severity.options].map((o) => o.textContent)).toEqual(["（既定の値を使う）", "警告", "エラー"]);
+    expect([...severity.options].map((o) => o.textContent)).toEqual(["（既定値を使用）", "警告", "エラー"]);
     expect((form.getByLabelText("空の本文を飛ばす") as HTMLInputElement).checked).toBe(true);
     expect((form.getByLabelText("メモ") as HTMLInputElement).value).toBe("");
     // 説明と、既定の値。
-    expect(form.getByText("これより長い本文を指摘します。", { exact: false }).textContent).toBe("これより長い本文を指摘します。 既定の値: 5");
-    expect(form.getByText("既定の値: 警告（いまは既定の値で動いています）")).toBeTruthy();
-    expect(form.getByText("既定の値なし（いまは既定の値で動いています）")).toBeTruthy();
+    expect(form.getByText("これより長い本文を指摘します。", { exact: false }).textContent).toBe("これより長い本文を指摘します。 既定値: 5");
+    expect(form.getByText("既定値: 警告（既定値を適用中）")).toBeTruthy();
+    expect(form.getByText("既定値なし（既定値を適用中）")).toBeTruthy();
     // 変えるまで、保存は押せない。
     expect((form.getByRole("button", { name: "設定を保存" }) as HTMLButtonElement).disabled).toBe(true);
   });
@@ -77,13 +77,13 @@ describe("プラグインの設定", () => {
     // 1 行の項目は、これまでどおり 1 行の入力欄。
     expect((form.getByLabelText("訳し先") as HTMLInputElement).tagName).toBe("INPUT");
     // 既定の値は長いので、たたんで出す。
-    expect(form.getByText("モデルに渡す指示です。", { exact: false }).textContent).toBe("モデルに渡す指示です。 既定の値は、下で見られます（いまは既定の値で動いています）");
-    expect(form.getByText("既定の値を見る").closest("details")?.querySelector("pre")?.textContent).toBe("1 行目の指示\n2 行目の指示");
+    expect(form.getByText("モデルに渡す指示です。", { exact: false }).textContent).toBe("モデルに渡す指示です。 既定値は下で確認できます（既定値を適用中）");
+    expect(form.getByText("既定値を表示").closest("details")?.querySelector("pre")?.textContent).toBe("1 行目の指示\n2 行目の指示");
 
-    fireEvent.click(form.getByRole("button", { name: "既定の文章を入力欄に入れる" }));
+    fireEvent.click(form.getByRole("button", { name: "既定値を入力欄に反映" }));
     expect(prompt.value).toBe("1 行目の指示\n2 行目の指示");
     // 入れた直後は、既定と同じなので、もう一度は押せない。
-    expect((form.getByRole("button", { name: "既定の文章を入力欄に入れる" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((form.getByRole("button", { name: "既定値を入力欄に反映" }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.change(prompt, { target: { value: "1 行目の指示\n2 行目の指示\n敬語で訳す。" } });
     const save = form.getByRole("button", { name: "設定を保存" }) as HTMLButtonElement;
     await waitFor(() => expect(save.disabled).toBe(false));
@@ -147,7 +147,7 @@ describe("プラグインの設定", () => {
     const max = form.getByLabelText("文字数の上限") as HTMLInputElement;
     fireEvent.change(max, { target: { value: "多め" } });
     fireEvent.click(form.getByRole("button", { name: "設定を保存" }));
-    expect(form.getByRole("alert").textContent).toBe("「文字数の上限」は、数値で入力してください。");
+    expect(form.getByRole("alert").textContent).toBe("「文字数の上限」は数値で入力してください。");
     expect(api.setPluginSettings).not.toHaveBeenCalled();
 
     api.setPluginSettings.mockRejectedValueOnce(new RpcError("setPluginSettings", "invalid", 'プラグイン "mystudio-width" の設定「文字数の上限」（maxLength）の値 -1 は使えません。'));
@@ -159,7 +159,7 @@ describe("プラグインの設定", () => {
   });
 
   it("設定ファイルの問題（使わなかった値）を、そのプラグインの欄の上に出す", async () => {
-    const problem = 'プラグイン "mystudio-width" の設定「文字数の上限」（… の "maxLength"）は数値ではありません。 既定の値（5）で動かします。設定の画面の「プラグインの設定」で直せます。';
+    const problem = 'プラグイン "mystudio-width" の設定「文字数の上限」（… の "maxLength"）は数値ではありません。 既定値（5）で動作します。設定画面の「プラグイン設定」で修正できます。';
     await open([{ ...WIDTH, items: WIDTH.items.map((i) => (i.key === "maxLength" ? { ...i, value: 5, stored: false } : i)), problems: [problem] }]);
     const form = within(await screen.findByRole("region", { name: "プラグイン mystudio-width の設定" }));
     expect(form.getByRole("alert").textContent).toBe(problem);
@@ -169,17 +169,17 @@ describe("プラグインの設定", () => {
     const { api } = await open([WIDTH], { permissions: { role: "translator", can: { edit: true, review: false, run: false, structure: false, manage: false } } });
     const form = within(await screen.findByRole("region", { name: "プラグイン mystudio-width の設定" }));
     const max = form.getByLabelText("文字数の上限") as HTMLInputElement;
-    expect([max.value, max.disabled, max.title]).toEqual(["9", true, "プロジェクトの管理者だけが変更できます"]);
+    expect([max.value, max.disabled, max.title]).toEqual(["9", true, "プロジェクト管理者のみ変更できます"]);
     expect((form.getByLabelText("重さ") as HTMLSelectElement).disabled).toBe(true);
     expect((form.getByLabelText("空の本文を飛ばす") as HTMLInputElement).disabled).toBe(true);
     expect((form.getByRole("button", { name: "設定を保存" }) as HTMLButtonElement).disabled).toBe(true);
-    expect(screen.getByText(/プロジェクトの管理者だけが変更できます。$/)).toBeTruthy();
+    expect(screen.getByText(/プロジェクト管理者のみ変更できます。$/)).toBeTruthy();
     expect(api.setPluginSettings).not.toHaveBeenCalled();
   });
 
   it("設定を宣言しているプラグインがなければ、そう伝える。プラグインが複数あれば、それぞれの欄を出す", async () => {
     await open([]);
-    expect(await screen.findByText(/設定を宣言しているプラグインはありません/)).toBeTruthy();
+    expect(await screen.findByText(/設定項目を宣言しているプラグインはありません/)).toBeTruthy();
   });
 
   it("複数のプラグインは、プラグインごとのページに分かれ、それぞれの欄と保存のボタンを持つ（管理者でない人に場所が返らなければ、設定ファイルの場所は出さない）", async () => {
@@ -188,8 +188,8 @@ describe("プラグインの設定", () => {
     // 最初は、先頭のプラグインのページ。ほかのプラグインの欄は、同じ画面に並べない。
     expect(await screen.findByRole("region", { name: "プラグイン mystudio-width の設定" })).toBeTruthy();
     expect(screen.queryByRole("region", { name: "プラグイン tracker の設定" })).toBeNull();
-    // 左の一覧の「プラグインの設定」の下に、プラグインの名前が並ぶ。選ぶと、そのプラグインのページになる。
-    fireEvent.click(within(screen.getByRole("tablist", { name: "設定の種類" })).getByRole("button", { name: "tracker" }));
+    // 左の一覧の「プラグイン設定」の下に、プラグインの名前が並ぶ。選ぶと、そのプラグインのページになる。
+    fireEvent.click(within(screen.getByRole("tablist", { name: "設定カテゴリ" })).getByRole("button", { name: "tracker" }));
     const tracker = within(await screen.findByRole("region", { name: "プラグイン tracker の設定" }));
     expect(screen.queryByRole("region", { name: "プラグイン mystudio-width の設定" })).toBeNull();
     expect(tracker.getByText("アプリ")).toBeTruthy();
@@ -221,12 +221,12 @@ describe("loc-studio.local.json による上書き", () => {
     expect((form.getByLabelText("空の本文を飛ばす") as HTMLInputElement).checked).toBe(true);
     const notes = form.getAllByRole("note").map((n) => n.textContent);
     expect(notes).toEqual([
-      "この PC だけの上書き いまは、この PC の loc-studio.local.json の値（4）で動いています。ここで保存した値は、チームには共有されますが、この PC では上書きをやめるまで使われません。",
-      "この PC だけの上書き いまは、この PC の loc-studio.local.json の値（error）で動いています。ここで保存した値は、チームには共有されますが、この PC では上書きをやめるまで使われません。",
-      "この PC だけの上書き いまは、この PC の loc-studio.local.json の値（false）で動いています。ここで保存した値は、チームには共有されますが、この PC では上書きをやめるまで使われません。",
+      "ローカル上書き中 この PC では loc-studio.local.json の値（4）が適用されています。ここで保存した値はチームに共有されますが、この PC では上書きを解除するまで反映されません。",
+      "ローカル上書き中 この PC では loc-studio.local.json の値（error）が適用されています。ここで保存した値はチームに共有されますが、この PC では上書きを解除するまで反映されません。",
+      "ローカル上書き中 この PC では loc-studio.local.json の値（false）が適用されています。ここで保存した値はチームに共有されますが、この PC では上書きを解除するまで反映されません。",
     ]);
-    // 上書きされた項目には、「いまは既定の値で動いています」とは出さない（出るのは、上書きも保存もしていない「メモ」だけ）。
-    expect(form.getAllByText(/いまは既定の値で動いています/).map((n) => n.textContent)).toEqual(["既定の値なし（いまは既定の値で動いています）"]);
+    // 上書きされた項目には、「既定値を適用中」とは出さない（出るのは、上書きも保存もしていない「メモ」だけ）。
+    expect(form.getAllByText(/既定値を適用中/).map((n) => n.textContent)).toEqual(["既定値なし（既定値を適用中）"]);
     expect((form.getByRole("button", { name: "設定を保存" }) as HTMLButtonElement).disabled).toBe(true);
   });
 
@@ -242,11 +242,11 @@ describe("loc-studio.local.json による上書き", () => {
     await open([WIDTH]);
     const form = within(await screen.findByRole("region", { name: "プラグイン mystudio-width の設定" }));
     expect(form.queryAllByRole("note")).toEqual([]);
-    expect(form.queryByText("この PC だけの上書き")).toBeNull();
+    expect(form.queryByText("ローカル上書き中")).toBeNull();
   });
 });
 
-describe("「このプロジェクトだけ」のプラグインの設定（loc-studio.local.json に書く上書き）", () => {
+describe("「このプロジェクトのみ」のプラグイン設定（loc-studio.local.json に書く上書き）", () => {
   // 設定ファイルは maxLength = 9。この PC の loc-studio.local.json が、maxLength を 4 に上書きしている。
   const LOCAL: PluginSettingsInfo = {
     ...WIDTH,
@@ -257,8 +257,8 @@ describe("「このプロジェクトだけ」のプラグインの設定（loc-
     const { api } = mockApi(info);
     api.pluginSettings.mockResolvedValue(plugins);
     renderWithStudio(<SettingsDialog onClose={vi.fn()} onThemeChange={vi.fn()} />, api, info);
-    fireEvent.click(await screen.findByRole("tab", { name: "このプロジェクトだけ" }));
-    fireEvent.click(await screen.findByRole("tab", { name: "プラグインの設定" }));
+    fireEvent.click(await screen.findByRole("tab", { name: "このプロジェクトのみ" }));
+    fireEvent.click(await screen.findByRole("tab", { name: "プラグイン設定" }));
     return { api, form: within(await screen.findByRole("region", { name: "プラグイン mystudio-width の設定" })) };
   }
 
@@ -272,31 +272,31 @@ describe("「このプロジェクトだけ」のプラグインの設定（loc-
     expect([...severity.options].map((o) => o.textContent)).toEqual(["（上書きしない）", "警告", "エラー"]);
     expect((form.getByLabelText("メモ") as HTMLInputElement).value).toBe("");
     expect(form.getAllByRole("note").map((n) => n.textContent)).toEqual([
-      "この PC だけ上書き中 この PC では、ここに書いた値で動いています。 上書きをやめる",
-      "上書きしていません。いまは、既定の値（警告）で動いています。",
-      "上書きしていません。いまは、既定の値で動いています。",
-      "上書きしていません。いまは、値なしで動いています。",
+      "ローカル上書き中 この PC ではこの値が適用されています。 上書きを解除",
+      "未上書き（既定値: 警告を適用中）",
+      "未上書き（既定値を適用中）",
+      "未上書き（未設定を適用中）",
     ]);
     // チームの設定ファイルの場所は、この場所では出さない。
     expect(form.queryByText("/tmp/test/loc-studio-plugin-settings/mystudio-width.json")).toBeNull();
-    expect(screen.getByText(/この PC の、このプロジェクトだけ上書きします/)).toBeTruthy();
-    expect((form.getByRole("button", { name: "この PC だけの上書きを保存" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByText(/この PC のこのプロジェクトのみ上書きします/)).toBeTruthy();
+    expect((form.getByRole("button", { name: "ローカル上書きを保存" }) as HTMLButtonElement).disabled).toBe(true);
   });
 
   it("変えた項目だけを loc-studio.local.json に書き、一覧を読み直す。チームの設定ファイルには書かない", async () => {
     const { api, form } = await openLocal([LOCAL]);
     fireEvent.change(form.getByLabelText("重さ"), { target: { value: "error" } });
     fireEvent.change(form.getByLabelText("文字数の上限"), { target: { value: "" } });
-    fireEvent.click(form.getByRole("button", { name: "この PC だけの上書きを保存" }));
+    fireEvent.click(form.getByRole("button", { name: "ローカル上書きを保存" }));
     // 空にした項目は、上書きをやめる（null）。
     await waitFor(() => expect(api.updateProjectLocal).toHaveBeenCalledWith({ pluginSettings: { "mystudio-width": { maxLength: null, severity: "error" } } }));
     await waitFor(() => expect(api.pluginSettings).toHaveBeenCalledTimes(2));
     expect(api.setPluginSettings).not.toHaveBeenCalled();
   });
 
-  it("「上書きをやめる」は、その項目だけを loc-studio.local.json から消す", async () => {
+  it("「上書きを解除」は、その項目だけを loc-studio.local.json から消す", async () => {
     const { api, form } = await openLocal([LOCAL]);
-    fireEvent.click(form.getByRole("button", { name: "文字数の上限 の上書きをやめる" }));
+    fireEvent.click(form.getByRole("button", { name: "文字数の上限 の上書きを解除" }));
     await waitFor(() => expect(api.updateProjectLocal).toHaveBeenCalledWith({ pluginSettings: { "mystudio-width": { maxLength: null } } }));
     expect(api.setPluginSettings).not.toHaveBeenCalled();
   });
@@ -304,8 +304,8 @@ describe("「このプロジェクトだけ」のプラグインの設定（loc-
   it("数値でない文字は送らず、理由を出す", async () => {
     const { api, form } = await openLocal([LOCAL]);
     fireEvent.change(form.getByLabelText("文字数の上限"), { target: { value: "多い" } });
-    fireEvent.click(form.getByRole("button", { name: "この PC だけの上書きを保存" }));
-    expect(form.getByRole("alert").textContent).toBe("「文字数の上限」は、数値で入力してください。");
+    fireEvent.click(form.getByRole("button", { name: "ローカル上書きを保存" }));
+    expect(form.getByRole("alert").textContent).toBe("「文字数の上限」は数値で入力してください。");
     expect(api.updateProjectLocal).not.toHaveBeenCalled();
   });
 });

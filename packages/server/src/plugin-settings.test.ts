@@ -112,8 +112,8 @@ describe("pluginSettings（一覧）", () => {
       ["note", undefined, false],
     ]);
     expect(state!.problems).toEqual([
-      `プラグイン "mystudio-width" の設定「文字数の上限」（${settingsFile(tp)} の "maxLength"）は数値ではありません。 既定の値（5）で動かします。設定の画面の「プラグインの設定」で直せます。`,
-      `プラグイン "mystudio-width" の設定「重さ」（${settingsFile(tp)} の "severity"）は選択肢（warning / error）にありません。 既定の値（"warning"）で動かします。設定の画面の「プラグインの設定」で直せます。`,
+      `プラグイン "mystudio-width" の設定「文字数の上限」（${settingsFile(tp)} の "maxLength"）は数値ではありません。 既定値（5）で動作します。設定画面の「プラグイン設定」で修正できます。`,
+      `プラグイン "mystudio-width" の設定「重さ」（${settingsFile(tp)} の "severity"）は選択肢（warning / error）にありません。 既定値（"warning"）で動作します。設定画面の「プラグイン設定」で修正できます。`,
     ]);
     // 警告は、プロジェクトの警告にも出る。検証は、既定の値で動く。
     expect((await ws.info()).warnings).toEqual(expect.arrayContaining(state!.problems));
@@ -125,7 +125,7 @@ describe("pluginSettings（一覧）", () => {
     const [broken] = own(await ws2.pluginSettings());
     expect(broken!.problems).toHaveLength(1);
     expect(broken!.problems[0]).toContain(`プラグイン "mystudio-width" の設定ファイル ${settingsFile(tp)} はJSON として読めませんでした`);
-    expect(broken!.problems[0]).toContain("既定の値で動かします");
+    expect(broken!.problems[0]).toContain("既定値で動作します");
     expect(broken!.items.map((i) => i.value)).toEqual([5, "warning", true, undefined]);
   });
 });
@@ -172,7 +172,7 @@ describe("setPluginSettings（保存）", () => {
       await expect(ws.setPluginSettings({ plugin, values })).rejects.toMatchObject({ code, message: expect.stringContaining(message) as unknown });
       expect(await readFile(settingsFile(tp), "utf8")).toBe(before);
     };
-    await rejects({ maxLength: 20, limit: 3 }, "invalid", 'プラグイン "mystudio-width" は、設定 "limit" を宣言していません（宣言している設定: maxLength, severity, skipEmpty, note）');
+    await rejects({ maxLength: 20, limit: 3 }, "invalid", 'プラグイン "mystudio-width" は設定 "limit" を宣言していません（宣言している設定: maxLength, severity, skipEmpty, note）');
     await rejects({ maxLength: "20" }, "invalid", "設定「文字数の上限」（maxLength）の値 \"20\" は数値ではありません。");
     await rejects({ severity: "fatal" }, "invalid", "設定「重さ」（severity）の値 \"fatal\" は選択肢（warning / error）にありません。");
     await rejects({ skipEmpty: "yes" }, "invalid", "true か false ではありません。");
@@ -227,8 +227,8 @@ describe("入口の関数と setup.settings", () => {
     );
     const ws = await tp.open();
     const error = (await ws.plugins()).errors.find((e) => e.path.endsWith("bad-settings.mjs"))!;
-    expect(error.message).toContain('settings[0]（"a"） の type は string / number / boolean / enum のどれかにしてください。');
-    expect(error.message).toContain('settings[1]（"b"） は type が enum なので、options に選択肢を 1 つ以上書いてください。');
+    expect(error.message).toContain('settings[0]（"a"） の type は string / number / boolean / enum のいずれかにしてください。');
+    expect(error.message).toContain('settings[1]（"b"） は type が enum なので、options に選択肢を 1 つ以上指定してください。');
     expect(error.message).toContain('settings[2]（"c"） の default は使えません: 数値ではありません。');
     expect(error.message).toContain('settings[3]（"c"） の key が重複しています。');
     expect(error.message).toContain('settings[3]（"c"） の label は空でない文字列にしてください。');
@@ -307,9 +307,9 @@ describe("確認のモード（ローカルモードの画面）", () => {
     expect(untrusted.map((u) => u.kind)).toEqual(["settings"]);
     expect(untrusted[0]!.files).toContain(settingsFile(tp));
     expect(untrusted[0]!.summary).toContainEqual({
-      label: "プラグインの設定（loc-studio-plugin-settings/mystudio-width.json）",
+      label: "プラグイン設定（loc-studio-plugin-settings/mystudio-width.json）",
       value: "maxLength = 2",
-      note: "プラグインは、この値を読んで動きを変えます",
+      note: "プラグインはこの値を読み取って動作を変えます",
     });
     // 確認すると、その値で動く。
     await ws3.trustPlugins({ items: untrusted.map((u) => ({ path: u.path, hash: u.hash })) });

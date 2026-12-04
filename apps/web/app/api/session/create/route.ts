@@ -15,7 +15,7 @@ export const dynamic = "force-dynamic";
 export async function POST(request: Request): Promise<Response> {
   const g = await guard(request, "state");
   if (!g.ok) return g.response;
-  if (g.web) return errorResponse({ code: "forbidden", message: "Web モードでは、プロジェクトは作れません（サーバーの管理者が、サーバーの設定に足します）。" }, 403);
+  if (g.web) return errorResponse({ code: "forbidden", message: "Web モードではプロジェクトを作成できません（サーバー管理者がサーバーの設定に追加します）。" }, 403);
   const body = await readJsonBody(request, LIMITS.admin);
   if (!body.ok) return errorResponse({ code: "invalid", message: body.message }, body.status);
   try {
@@ -29,7 +29,7 @@ export async function POST(request: Request): Promise<Response> {
     let resource: string | undefined;
     if (created.firstResource !== undefined) {
       const made = await rt.handle({ projectId: created.root, method: "createResource", params: { path: created.firstResource } });
-      if ("error" in made) warnings.push(`プロジェクトは作りましたが、最初のファイル ${created.firstResource} は作れませんでした: ${made.error.message}`);
+      if ("error" in made) warnings.push(`プロジェクトは作成しましたが、最初のファイル ${created.firstResource} を作成できませんでした: ${made.error.message}`);
       else resource = created.firstResource;
     }
     markOpened(created.root);

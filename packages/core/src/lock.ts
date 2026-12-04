@@ -171,7 +171,7 @@ async function serverNowMs(lockPath: string): Promise<number> {
   try {
     await fs.writeFile(probe, "", { flag: "wx" });
   } catch (err) {
-    throw new Error(`ロックの古さを測る一時ファイルを作れませんでした: ${probe}: ${errorMessage(err)}`, { cause: err });
+    throw new Error(`ロックの古さを測る一時ファイルを作成できませんでした: ${probe}: ${errorMessage(err)}`, { cause: err });
   }
   try {
     const st = await retryTransient(() => fs.stat(probe));

@@ -121,11 +121,11 @@ describe("サービス層を通すコマンド", () => {
   const UI = "Assets/Text/system/ui.csv";
 
   it("status: project の上書き（進捗の数え方）で動く", async () => {
-    expect((await cli(["status", "--resources", "**/ui.csv", "--languages", "ko"])).stdout).not.toContain("進捗は、原文の文字数で数えています。");
+    expect((await cli(["status", "--resources", "**/ui.csv", "--languages", "ko"])).stdout).not.toContain("進捗は原文の文字数で集計しています。");
     await putLocal({ project: { grid: { progressUnit: "characters" } } });
     const text = await cli(["status", "--resources", "**/ui.csv", "--languages", "ko"]);
     expect(text.code).toBe(0);
-    expect(text.stdout).toContain("進捗は、原文の文字数で数えています。");
+    expect(text.stdout).toContain("進捗は原文の文字数で集計しています。");
     const data = JSON.parse((await cli(["status", "--resources", "**/ui.csv", "--json"])).stdout) as { progressUnit: string };
     expect(data.progressUnit).toBe("characters");
   });

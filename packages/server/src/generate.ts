@@ -50,7 +50,7 @@ export function generatorParams(ctx: WsContext, generator: Generator, options: O
   }
   const problems = validateSettingDefs(defs);
   if (problems.length > 0) {
-    ctx.warn(`生成器 "${generator.id}" の params の宣言に誤りがあります（実行のたびに変えられる値は、使えません）: ${problems.join(" ").replaceAll("settings", "params")}`);
+    ctx.warn(`生成器 "${generator.id}" の params の宣言に誤りがあります（実行時に変更できる値は使えません）: ${problems.join(" ").replaceAll("settings", "params")}`);
     return [];
   }
   return (defs as GeneratorParamDef[] | undefined) ?? [];
@@ -65,7 +65,7 @@ function overridesOf(generator: Generator, defs: GeneratorParamDef[], raw: unkno
     const def = defs.find((d) => d.key === key);
     if (!def) {
       const known = defs.map((d) => d.key);
-      throw new ApiError("invalid", `生成器 "${generator.id}" には、実行のたびに変えられる値 "${key}" がありません（${known.length > 0 ? `変えられる値: ${known.join("、")}` : "この生成器は、変えられる値を宣言していません"}）。`);
+      throw new ApiError("invalid", `生成器 "${generator.id}" には、実行時に変更できる値 "${key}" がありません（${known.length > 0 ? `変更できる値: ${known.join("、")}` : "この生成器は変更できる値を宣言していません"}）。`);
     }
     const problem = settingValueProblem(def, value);
     if (problem !== undefined) throw new ApiError("invalid", `overrides の "${key}"（${def.label}）: ${problem}`);
@@ -80,7 +80,7 @@ async function targetDocs(ctx: WsContext, params: GenerateParams): Promise<{ doc
   if (params.filter !== undefined) {
     if (typeof params.filter !== "object" || params.filter === null) throw new ApiError("invalid", "filter はオブジェクトで指定してください。");
     if (params.scope === "cell" || params.scope === "selection") {
-      throw new ApiError("invalid", `filter（条件に合う行）は、scope が resource か project のときに指定できます（"${params.scope}" では、行を keys で名指しします）。`);
+      throw new ApiError("invalid", `filter（条件に一致する行）は、scope が resource か project のときに指定できます（"${params.scope}" では行を keys で指定します）。`);
     }
     filter = prepareFilter(ctx, params.filter, requireLanguages(ctx, params.filter.languages));
   }
@@ -106,7 +106,7 @@ async function targetDocs(ctx: WsContext, params: GenerateParams): Promise<{ doc
       return out;
     }
     default:
-      throw new ApiError("invalid", `scope は cell / selection / resource / project のどれかにしてください（"${String(params.scope)}"）。`);
+      throw new ApiError("invalid", `scope は cell / selection / resource / project のいずれかにしてください（"${String(params.scope)}"）。`);
   }
 }
 
@@ -117,7 +117,7 @@ export async function generate(ctx: WsContext, params: GenerateParams): Promise<
   assertCanRun("generator", column.id);
   const spec = ctx.generatorFor(column);
   if (!spec) {
-    throw new ApiError("invalid", `生成列 "${column.id}" の生成器 "${column.generator ?? ""}" が見つかりません（設定の generators と登録された生成器を確かめてください）。`);
+    throw new ApiError("invalid", `生成列 "${column.id}" の生成器 "${column.generator ?? ""}" が見つかりません（設定の generators と登録された生成器を確認してください）。`);
   }
   const { generator } = spec;
   // その実行だけの値は、設定の options に重ねて、cacheParams、input、run に渡す。

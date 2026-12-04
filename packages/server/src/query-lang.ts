@@ -142,7 +142,7 @@ export function parseQuery(input: string): QueryNode | undefined {
 
   const condition = (): QueryNode => {
     const t = peek();
-    if (t?.kind !== "word") throw new QuerySyntaxError(`列の ID が要るところに ${describe(t)} があります。`, endPos());
+    if (t?.kind !== "word") throw new QuerySyntaxError(`列の ID が必要な位置に ${describe(t)} があります。`, endPos());
     if (++terms > MAX_QUERY_TERMS) throw new QuerySyntaxError(`条件が多すぎます（${MAX_QUERY_TERMS} 個まで）。`, t.pos);
     at++;
     const field: QueryField = { raw: t.text, pos: t.pos };

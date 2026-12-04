@@ -240,7 +240,7 @@ export function EditModal(props: EditModalProps) {
         .then(([tokens]) => {
           if (!cancelled) setDraftTokens({ text: draft, tokens: tokens ?? [] });
         })
-        .catch((err: unknown) => reportError(err, "本文の長さの計算"));
+        .catch((err: unknown) => reportError(err, "文字数の計算"));
     }, 250);
     return () => {
       cancelled = true;
@@ -412,7 +412,7 @@ export function EditModal(props: EditModalProps) {
       }
       footer={
         confirmDiscard ? (
-          <div className="confirm-bar" role="alertdialog" aria-label="変更の破棄の確認">
+          <div className="confirm-bar" role="alertdialog" aria-label="変更破棄の確認">
             <span>変更を破棄して閉じますか？</span>
             <button type="button" className="btn" onClick={() => setConfirmDiscard(false)}>
               編集に戻る
@@ -440,7 +440,7 @@ export function EditModal(props: EditModalProps) {
       <div className="edit-body" onKeyDown={onDialogKeyDown}>
         <section className="edit-refs" aria-label="参照">
           <h3 className="pane-title">参照</h3>
-          {!base && <p className="muted small">この言語は原文です（基になる言語はありません）。</p>}
+          {!base && <p className="muted small">この言語は原文です（基準言語なし）。</p>}
           {refItems.map((item) => {
             const l = item.language;
             const text = item.text;
@@ -464,7 +464,7 @@ export function EditModal(props: EditModalProps) {
           {insertable.length > 0 && !readOnly && (
             <div className="ref-block">
               <div className="ref-label">
-                原文の変数・タグ <span className="muted small">（押すと本文のカーソルの位置に入れます）</span>
+                原文の変数・タグ <span className="muted small">（クリックでカーソル位置に挿入）</span>
               </div>
               <div className="tok-chips">
                 {insertable.map((value) => (
@@ -472,8 +472,8 @@ export function EditModal(props: EditModalProps) {
                     key={value}
                     type="button"
                     className={`tok-chip${draft.includes(value) ? "" : " missing"}`}
-                    aria-label={`${value} を本文に入れる`}
-                    title={draft.includes(value) ? "本文にあります" : "本文にまだありません"}
+                    aria-label={`${value} を本文に挿入`}
+                    title={draft.includes(value) ? "本文に含まれています" : "本文に未挿入"}
                     onClick={() => insertToken(value)}
                   >
                     {value}
@@ -485,7 +485,7 @@ export function EditModal(props: EditModalProps) {
           {terms.length > 0 && (
             <div className="ref-block">
               <div className="ref-label">
-                原文の用語 <span className="muted small">（用語集の{language.label}の訳語。押すと本文のカーソルの位置に入れます）</span>
+                原文の用語 <span className="muted small">（{language.label}の訳語・クリックで挿入）</span>
               </div>
               <ul className="term-list">
                 {terms.map((t) => {
@@ -498,15 +498,15 @@ export function EditModal(props: EditModalProps) {
                         →
                       </span>
                       {target === undefined ? (
-                        <span className="muted small">訳語がありません</span>
+                        <span className="muted small">訳語なし</span>
                       ) : readOnly ? (
                         <span className="term-target">{target}</span>
                       ) : (
                         <button
                           type="button"
                           className={`tok-chip term-chip${draft.includes(target) ? "" : " missing"}`}
-                          aria-label={`訳語「${target}」を本文に入れる`}
-                          title={draft.includes(target) ? "本文にあります" : "本文にまだありません"}
+                          aria-label={`訳語「${target}」を本文に挿入`}
+                          title={draft.includes(target) ? "本文に含まれています" : "本文に未挿入"}
                           onClick={() => insertToken(target)}
                         >
                           {target}
@@ -546,7 +546,7 @@ export function EditModal(props: EditModalProps) {
         <section className="edit-main" aria-label="編集">
           <label className="pane-title" htmlFor="edit-textarea">
             {language.label} の本文{readOnly && <span className="badge" title={editAllowed.reason}>{editAllowed.reason}</span>}
-            {row?.cells[cellId]?.needsRecheck && <span className="badge warn">要確認: 基の本文が変わりました</span>}
+            {row?.cells[cellId]?.needsRecheck && <span className="badge warn">要確認: 基準の本文が変更されました</span>}
           </label>
           <div className="edit-text-wrap">
             {/* 検証結果の範囲の下線。textarea と同じ字形・折り返しで後ろに重ね、スクロールを合わせる */}
@@ -594,24 +594,24 @@ export function EditModal(props: EditModalProps) {
             />
           </div>
           <div className="edit-counts" aria-live="polite">
-            <span data-count-unit={countUnit} title={skipTokens ? "変数・タグを除いて数えています" : undefined}>
+            <span data-count-unit={countUnit} title={skipTokens ? "変数・タグを除いてカウント" : undefined}>
               {countPending ? "…" : countText(counted, countUnit)} {COUNT_LABEL[countUnit]}
             </span>
             <span>{countLines(draft)} 行</span>
             {changed && <span className="mark-unsaved-text">● 編集中</span>}
             {!changed && cellNow?.draft && <span className="mark-unsaved-text">● 未保存の変更あり</span>}
             {cellNow?.draft && !readOnly && (
-              <button type="button" className="btn small" disabled={busy} onClick={() => void revertDraft()} title="未保存の変更を捨てて、保存済みの値に戻す">
+              <button type="button" className="btn small" disabled={busy} onClick={() => void revertDraft()} title="未保存の変更を破棄して保存済みの値に戻す">
                 変更を取り消す
               </button>
             )}
           </div>
           <div className="issues" aria-label="検証結果">
             <div className="issues-head">
-              検証結果{validating && <span className="spinner small" aria-label="確認中" />}
+              検証結果{validating && <span className="spinner small" aria-label="検証中" />}
             </div>
             {issues.length === 0 ? (
-              <div className="muted small">{validating ? "確認中…" : "問題はありません"}</div>
+              <div className="muted small">{validating ? "検証中…" : "問題はありません"}</div>
             ) : (
               <ul className="issue-list">
                 {issues.map((iss, i) => (
@@ -708,7 +708,7 @@ export function EditModal(props: EditModalProps) {
       {draftConflict && row && (
         <Dialog
           sizeKey="edit-conflict"
-          title="ほかの人が先にこのセルを変更しました"
+          title="他のユーザーが先にこのセルを変更しました"
           className="small-dialog wide"
           onClose={() => setDraftConflict(null)}
           footer={
@@ -734,13 +734,13 @@ export function EditModal(props: EditModalProps) {
                   void confirm(c.step, c.value);
                 }}
               >
-                自分の変更で上書きする
+                自分の変更で上書き
               </button>
             </>
           }
         >
           <p>
-            編集しているあいだに、<strong>{draftConflict.by ? `${draftConflict.by}さん` : "ほかの人"}</strong>がこのセルを確定しました。どちらを残しますか？
+            編集中に <strong>{draftConflict.by ? `${draftConflict.by}さん` : "他のユーザー"}</strong> がこのセルを確定しました。どちらを残しますか？
           </p>
           <div className="conflict-values">
             <div>

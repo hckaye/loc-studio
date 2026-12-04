@@ -166,7 +166,7 @@ describe("status", () => {
     expect(r.stdout).not.toContain("chapter01.csv");
     expect(r.stdout).toMatch(/textStatus: ko 0\/4 \(0%\)/);
     expect(r.stdout).not.toMatch(/ja \d/);
-    expect(r.stdout).not.toContain("数えています");
+    expect(r.stdout).not.toContain("集計しています");
   });
 
   it("grid.progressUnit が characters なら、進捗を原文の文字数で出し、その旨を示す", async () => {
@@ -175,7 +175,7 @@ describe("status", () => {
     await writeFile(file, JSON.stringify({ ...config, grid: { progressUnit: "characters" } }, null, 2));
     expect((await cli(["set", "textStatus@ko", "done"], ["--resource", UI, "--keys", "UI_OK"])).code).toBe(0);
     const text = await cli(["status"], ["--resources", "**/ui.csv", "--languages", "ko"]);
-    expect(text.stdout).toContain("進捗は、原文の文字数で数えています。");
+    expect(text.stdout).toContain("進捗は原文の文字数で集計しています。");
     // ui.csv の原文（ja）は合計 27 文字。「決定」は 2 文字。
     expect(text.stdout).toMatch(/textStatus: ko 2\/27 \(7\.4%\)/);
     const data = JSON.parse((await cli(["status"], ["--resources", "**/ui.csv", "--json"])).stdout) as { progressUnit: string };
@@ -343,9 +343,9 @@ describe("generate", () => {
     const ws = await openWs();
     await ws.setText({ resourceId: UI, key: "UI_OK", language: "ko", value: "" });
     const dry = await cli(["generate", "back", "--dry-run"], ui);
-    expect(dry.stdout).toBe("back（ドライラン）: 全体 3 / キャッシュ済み 0 / 実行する分 3\n対象外（生成器が、生成しないとしたセル）: 1\n");
+    expect(dry.stdout).toBe("back（ドライラン）: 全体 3 / キャッシュ済み 0 / 実行する分 3\n対象外（生成器が生成しないと判断したセル）: 1\n");
     const run = await cli(["generate", "back"], ui);
-    expect(run.stdout).toBe("back: 全体 3 / キャッシュ済み 0 / 生成 3 / 失敗 0\n対象外（生成器が、生成しないとしたセル）: 1\n");
+    expect(run.stdout).toBe("back: 全体 3 / キャッシュ済み 0 / 生成 3 / 失敗 0\n対象外（生成器が生成しないと判断したセル）: 1\n");
     expect(JSON.parse((await cli(["generate", "back", "--json"], ui)).stdout)).toMatchObject({ total: 3, cached: 3, skipped: 1, generated: 0 });
   });
 
@@ -367,10 +367,10 @@ describe("generate", () => {
     expect(unknown.stderr).toContain('--param nope: 生成列 "back" の生成器には、その値がありません（使えるキー: tail（末尾に足す文字）、times（繰り返す回数）、upper（大文字にする））');
     const bool = await cli(["generate", "back"], [...one, "--param", "upper=yes"]);
     expect(bool.code).toBe(2);
-    expect(bool.stderr).toContain("--param upper（大文字にする）には、true か false を指定してください: yes");
+    expect(bool.stderr).toContain("--param upper（大文字にする）には true か false を指定してください: yes");
     const num = await cli(["generate", "back"], [...one, "--param", "times=many"]);
     expect(num.code).toBe(2);
-    expect(num.stderr).toContain("--param times（繰り返す回数）には、数値を指定してください: many");
+    expect(num.stderr).toContain("--param times（繰り返す回数）には数値を指定してください: many");
     const form = await cli(["generate", "back"], [...one, "--param", "tail"]);
     expect(form.code).toBe(2);
     expect(form.stderr).toContain("--param は「キー=値」の形で指定してください: tail");
@@ -414,13 +414,13 @@ describe("generate", () => {
   it("--where と --keys の併用、どのリソースにもないキー、誤った式、誤った --batch-size は 2 で、何も生成しない", async () => {
     const both = await cli(["generate", "back"], ["--where", "key = UI_OK", "--keys", "UI_OK"]);
     expect(both.code).toBe(2);
-    expect(both.stderr).toContain("--where と --keys は、どちらか一方だけを指定してください。");
+    expect(both.stderr).toContain("--where と --keys はどちらか一方だけを指定してください。");
     const noKey = await cli(["generate", "back"], ["--keys", "NOPE"]);
     expect(noKey.code).toBe(2);
-    expect(noKey.stderr).toContain("--keys NOPE の行が、対象のリソースにありません。");
+    expect(noKey.stderr).toContain("--keys NOPE の行が対象のリソースにありません。");
     const badWhere = await cli(["generate", "back"], ["--where", "nope = 1"]);
     expect(badWhere.code).toBe(2);
-    expect(badWhere.stderr).toContain('条件式の "nope" に当たる列がありません');
+    expect(badWhere.stderr).toContain('条件式の "nope" に対応する列がありません');
     for (const size of ["0", "1.5", "abc"]) {
       const bad = await cli(["generate", "back"], ["--batch-size", size]);
       expect(bad.code).toBe(2);
@@ -471,7 +471,7 @@ describe("run", () => {
   it("--batch-size を、行をまとめて受け取れないアクションに付けると 2 で、何も変えない", async () => {
     const plain = await cli(["run", "fake.mark"], ["--resources", "**/ui.csv", "--languages", "ko", "--batch-size", "2"]);
     expect(plain.code).toBe(2);
-    expect(plain.stderr).toContain('アクション "fake.mark" は、複数の行をまとめて受け取れないので、--batch-size は使えません（1 行ずつ実行します）。');
+    expect(plain.stderr).toContain('アクション "fake.mark" は複数の行をまとめて受け取れないので、--batch-size は使えません（1 行ずつ実行します）。');
     const file = await cli(["run", "fake.count"], ["--batch-size", "2"]);
     expect(file.code).toBe(2);
     expect(file.stderr).toContain('アクション "fake.count"（target: file）は、対象の行をまとめて 1 回で受け取るので、--batch-size は使えません。');
@@ -508,22 +508,22 @@ describe("run", () => {
   it("--where: 文字での出力は条件に合った行の数を出し、合う行がなければその旨を出して 0", async () => {
     const r = await cli(["run", "fake.mark"], ["--languages", "ko", "--where", "key = UI_OK"]);
     expect(r.code).toBe(0);
-    expect(r.stdout).toContain(`${UI} textStatus@ko: 条件に合う行 1 / 反映 1\n`);
-    expect(r.stdout).toContain("作業中にする（fake.mark）: リソース 1 / 条件に合う行 1 / 反映 1 / 失敗 0\n");
+    expect(r.stdout).toContain(`${UI} textStatus@ko: 条件に一致する行 1 / 反映 1\n`);
+    expect(r.stdout).toContain("作業中にする（fake.mark）: リソース 1 / 条件に一致する行 1 / 反映 1 / 失敗 0\n");
     expect(r.stdout).not.toContain(CHAPTER);
     // 言語を書かない欄（「どれかの言語」）は、--languages の言語だけを見る。英語の本文にだけ合う条件は、韓国語が対象なら合わない。
     const scoped = await cli(["run", "fake.mark"], ["--languages", "ko", "--where", "text ~ Trust"]);
-    expect(scoped.stdout).toContain("条件に合う行がありません。\n");
-    expect((await cli(["run", "fake.mark"], ["--languages", "ko,JaEnglish", "--where", "text ~ Trust"])).stdout).toContain("条件に合う行 1 / 反映 1");
+    expect(scoped.stdout).toContain("条件に一致する行がありません。\n");
+    expect((await cli(["run", "fake.mark"], ["--languages", "ko,JaEnglish", "--where", "text ~ Trust"])).stdout).toContain("条件に一致する行 1 / 反映 1");
     const none = await cli(["run", "fake.mark"], ["--languages", "ko", "--where", "key = NOPE"]);
     expect(none.code).toBe(0);
-    expect(none.stdout).toBe("条件に合う行がありません。\n作業中にする（fake.mark）: リソース 0 / 条件に合う行 0 / 反映 0 / 失敗 0\n");
+    expect(none.stdout).toBe("条件に一致する行がありません。\n作業中にする（fake.mark）: リソース 0 / 条件に一致する行 0 / 反映 0 / 失敗 0\n");
   });
 
   it("--where の誤り（--keys との併用、ファイル全体が対象のアクション、式の誤り）は 2 で、何も変えない", async () => {
     const both = await cli(["run", "fake.mark"], ["--languages", "ko", "--where", "key = UI_OK", "--keys", "UI_OK"]);
     expect(both.code).toBe(2);
-    expect(both.stderr).toContain("--where と --keys は、どちらか一方だけ");
+    expect(both.stderr).toContain("--where と --keys はどちらか一方だけ");
     const file = await cli(["run", "fake.count"], ["--where", "key = UI_OK"]);
     expect(file.code).toBe(2);
     expect(file.stderr).toContain("--where は使えません");
@@ -616,7 +616,7 @@ describe("resource create", () => {
 
   it("見出しだけのリソースを作り、tree に出て、行を足せる", async () => {
     const r = await cli(["resource", "create", NEW]);
-    expect(r).toMatchObject({ code: 0, stdout: `リソースを作りました: ${NEW}\n` });
+    expect(r).toMatchObject({ code: 0, stdout: `リソースを作成しました: ${NEW}\n` });
     expect(await readFile(path.join(project, ...NEW.split("/")), "utf8")).toBe("ID,JP,EN,CN,KR,MaxLen\n");
     expect((await cli(["tree"])).stdout).toContain("new.csv  0 件");
     expect((await cli(["entry", "add", "DLC_1"], ["--resource", NEW, "--text", "ja=追加"])).code).toBe(0);
@@ -640,19 +640,19 @@ describe("query", () => {
     const r = await cli(["query"], ["--where", "issues >= error"]);
     expect(r).toMatchObject({
       code: 0,
-      stdout: ["条件に合う行: 5 / 12 行（原文 43 文字 / 6 語）", `  ${UI}: 1 / 4`, `  ${CHAPTER}: 4 / 8`, ""].join("\n"),
+      stdout: ["条件に一致する行: 5 / 12 行（原文 43 文字 / 6 語）", `  ${UI}: 1 / 4`, `  ${CHAPTER}: 4 / 8`, ""].join("\n"),
     });
     // 条件がなければ、すべての行。合う行のないリソースは並べない。
-    expect((await cli(["query"])).stdout).toContain("条件に合う行: 12 / 12 行");
+    expect((await cli(["query"])).stdout).toContain("条件に一致する行: 12 / 12 行");
     const none = await cli(["query"], ["--where", "key = NOPE"]);
-    expect(none.stdout).toBe("条件に合う行: 0 / 12 行（原文 0 文字 / 0 語）\n");
+    expect(none.stdout).toBe("条件に一致する行: 0 / 12 行（原文 0 文字 / 0 語）\n");
   });
 
   it("--resources と --languages で対象を絞る（式の、言語を省いた欄は、対象の言語のどれか）", async () => {
     const r = await cli(["query"], ["--where", "text is empty", "--resources", "**/chapter01.csv"]);
-    expect(r.stdout).toBe(`条件に合う行: 1 / 8 行（原文 8 文字 / 1 語）\n  ${CHAPTER}: 1 / 8\n`);
+    expect(r.stdout).toBe(`条件に一致する行: 1 / 8 行（原文 8 文字 / 1 語）\n  ${CHAPTER}: 1 / 8\n`);
     // 日本語には、空の本文がない。
-    expect((await cli(["query"], ["--where", "text is empty", "--languages", "ja"])).stdout).toContain("条件に合う行: 0 / 12 行");
+    expect((await cli(["query"], ["--where", "text is empty", "--languages", "ja"])).stdout).toContain("条件に一致する行: 0 / 12 行");
   });
 
   it("--group-by で、欄の値ごとの行数と原文の量を出す（選択式の列は、選択肢の順と表示名）", async () => {
@@ -665,7 +665,7 @@ describe("query", () => {
   it("--limit で行を出し、--columns で出すセルを選ぶ", async () => {
     const r = await cli(["query"], ["--where", 'key ~ "UI_"', "--limit", "1", "--columns", "text@ja,text@ko"]);
     expect(r.stdout).toBe(
-      ["条件に合う行: 4 / 12 行（原文 27 文字 / 5 語）", `  ${UI}: 4 / 4`, "", "行:", `  ${UI}  UI_OK`, "    text@ja: 決定", "    text@ko: 확인", "  …（4 行のうち 1 行。--limit で増やせます）", ""].join("\n"),
+      ["条件に一致する行: 4 / 12 行（原文 27 文字 / 5 語）", `  ${UI}: 4 / 4`, "", "行:", `  ${UI}  UI_OK`, "    text@ja: 決定", "    text@ko: 확인", "  …（4 行のうち 1 行。--limit で増やせます）", ""].join("\n"),
     );
   });
 
@@ -705,13 +705,13 @@ describe("query", () => {
   it("式や引数の誤りは終了コード 2 で、何が違うかを出す", async () => {
     const bad = await cli(["query"], ["--where", "nope = 1"]);
     expect(bad.code).toBe(2);
-    expect(bad.stderr).toContain('条件式の "nope" に当たる列がありません');
+    expect(bad.stderr).toContain('条件式の "nope" に対応する列がありません');
     const syntax = await cli(["query"], ["--where", "text@ko ="]);
     expect(syntax.code).toBe(2);
     expect(syntax.stderr).toContain("条件式の 10 文字目");
     expect((await cli(["query"], ["--languages", "xx"])).code).toBe(2);
-    expect((await cli(["query"], ["--resources", "nope/**"])).stderr).toContain("--resources に合うリソースがありません");
-    expect((await cli(["query"], ["--format", "xlsx"])).stderr).toContain("--format は csv か tsv");
+    expect((await cli(["query"], ["--resources", "nope/**"])).stderr).toContain("--resources に一致するリソースがありません");
+    expect((await cli(["query"], ["--format", "xlsx"])).stderr).toContain("--format には csv か tsv");
     expect((await cli(["query"], ["--out", "x.csv"])).stderr).toContain("--format csv か --format tsv と一緒に");
     expect((await cli(["query", "--json"], ["--format", "csv"])).code).toBe(2);
     expect((await cli(["query"], ["--limit", "-1"])).code).toBe(2);
@@ -761,7 +761,7 @@ describe("glossary", () => {
   it("--find だけ、知らない言語は、使い方の誤りとして終了コード 2 で終わる", async () => {
     const onlyFind = await cli(["glossary", "--find", "薬草"]);
     expect(onlyFind.code).toBe(2);
-    expect(onlyFind.stderr).toContain("--find と --language は、一緒に指定してください");
+    expect(onlyFind.stderr).toContain("--find と --language は一緒に指定してください");
     const unknown = await cli(["glossary", "--find", "薬草", "--language", "fr"]);
     expect(unknown.code).toBe(2);
     expect(unknown.stderr).toContain("fr");

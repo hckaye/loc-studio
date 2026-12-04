@@ -78,7 +78,7 @@ export async function readProjectLocal(projectRoot: string): Promise<ProjectLoca
   try {
     parsed = JSON.parse(text.replace(/^\uFEFF/, ""));
   } catch (err) {
-    throw new Error(`プロジェクトのローカル設定 ${file} を JSON として読めませんでした: ${errorMessage(err)} ファイルを直すか、使わないなら消してください。`);
+    throw new Error(`プロジェクトのローカル設定 ${file} を JSON として読めませんでした: ${errorMessage(err)} ファイルを修正するか、不要なら削除してください。`);
   }
   if (!isPlainObject(parsed)) {
     throw new Error(`プロジェクトのローカル設定 ${file} は、JSON のオブジェクト（{ "settings": …, "pluginSettings": …, "project": … }）にしてください。`);
@@ -102,7 +102,7 @@ export async function readProjectLocal(projectRoot: string): Promise<ProjectLoca
   const trustKeys = Object.keys(settings).filter(isTrustKey);
   if (trustKeys.length > 0) {
     local.warnings.push(
-      `プロジェクトのローカル設定 ${file} の settings の ${trustKeys.map((k) => `"${k}"`).join(", ")} は使いません（プラグインと設定の信頼は、個人の設定フォルダにだけ記録します）。この行を消してください。`,
+      `プロジェクトのローカル設定 ${file} の settings の ${trustKeys.map((k) => `"${k}"`).join(", ")} は使いません（プラグインと設定の信頼は、個人の設定フォルダにだけ記録します）。この行を削除してください。`,
     );
   }
   for (const [k, v] of Object.entries(settings)) if (!isTrustKey(k)) local.settings[k] = v;
@@ -167,25 +167,25 @@ export function projectLocalCandidate(local: ProjectLocal): PluginCandidate | un
     secrets: Object.fromEntries(secrets.map((k) => [k, digest(local.settings[k] as string)])),
   };
   const summary: SummaryRow[] = [
-    { label: "このファイル", value: `この PC だけの上書きです（${PROJECT_LOCAL_JSON}）。プロジェクトの設定より優先して使います` },
+    { label: "このファイル", value: `この PC だけの上書きです（${PROJECT_LOCAL_JSON}）。プロジェクトの設定より優先されます` },
     // null（そのキーを省略したことにする）は、要約では「既定に戻す」と出す。
     ...summarizeInfra(Object.fromEntries(Object.entries(infra).filter(([, v]) => v !== null)), env),
     ...Object.entries(infra)
       .filter(([, v]) => v === null)
-      .map(([k]) => ({ label: escapeControls(k), value: "プロジェクトの設定を使わず、省略したときの動きにします" })),
+      .map(([k]) => ({ label: escapeControls(k), value: "プロジェクトの設定を使わず、省略時の動作にします" })),
     ...pluginNames.map((n) => ({
-      label: escapeControls(`プラグインの設定の上書き（${n}）`),
+      label: escapeControls(`プラグイン設定の上書き（${n}）`),
       value: escapeControls(
         Object.entries(local.pluginSettings[n]!)
           .map(([k, v]) => `${k} = ${JSON.stringify(v)}`)
           .join("、"),
       ),
-      note: "プラグインは、この値を読んで動きを変えます",
+      note: "プラグインはこの値を読み取って動作を変えます",
     })),
     ...secrets.map((k) => ({
       label: "秘密情報",
       value: escapeControls(k.slice("secrets.".length)),
-      note: "値は表示しません。個人の設定フォルダにこの名前の値がなければ、プラグインはこのファイルの値を、設定の接続先へ送ることがあります",
+      note: "値は表示しません。個人の設定フォルダにこの名前の値がなければ、プラグインはこのファイルの値を設定の接続先へ送ることがあります",
     })),
   ];
   return { kind: "settings", path: local.file, layer: "project", hash: digest(stableStringify(hashed)), files: [local.file], summary };

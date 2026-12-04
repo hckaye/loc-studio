@@ -24,7 +24,7 @@ const requireKey = (v: unknown, what: string): string => {
 
 /** 呼び出しの引数を、フォーマットに渡す Change にする。 */
 function toChanges(ctx: WsContext, raw: unknown): Change[] {
-  if (!Array.isArray(raw) || raw.length === 0) throw new ApiError("invalid", "changes は、1 つ以上の変更の配列で指定してください。");
+  if (!Array.isArray(raw) || raw.length === 0) throw new ApiError("invalid", "changes は 1 つ以上の変更の配列で指定してください。");
   if (raw.length > MAX_CHANGES) throw new ApiError("invalid", `changes は ${MAX_CHANGES} 個までにしてください。`);
   return raw.map((c: EntryChange, i): Change => {
     const where = `changes[${i}]`;
@@ -53,11 +53,11 @@ function toChanges(ctx: WsContext, raw: unknown): Change[] {
       case "rename": {
         const key = requireKey(c.key, `${where}.key`);
         const newKey = requireKey(c.newKey, `${where}.newKey`);
-        if (key === newKey) throw new ApiError("invalid", `${where}: 新しいキーが、いまのキーと同じです。`);
+        if (key === newKey) throw new ApiError("invalid", `${where}: 新しいキーが現在のキーと同じです。`);
         return { type: "rename", key, newKey };
       }
       default:
-        throw new ApiError("invalid", `${where}.type は add / remove / rename のどれかにしてください（"${String((c as { type?: unknown }).type)}"）。`);
+        throw new ApiError("invalid", `${where}.type は add / remove / rename のいずれかにしてください（"${String((c as { type?: unknown }).type)}"）。`);
     }
   });
 }
@@ -103,13 +103,13 @@ export async function editEntries(ctx: WsContext, params: { resourceId: string; 
         out = fresh.format.apply(fresh.bytes, changes, fctx);
         parsed = fresh.format.parse(out, fctx);
       } catch (err) {
-        throw new ApiError("failed", `リソース ${resource.path} の行を変えられませんでした（フォーマット "${fresh.format.id}"）: ${errorText(err)}`);
+        throw new ApiError("failed", `リソース ${resource.path} の行を変更できませんでした（フォーマット "${fresh.format.id}"）: ${errorText(err)}`);
       }
       // フォーマットが変更を黙って無視していたら、書かずに失敗にする。
       const want = expectedKeys(fresh.document.entries.map((e) => e.key), changes);
       const got = parsed.entries.map((e) => e.key);
       if (want.length !== got.length || want.some((k, i) => k !== got[i])) {
-        throw new ApiError("failed", `フォーマット "${fresh.format.id}" は、行の追加・削除・キーの変更に対応していません（変更が反映されませんでした）。リソース ${resource.path} は変えていません。`);
+        throw new ApiError("failed", `フォーマット "${fresh.format.id}" は、行の追加・削除・キーの変更に対応していません（変更が反映されませんでした）。リソース ${resource.path} は変更していません。`);
       }
       await runBefore(ctx, event);
       if ((await writeResource(ctx, resource, out, fresh.revision, attempt)) === "retry") continue;
@@ -197,10 +197,10 @@ export async function createResource(ctx: WsContext, params: { path: string }): 
   if (typeof resourcePath !== "string" || resourcePath.trim() === "") throw new ApiError("invalid", "path（リソースの場所）を指定してください。");
   // ツリーの実装にかかわらず、上の階層に出る書き方（".." など）は受け付けない。
   if (/^[\\/]|^[A-Za-z]:|\\/.test(resourcePath) || resourcePath.split("/").some((p) => p === "" || p === "." || p === "..")) {
-    throw new ApiError("invalid", `リソースの場所は、区切りが "/" の相対的な書き方で指定してください（".." は使えません）: ${resourcePath}`);
+    throw new ApiError("invalid", `リソースの場所は、区切りが "/" の相対パスで指定してください（".." は使えません）: ${resourcePath}`);
   }
   // 見えるリソースを絞られた利用者は、見える場所にだけ作れる。
-  if (!resourceVisible(resourcePath)) throw new ApiError("forbidden", `${resourcePath} は、あなたの役割では作れない場所です。`);
+  if (!resourceVisible(resourcePath)) throw new ApiError("forbidden", `${resourcePath} は、あなたの役割では作成できない場所です。`);
   if ((await ctx.docs.allResources()).some((r) => r.id === resourcePath || r.path === resourcePath)) {
     throw new ApiError("conflict", `リソース ${resourcePath} はすでにあります。`);
   }
@@ -217,7 +217,7 @@ export async function createResource(ctx: WsContext, params: { path: string }): 
   try {
     resource = await ctx.project.createResource(resourcePath, data);
   } catch (err) {
-    throw new ApiError("failed", `リソース ${resourcePath} を作れませんでした: ${errorText(err)}`);
+    throw new ApiError("failed", `リソース ${resourcePath} を作成できませんでした: ${errorText(err)}`);
   }
   await ctx.docs.refreshTree();
   ctx.bump();

@@ -76,12 +76,12 @@ describe("独自描画", () => {
       </div>,
     );
     const a = await screen.findByTestId("a");
-    await waitFor(() => expect(within(a).getByLabelText(/独自描画の失敗/)).toBeTruthy());
-    expect(tipText(within(a).getByLabelText(/独自描画の失敗/))).toContain("boom");
+    await waitFor(() => expect(within(a).getByLabelText(/独自描画エラー/)).toBeTruthy());
+    expect(tipText(within(a).getByLabelText(/独自描画エラー/))).toContain("boom");
     expect(a.textContent).toContain("v1");
     const b = screen.getByTestId("b");
-    await waitFor(() => expect(within(b).getByLabelText(/独自描画の失敗/)).toBeTruthy());
-    expect(tipText(within(b).getByLabelText(/独自描画の失敗/))).toContain("404");
+    await waitFor(() => expect(within(b).getByLabelText(/独自描画エラー/)).toBeTruthy());
+    expect(tipText(within(b).getByLabelText(/独自描画エラー/))).toContain("404");
     expect(screen.getByTestId("c").textContent).toBe("ok");
     void container;
   });

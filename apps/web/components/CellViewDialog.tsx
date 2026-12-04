@@ -133,8 +133,8 @@ export function CellViewDialog(props: CellViewDialogProps) {
           // 言語ごとの列: カードの言語、開いたセルの言語の基にする言語、開いたセルの言語の順で決める。
           const id = card.language ?? (card.basedOn ? language?.basedOn : language?.id);
           const lang = id !== undefined ? info.languages.find((l) => l.id === id) : undefined;
-          if (!lang) return [{ ...base, title: title(undefined), missing: card.basedOn && language ? "この言語には、基になる言語がありません。" : "出す言語が決まりません（カードに language を書いてください）。" }];
-          if (!columnAppliesTo(column, lang.id)) return [{ ...base, language: lang, title: title(lang), missing: "この言語には、この列がありません。" }];
+          if (!lang) return [{ ...base, title: title(undefined), missing: card.basedOn && language ? "この言語には基準言語がありません。" : "表示言語が未指定です（カードに language を指定してください）。" }];
+          if (!columnAppliesTo(column, lang.id)) return [{ ...base, language: lang, title: title(lang), missing: "この言語にはこの列がありません。" }];
           return [{ ...base, language: lang, title: title(lang), cell: detail?.cells[cellIdOf(column, lang.id)] }];
         }),
       )
@@ -202,7 +202,7 @@ export function CellViewDialog(props: CellViewDialogProps) {
     </span>
   );
   const editButton = props.onEdit && (
-    <button type="button" className="btn" onClick={() => props.onEdit!(index)} title="この言語の本文を、編集画面で開く">
+    <button type="button" className="btn" onClick={() => props.onEdit!(index)} title="この言語の本文を編集画面で開く">
       本文を編集
     </button>
   );
@@ -295,7 +295,7 @@ export function CellViewDialog(props: CellViewDialogProps) {
 
   if (typeof mode === "object" && "cards" in mode) {
     return (
-      <Dialog sizeKey="cell-cards" title={title} ariaLabel="値を並べて見る" className="edit-modal view-modal" onClose={props.onClose} headerExtra={nav} footer={<>{editButton}{closeButton}</>}>
+      <Dialog sizeKey="cell-cards" title={title} ariaLabel="値を並べて表示" className="edit-modal view-modal" onClose={props.onClose} headerExtra={nav} footer={<>{editButton}{closeButton}</>}>
         <div className="view-cards" data-view-value="">
           {!detail
             ? "読み込み中…"
@@ -362,7 +362,7 @@ export function CellViewDialog(props: CellViewDialogProps) {
 
   if (typeof mode === "object") {
     return (
-      <Dialog sizeKey="cell-custom" title={title} ariaLabel="セルの独自の表示" className="edit-modal view-modal" onClose={props.onClose} headerExtra={nav} footer={<>{editButton}{closeButton}</>}>
+      <Dialog sizeKey="cell-custom" title={title} ariaLabel="カスタム表示" className="edit-modal view-modal" onClose={props.onClose} headerExtra={nav} footer={<>{editButton}{closeButton}</>}>
         <div className="view-custom" data-view-value="">
           {!detail ? "読み込み中…" : rendered(mode.renderer, plain)}
         </div>
@@ -372,11 +372,11 @@ export function CellViewDialog(props: CellViewDialogProps) {
 
   const option = findOption(col, cell?.value);
   return (
-    <Dialog sizeKey="cell-view" title={title} ariaLabel="値を見比べる" className="edit-modal view-modal" onClose={props.onClose} headerExtra={nav} footer={<>{editButton}{closeButton}</>}>
+    <Dialog sizeKey="cell-view" title={title} ariaLabel="値を比較" className="edit-modal view-modal" onClose={props.onClose} headerExtra={nav} footer={<>{editButton}{closeButton}</>}>
       <div className="edit-body">
         <section className="edit-refs" aria-label="参照">
           <h3 className="pane-title">参照</h3>
-          {language && language.basedOn === undefined && <p className="muted small">この言語は原文です（基になる言語はありません）。</p>}
+          {language && language.basedOn === undefined && <p className="muted small">この言語は原文です（基準言語なし）。</p>}
           {refItems.map((item) => (
             <div className="ref-block" key={item.key} {...(item.base ? { "data-base": "" } : {})}>
               <div className="ref-label">

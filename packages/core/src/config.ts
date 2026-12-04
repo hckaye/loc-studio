@@ -125,7 +125,7 @@ export async function loadProjectConfig(projectRoot: string, opts?: LoadProjectC
   if (opts?.projectLocal === false) {
     local = emptyProjectLocal(root);
     if (existsSync(local.file)) {
-      local.warnings.push(`プロジェクトのローカル設定 ${local.file} は、Web モードでは使いません。サーバーでは、設定は ${PROJECT_CONFIG_JSON}、秘密情報は環境変数に書いてください。`);
+      local.warnings.push(`プロジェクトのローカル設定 ${local.file} は Web モードでは使いません。サーバーでは、設定は ${PROJECT_CONFIG_JSON} に、秘密情報は環境変数に設定してください。`);
     }
   } else {
     local = await readProjectLocal(root);
@@ -158,7 +158,7 @@ export async function loadProjectConfig(projectRoot: string, opts?: LoadProjectC
         }
       }
     } catch (err) {
-      codeError = `コードの設定 ${codePath} を確かめられませんでした: ${errorMessage(err)}`;
+      codeError = `コードの設定 ${codePath} を確認できませんでした: ${errorMessage(err)}`;
       loadCode = false;
     }
   }
@@ -193,7 +193,7 @@ export async function loadProjectConfig(projectRoot: string, opts?: LoadProjectC
   if (untrustedSettings) {
     const candidates = [untrustedSettings, ...(untrustedLocal ? [untrustedLocal] : []), ...(untrustedCode ? [untrustedCode] : [])];
     throw new UntrustedConfigError(
-      `プロジェクトの設定ファイル ${jsonPath} の基盤の項目（共有 DB、ツリー、生成器など）を確認するまで、プロジェクトを開けません。${untrustedLocal ? ` プロジェクトのローカル設定 ${local.file} も確認が要ります。` : ""}${codeError ? ` ${codeError}` : ""}`,
+      `プロジェクトの設定ファイル ${jsonPath} の基盤の項目（共有 DB、ツリー、生成器など）を確認するまで、プロジェクトを開けません。${untrustedLocal ? ` プロジェクトのローカル設定 ${local.file} も確認が必要です。` : ""}${codeError ? ` ${codeError}` : ""}`,
       candidates,
       [],
     );
@@ -249,7 +249,7 @@ export function validateProjectConfig(config: unknown): string[] {
   const problems: string[] = [];
   const languages = config.languages;
   if (!Array.isArray(languages) || languages.length === 0) {
-    problems.push("languages には言語を 1 つ以上書いてください。");
+    problems.push("languages には言語を 1 つ以上指定してください。");
   } else {
     const ids = new Set<string>();
     const basedOn = new Map<string, string>();
@@ -270,7 +270,7 @@ export function validateProjectConfig(config: unknown): string[] {
         if (typeof lang.basedOn !== "string") problems.push(`言語 "${id}" の basedOn は文字列にしてください。`);
         else basedOn.set(id, lang.basedOn);
       }
-      if (lang.basedOnColumn !== undefined && typeof lang.basedOnColumn !== "string") problems.push(`言語 "${id}" の basedOnColumn は、列の ID（文字列）にしてください。`);
+      if (lang.basedOnColumn !== undefined && typeof lang.basedOnColumn !== "string") problems.push(`言語 "${id}" の basedOnColumn は列の ID（文字列）にしてください。`);
     });
     for (const [id, base] of basedOn) {
       if (!ids.has(base)) problems.push(`言語 "${id}" の basedOn "${base}" という言語はありません。`);
@@ -299,7 +299,7 @@ export function validateProjectConfig(config: unknown): string[] {
       problems.push("pluginDirs は文字列の配列にしてください。");
     }
   }
-  for (const key of ["formats", "syntaxes", "columns", "actions", "validators", "hooks", "glossaries"]) {
+  for (const key of ["formats", "syntaxes", "columns", "actions", "validators", "hooks", "glossaries", "filters"]) {
     if (config[key] !== undefined && !Array.isArray(config[key])) problems.push(`${key} は配列にしてください。`);
   }
   return problems;

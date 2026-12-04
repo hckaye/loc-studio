@@ -60,7 +60,7 @@ export function TextMarks({ cell, me }: { cell: CellInfo | undefined; me?: strin
         </Tip>
       )}
       {cell.needsRecheck && (
-        <Tip className="mark mark-recheck" content="基になる言語の本文が変わりました（要確認）" label="要確認">
+        <Tip className="mark mark-recheck" content="基準言語の本文が変更されました（要確認）" label="要確認">
           ↻
         </Tip>
       )}
@@ -217,7 +217,7 @@ const CellBody = memo(function CellBody({ info, row, gc, editing, handlers, acti
         <>
           <span className="cell-key">{row.key}</span>
           {row.term && (
-            <span className="term-badge" title="この行は用語です（用語集の 1 語）">
+            <span className="term-badge" title="用語集に登録された用語">
               用語
             </span>
           )}
@@ -301,9 +301,9 @@ const CellBody = memo(function CellBody({ info, row, gc, editing, handlers, acti
       const label = state === "fresh" ? "最新" : state === "stale" ? "変更あり" : "未生成";
       const title =
         state === "fresh"
-          ? "生成結果: 最新（いまの本文から生成した結果です）"
+          ? "生成結果: 最新（現在の本文から生成済み）"
           : state === "stale"
-            ? "生成結果: 変更あり（生成のあとで、元の本文や設定が変わりました。生成し直すと、最新になります）"
+            ? "生成結果: 変更あり（生成後に本文や設定が変更されました。再生成で最新になります）"
             : "生成結果: 未生成";
       // 選択式の生成列（判定など）は、選択肢の色と表示名で出す。
       const option = findOption(gc.col, cell?.value);
@@ -391,7 +391,7 @@ const CellBody = memo(function CellBody({ info, row, gc, editing, handlers, acti
           </span>
           {cell?.error && (
             <span className="marks">
-              <Tip className="mark mark-error" content={cell.error} label={`計算できませんでした: ${cell.error}`}>
+              <Tip className="mark mark-error" content={cell.error} label={`計算エラー: ${cell.error}`}>
                 !
               </Tip>
             </span>

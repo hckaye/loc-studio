@@ -157,12 +157,12 @@ export function NewProject({ initialPath = "", onCancel, onCreated, onOpenExisti
 
   // 画面で分かる誤り（サーバーでも確かめるが、押す前に伝える）。
   const problems: string[] = [];
-  if (trimmedPath === "") problems.push("プロジェクトのフォルダを入力してください。");
-  if (name.trim() === "") problems.push("プロジェクトの名前を入力してください。");
+  if (trimmedPath === "") problems.push("プロジェクトフォルダを指定してください。");
+  if (name.trim() === "") problems.push("プロジェクト名を入力してください。");
   const ids = languages.map((l) => l.id.trim());
-  if (ids.some((id) => id === "")) problems.push("言語の ID が空の行があります。");
+  if (ids.some((id) => id === "")) problems.push("言語 ID が空の行があります。");
   const duplicate = ids.find((id, i) => id !== "" && ids.indexOf(id) !== i);
-  if (duplicate !== undefined) problems.push(`言語の ID "${duplicate}" が重複しています。`);
+  if (duplicate !== undefined) problems.push(`言語 ID "${duplicate}" が重複しています。`);
   if (hasFiles && reference) {
     const used = new Map<string, string>([[key, "キー"]]);
     for (const l of languages) {
@@ -170,13 +170,13 @@ export function NewProject({ initialPath = "", onCancel, onCreated, onOpenExisti
       if (h === "") continue;
       const other = used.get(h);
       if (other !== undefined) {
-        problems.push(`列「${h}」を、${other}と言語 "${l.id.trim()}" の本文の両方に選んでいます。`);
+        problems.push(`列「${h}」が${other}と言語 "${l.id.trim()}" の本文で重複しています。`);
         break;
       }
       used.set(h, `言語 "${l.id.trim()}" の本文`);
     }
   }
-  if (!hasFiles && makeFirst && firstResource.trim() === "") problems.push("最初のファイルの場所を入力してください。");
+  if (!hasFiles && makeFirst && firstResource.trim() === "") problems.push("最初のファイルパスを入力してください。");
   const alreadyProject = folder?.configFile !== undefined;
   const disabled = busy || inspecting || alreadyProject || folderError !== null || problems.length > 0;
 
@@ -234,7 +234,7 @@ export function NewProject({ initialPath = "", onCancel, onCreated, onOpenExisti
           <span className="logo" aria-hidden="true">
             ◧
           </span>{" "}
-          新しいプロジェクトを作る
+          新しいプロジェクトを作成
         </h1>
         <form
           className="new-project-form"
@@ -248,7 +248,7 @@ export function NewProject({ initialPath = "", onCancel, onCreated, onOpenExisti
               1. フォルダ
             </h2>
             <label htmlFor="new-project-path" className="field-label">
-              プロジェクトを置くフォルダ。翻訳のテキスト（CSV / TSV）のあるフォルダか、これから作るフォルダを指定します。
+              プロジェクトフォルダ（翻訳テキストの CSV / TSV があるフォルダ、または新規作成するパス）
             </label>
             <div className="row">
               <input
@@ -256,34 +256,34 @@ export function NewProject({ initialPath = "", onCancel, onCreated, onOpenExisti
                 className="input mono grow"
                 value={path}
                 onChange={(e) => changePath(e.target.value)}
-                placeholder="プロジェクトのフォルダの絶対パス"
+                placeholder="プロジェクトフォルダの絶対パス"
                 autoFocus
               />
               {canPick && (
                 <button type="button" className="btn" onClick={() => void pick()}>
-                  フォルダを選ぶ…
+                  フォルダを選択…
                 </button>
               )}
             </div>
             <div className="new-project-status" role="status" aria-live="polite">
-              {inspecting && <span className="muted small">フォルダを確かめています…</span>}
+              {inspecting && <span className="muted small">フォルダを確認中…</span>}
               {folderError && <span className="hint-error">{folderError}</span>}
-              {folder && !folder.exists && <span className="muted small">このフォルダはまだありません。プロジェクトを作るときに、一緒に作ります。</span>}
+              {folder && !folder.exists && <span className="muted small">存在しないフォルダです。作成時に自動で生成されます。</span>}
               {folder && folder.exists && alreadyProject && (
                 <span className="hint-error">
-                  このフォルダには、すでにプロジェクトがあります（{folder.configFile}）。{" "}
+                  このフォルダには既存のプロジェクトがあります（{folder.configFile}）。{" "}
                   <button type="button" className="btn small" onClick={() => onOpenExisting(folder.root)}>
                     このプロジェクトを開く
                   </button>
                 </span>
               )}
-              {folder && folder.exists && !alreadyProject && !hasFiles && <span className="muted small">CSV / TSV のないフォルダです。最初のファイルを一緒に作れます。</span>}
+              {folder && folder.exists && !alreadyProject && !hasFiles && <span className="muted small">CSV / TSV ファイルはありません。最初のファイルを一緒に作成できます。</span>}
               {folder && folder.exists && !alreadyProject && hasFiles && (
-                <span className="muted small">CSV / TSV が {folder.totalResources} 個あります。下の「3. すでにあるファイルの列」で、キーと本文の列を選んでください。</span>
+                <span className="muted small">CSV / TSV ファイルが {folder.totalResources} 件見つかりました。下の「3. 既存ファイルの列マッピング」でキーと本文の列を指定してください。</span>
               )}
             </div>
             <label htmlFor="new-project-name" className="field-label">
-              プロジェクトの名前
+              プロジェクト名
             </label>
             <input
               id="new-project-name"
@@ -301,7 +301,7 @@ export function NewProject({ initialPath = "", onCancel, onCreated, onOpenExisti
               2. 言語
             </h2>
             <p className="muted small">
-              翻訳する言語を並べます。ID は、ファイルの列やコマンドで使う短い名前です（半角の英数字と - _）。原文に選んだ言語をもとに、ほかの言語を翻訳します。あとから、設定ファイル（loc-studio.project.json）の languages で足せます。
+              翻訳対象の言語を設定します。ID はファイル列やコマンドで使う識別子（半角英数字・-・_）です。原文に選んだ言語が他の言語の基準になります（後から設定画面や loc-studio.project.json で追加・変更できます）。
             </p>
             <table className="table new-project-languages">
               <thead>
@@ -325,8 +325,8 @@ export function NewProject({ initialPath = "", onCancel, onCreated, onOpenExisti
                       <input className="input small" aria-label={`${i + 1} 番目の言語の表示名`} value={l.label} onChange={(e) => updateLanguage(l.n, { label: e.target.value })} placeholder="日本語" />
                     </td>
                     <td>
-                      <button type="button" className="btn small ghost" aria-label={`${i + 1} 番目の言語を外す`} disabled={languages.length <= 1} onClick={() => removeLanguage(l.n)}>
-                        外す
+                      <button type="button" className="btn small ghost" aria-label={`${i + 1} 番目の言語を削除`} disabled={languages.length <= 1} onClick={() => removeLanguage(l.n)}>
+                        削除
                       </button>
                     </td>
                   </tr>
@@ -335,7 +335,7 @@ export function NewProject({ initialPath = "", onCancel, onCreated, onOpenExisti
             </table>
             <div>
               <button type="button" className="btn small" onClick={addLanguage}>
-                言語を足す
+                言語を追加
               </button>
             </div>
           </section>
@@ -343,10 +343,10 @@ export function NewProject({ initialPath = "", onCancel, onCreated, onOpenExisti
           {hasFiles ? (
             <section className="new-project-section" aria-labelledby="np-files">
               <h2 className="section-title" id="np-files">
-                3. すでにあるファイルの列
+                3. 既存ファイルの列マッピング
               </h2>
               <label htmlFor="new-project-encoding" className="field-label">
-                ファイルの文字コード
+                文字コード
               </label>
               <select id="new-project-encoding" className="input" value={encoding} onChange={(e) => setEncoding(e.target.value)}>
                 {ENCODINGS.map((e) => (
@@ -358,22 +358,22 @@ export function NewProject({ initialPath = "", onCancel, onCreated, onOpenExisti
               {reference ? (
                 <>
                   <p className="muted small">
-                    <span className="mono">{reference.path}</span> の見出しから選びます。本文の列がまだない言語は「（列なし）」のままにすると、最初に本文を書いたときに、言語の ID を見出しにした列を足します。
+                    <span className="mono">{reference.path}</span> のヘッダーから選択します。「（列なし）」にした言語は、初回編集時に言語 ID の列が自動追加されます。
                   </p>
                   <label htmlFor="new-project-key" className="field-label">
-                    キーの列（行を見分ける ID の列）
+                    キー列（行を識別する ID 列）
                   </label>
                   <select id="new-project-key" className="input" value={key} onChange={(e) => setKeyHeader(e.target.value)}>
                     {headers.map((h, i) => (
                       <option key={`${i}:${h}`} value={h}>
-                        {h === "" ? "（見出しなし）" : h}
+                        {h === "" ? "（ヘッダーなし）" : h}
                       </option>
                     ))}
                   </select>
                   {languages.map((l, i) => (
                     <div key={l.n} className="new-project-map">
                       <label htmlFor={`new-project-text-${l.n}`} className="field-label">
-                        {l.label.trim() || l.id.trim() || `${i + 1} 番目の言語`} の本文の列
+                        {l.label.trim() || l.id.trim() || `${i + 1} 番目の言語`} の本文列
                       </label>
                       <select id={`new-project-text-${l.n}`} className="input" value={headerOf(l)} onChange={(e) => setChosen((c) => ({ ...c, [l.n]: e.target.value }))}>
                         <option value="">（列なし）</option>
@@ -389,17 +389,17 @@ export function NewProject({ initialPath = "", onCancel, onCreated, onOpenExisti
                   ))}
                   {different.length > 0 && (
                     <p className="muted small">
-                      見出しの並びが違うファイルが {different.length} 個あります（{different.slice(0, 3).map((r) => r.path).join("、")}
-                      {different.length > 3 ? " ほか" : ""}）。同じ名前の列があれば、そのファイルでも同じ対応で読みます。
+                      ヘッダー構成が異なるファイルが {different.length} 件あります（{different.slice(0, 3).map((r) => r.path).join("、")}
+                      {different.length > 3 ? " ほか" : ""}）。同名の列がある場合は同じマッピングで読み込まれます。
                     </p>
                   )}
                 </>
               ) : (
-                <p className="hint-error">ファイルの見出しを読めませんでした。文字コードを選び直してください。</p>
+                <p className="hint-error">ファイルのヘッダーを読み込めませんでした。文字コードを変更して再試行してください。</p>
               )}
               {unreadable.length > 0 && (
                 <p className="hint-error">
-                  読めなかったファイルが {unreadable.length} 個あります: <span className="mono">{unreadable[0]!.path}</span>（{unreadable[0]!.error}）
+                  読み込めなかったファイルが {unreadable.length} 件あります: <span className="mono">{unreadable[0]!.path}</span>（{unreadable[0]!.error}）
                 </p>
               )}
             </section>
@@ -410,37 +410,37 @@ export function NewProject({ initialPath = "", onCancel, onCreated, onOpenExisti
               </h2>
               <label className="check">
                 <input type="checkbox" checked={makeFirst} onChange={(e) => setMakeFirst(e.target.checked)} />
-                <span>テキストを入れる最初のファイルを作る</span>
+                <span>最初のテキストファイルを作成する</span>
               </label>
               <label htmlFor="new-project-first" className="field-label">
-                ファイルの場所（プロジェクトのフォルダからの相対パス。.csv か .tsv）
+                ファイルパス（プロジェクトフォルダからの相対パス。.csv または .tsv）
               </label>
               <input id="new-project-first" className="input mono" value={firstResource} disabled={!makeFirst} onChange={(e) => setFirstResource(e.target.value)} />
-              <p className="muted small">キーの列と、言語ごとの本文の列だけがある、行のないファイルを作ります。ファイルは、あとから足せます。</p>
+              <p className="muted small">キー列と各言語の本文列のみを持つ空ファイルを作成します（ファイルは後から追加できます）。</p>
             </section>
           )}
 
           <section className="new-project-section" aria-labelledby="np-options">
             <h2 className="section-title" id="np-options">
-              4. 使う機能
+              4. 有効にする機能
             </h2>
             <label className="check">
               <input type="checkbox" checked={statusColumn} onChange={(e) => setStatusColumn(e.target.checked)} />
-              <span>進捗の列を付ける（未着手、作業中、確定）</span>
+              <span>進捗列（未着手 / 作業中 / 確定）</span>
             </label>
             <label className="check">
               <input type="checkbox" checked={reviewColumn} onChange={(e) => setReviewColumn(e.target.checked)} />
-              <span>レビューの列を付ける（未レビュー、レビュー中、差し戻し、承認）</span>
+              <span>レビュー列（未レビュー / レビュー中 / 差し戻し / 承認）</span>
             </label>
             <label className="check">
               <input type="checkbox" checked={whitespaceValidator} onChange={(e) => setWhitespaceValidator(e.target.checked)} />
-              <span>空白の検証を付ける（前後の空白、連続した半角スペース）</span>
+              <span>空白チェック（前後の空白・連続半角スペース）</span>
             </label>
             <label className="check">
               <input type="checkbox" checked={untranslatedValidator} onChange={(e) => setUntranslatedValidator(e.target.checked)} />
-              <span>未翻訳の検証を付ける（訳文が空、原文と同じ）</span>
+              <span>未翻訳チェック（空欄・原文と同一）</span>
             </label>
-            <p className="muted small">ここで選んだ内容は、プロジェクトの設定ファイル（loc-studio.project.json）に書かれます。列、選択肢の名前、検証の規則は、あとからそのファイルで変えられます。</p>
+            <p className="muted small">ここで選択した内容は loc-studio.project.json に保存され、後から設定画面や設定ファイルで変更できます。</p>
           </section>
 
           {problems.length > 0 && trimmedPath !== "" && (
@@ -459,7 +459,7 @@ export function NewProject({ initialPath = "", onCancel, onCreated, onOpenExisti
             </button>
             <span className="grow" />
             <button type="submit" className="btn primary" disabled={disabled}>
-              {busy ? "作っています…" : "プロジェクトを作る"}
+              {busy ? "作成中…" : "プロジェクトを作成"}
             </button>
           </div>
         </form>

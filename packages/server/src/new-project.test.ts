@@ -212,14 +212,14 @@ describe("buildProjectConfig（雛形の設定）", () => {
     await bad({ languages: [{ id: "ja jp" }] }, '言語の ID "ja jp" は使えません');
     await bad({ languages: [{ id: "日本語" }] }, "半角の英数字で始め");
     await bad({ languages: [{ id: "ja@x" }] }, "使えません");
-    await bad({ languages: [{ id: "any" }] }, "どれかの言語");
+    await bad({ languages: [{ id: "any" }] }, "いずれかの言語");
     await bad({ languages: [{ id: "ALL" }] }, "すべての言語");
     await bad({ languages: [{ id: "ja" }, { id: "ja" }] }, '言語の ID "ja" が重複しています');
-    await bad({ languages: [{ id: "ja", basedOn: "ja" }] }, "その言語自身は指定できません");
-    await bad({ languages: [{ id: "ja", basedOn: "fr" }] }, '翻訳元 "fr" という言語はありません');
+    await bad({ languages: [{ id: "ja", basedOn: "ja" }] }, "基準言語に自身は指定できません");
+    await bad({ languages: [{ id: "ja", basedOn: "fr" }] }, '基準言語 "fr" という言語はありません');
     await bad({ languages: [{ id: "a", basedOn: "b" }, { id: "b", basedOn: "a" }] }, "循環");
     await bad({ mapping: { text: { fr: "FR" } } }, '"fr" という言語はありません');
-    await bad({ mapping: { key: "ID", text: { ja: "ID" } } }, "列「ID」を、キーと言語 \"ja\" の本文の両方に使っています");
+    await bad({ mapping: { key: "ID", text: { ja: "ID" } } }, "列「ID」をキーと言語 \"ja\" の本文の両方に使っています");
     await bad({ mapping: { text: { ja: "T", en: "T" } } }, "列「T」を");
     await bad({ mapping: { encoding: "euc-jp" } }, "文字コード");
   });
@@ -343,9 +343,9 @@ describe("createProject（設定ファイルを書く）", () => {
   it("入力が誤っていたら、フォルダも設定ファイルも作らない", async () => {
     const root = path.join(tmp, "invalid");
     await rejects(() => createProject(input(root, { languages: [{ id: "ja" }, { id: "ja" }] })), "invalid", "重複");
-    await rejects(() => createProject(input(root, { firstResource: "../out.csv" })), "invalid", "相対的な書き方");
-    await rejects(() => createProject(input(root, { firstResource: "C:/x.csv" })), "invalid", "相対的な書き方");
-    await rejects(() => createProject(input(root, { firstResource: "text\\main.csv" })), "invalid", "相対的な書き方");
+    await rejects(() => createProject(input(root, { firstResource: "../out.csv" })), "invalid", "相対パス");
+    await rejects(() => createProject(input(root, { firstResource: "C:/x.csv" })), "invalid", "相対パス");
+    await rejects(() => createProject(input(root, { firstResource: "text\\main.csv" })), "invalid", "相対パス");
     await rejects(() => createProject(input(root, { firstResource: "text/main.txt" })), "invalid", ".csv か .tsv");
     await rejects(() => createProject(input("relative")), "invalid", "絶対パス");
     expect(await readdir(tmp)).toEqual(["user"]);

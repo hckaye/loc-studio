@@ -37,7 +37,7 @@ function ensurePluginsDir(): void {
   try {
     mkdirSync(pluginsDir(), { recursive: true });
   } catch (err) {
-    console.warn(`プラグインフォルダを作れませんでした（${pluginsDir()}）: ${(err as Error).message}`);
+    console.warn(`プラグインフォルダを作成できませんでした（${pluginsDir()}）: ${(err as Error).message}`);
   }
 }
 
@@ -74,7 +74,7 @@ async function openFolder(target: string, create: boolean): Promise<void> {
     try {
       mkdirSync(target, { recursive: true });
     } catch (err) {
-      await dialog.showMessageBox({ type: "error", message: "フォルダを作れませんでした。", detail: `${target}\n${(err as Error).message}`, buttons: ["閉じる"] });
+      await dialog.showMessageBox({ type: "error", message: "フォルダを作成できませんでした。", detail: `${target}\n${(err as Error).message}`, buttons: ["閉じる"] });
       return;
     }
   }
@@ -83,7 +83,7 @@ async function openFolder(target: string, create: boolean): Promise<void> {
 }
 
 async function pickFolder(parent: BrowserWindow | undefined): Promise<string | null> {
-  const options = { title: "プロジェクトのフォルダを選ぶ", properties: ["openDirectory" as const] };
+  const options = { title: "プロジェクトフォルダを選択", properties: ["openDirectory" as const] };
   const result = parent ? await dialog.showOpenDialog(parent, options) : await dialog.showOpenDialog(options);
   return result.canceled || result.filePaths[0] === undefined ? null : result.filePaths[0];
 }
@@ -258,7 +258,7 @@ if (!app.requestSingleInstanceLock()) {
   process.on("uncaughtException", (err) => {
     console.error(safe(err.stack ?? err.message));
     stopServerSync();
-    dialog.showErrorBox("loc-studio", safe(`予期しないエラーが起きました。\n${err.stack ?? err.message}`));
+    dialog.showErrorBox("loc-studio", safe(`予期しないエラーが発生しました。\n${err.stack ?? err.message}`));
     app.exit(1);
   });
 

@@ -118,7 +118,7 @@ describe("プロジェクト設定への重ね方", () => {
     const err = await loadProjectConfig(tmp).catch((e: unknown) => e as Error);
     expect(err).toBeInstanceOf(Error);
     expect((err as Error).message).toContain(file());
-    expect((err as Error).message).toContain("languages には言語を 1 つ以上書いてください。");
+    expect((err as Error).message).toContain("languages には言語を 1 つ以上指定してください。");
   });
 
   it("ローカル設定だけでは、プロジェクトにならない", async () => {
@@ -139,7 +139,7 @@ describe("プロジェクト設定への重ね方", () => {
     expect(r.config.name).toBe("json");
     expect(r.fromLocal).toEqual([]);
     expect(r.local.settings).toEqual({});
-    expect(r.local.warnings).toEqual([`プロジェクトのローカル設定 ${file()} は、Web モードでは使いません。サーバーでは、設定は loc-studio.project.json、秘密情報は環境変数に書いてください。`]);
+    expect(r.local.warnings).toEqual([`プロジェクトのローカル設定 ${file()} は Web モードでは使いません。サーバーでは、設定は loc-studio.project.json に、秘密情報は環境変数に設定してください。`]);
     await local("{ 壊れている");
     expect((await loadProjectConfig(tmp, { projectLocal: false })).config.name).toBe("json");
     // ファイルがなければ、警告もない。
@@ -162,16 +162,16 @@ describe("信頼の確認（確認のモード）", () => {
     const infra = await candidate({ project: { storage: { path: "D:/mine/meta.db" } } });
     expect(infra).toMatchObject({ kind: "settings", path: file(), layer: "project", files: [file()] });
     expect(infra!.summary).toContainEqual({ label: "共有 DB の path", value: '"D:/mine/meta.db"' });
-    expect(infra!.summary![0]).toEqual({ label: "このファイル", value: "この PC だけの上書きです（loc-studio.local.json）。プロジェクトの設定より優先して使います" });
+    expect(infra!.summary![0]).toEqual({ label: "このファイル", value: "この PC だけの上書きです（loc-studio.local.json）。プロジェクトの設定より優先されます" });
 
     const env = await candidate({ project: { name: "${env:MY_NAME}" } });
     expect(env!.summary).toContainEqual({ label: "環境変数", value: "MY_NAME" });
 
     const plugin = await candidate({ pluginSettings: { "my-plugin": { max: 3, mode: "loose" } } });
-    expect(plugin!.summary).toContainEqual({ label: "プラグインの設定の上書き（my-plugin）", value: 'max = 3、mode = "loose"', note: "プラグインは、この値を読んで動きを変えます" });
+    expect(plugin!.summary).toContainEqual({ label: "プラグイン設定の上書き（my-plugin）", value: 'max = 3、mode = "loose"', note: "プラグインはこの値を読み取って動作を変えます" });
 
     const removed = await candidate({ project: { hooks: null } });
-    expect(removed!.summary).toContainEqual({ label: "hooks", value: "プロジェクトの設定を使わず、省略したときの動きにします" });
+    expect(removed!.summary).toContainEqual({ label: "hooks", value: "プロジェクトの設定を使わず、省略時の動作にします" });
   });
 
   it("秘密情報は、名前だけを要約に出す（値は、要約にもハッシュにもそのまま出さない）。値が変わると、ハッシュが変わる", async () => {

@@ -65,7 +65,7 @@ export function defaultRendererLoader(project: string): RendererLoader {
     if (!p) {
       p = (import(/* webpackIgnore: true */ /* turbopackIgnore: true */ /* @vite-ignore */ url) as Promise<{ default?: unknown }>).then((m) => {
         const mod = m.default as RendererModule | undefined;
-        if (!mod || typeof mod.render !== "function") throw new Error(`独自描画 "${id}" のモジュールに render がありません（default export を確かめてください）`);
+        if (!mod || typeof mod.render !== "function") throw new Error(`独自描画 "${id}" のモジュールに render がありません（default export を確認してください）`);
         return mod;
       });
       cache.set(url, p);
@@ -130,7 +130,7 @@ export function RenderedCell({ rendererId, ctx, fallback, className }: { rendere
 
   useEffect(() => {
     if (!env || hash === undefined) {
-      setFailure(`独自描画 "${rendererId}" は登録されていません`);
+      setFailure(`独自描画 "${rendererId}" は未登録です`);
       return;
     }
     let alive = true;
@@ -151,7 +151,7 @@ export function RenderedCell({ rendererId, ctx, fallback, className }: { rendere
         }
       })
       .catch((err: unknown) => {
-        if (alive) setFailure(`読み込めませんでした: ${err instanceof Error ? err.message : String(err)}`);
+        if (alive) setFailure(`読み込みに失敗しました: ${err instanceof Error ? err.message : String(err)}`);
       });
     return () => {
       alive = false;
@@ -167,7 +167,7 @@ export function RenderedCell({ rendererId, ctx, fallback, className }: { rendere
       <>
         {fallback}
         <span className="marks">
-          <Tip className="mark mark-error" content={failure} label={`独自描画の失敗: ${failure}`}>
+          <Tip className="mark mark-error" content={failure} label={`独自描画エラー: ${failure}`}>
             !
           </Tip>
         </span>

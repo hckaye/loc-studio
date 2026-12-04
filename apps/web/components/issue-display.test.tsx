@@ -66,8 +66,8 @@ const mode = (name: string) => screen.getByRole("button", { name });
 describe("検証の印（既定の出し方）", () => {
   it("印にカーソルを合わせると、すぐに、そのセルの指摘の全件が出る（重さを添える）。離すと消える", async () => {
     const { container } = await renderStudio();
-    expect(mode("検証の結果を、セルの印で表示").getAttribute("aria-pressed")).toBe("true");
-    expect(mode("検証の結果を、列で表示").getAttribute("aria-pressed")).toBe("false");
+    expect(mode("検証結果をアイコンで表示").getAttribute("aria-pressed")).toBe("true");
+    expect(mode("検証結果を列で表示").getAttribute("aria-pressed")).toBe("false");
     expect(headers(container)).not.toContain("検証");
     // いちばん重い問題の印を出す。
     const mark = within(container.querySelector<HTMLElement>('[data-row="1"]')!).getByLabelText("警告: 2 件");
@@ -82,8 +82,8 @@ describe("検証の印（既定の出し方）", () => {
 describe("検証の結果を、列で出す", () => {
   it("「列」にすると、言語ごとに「検証」の列を本文の右に足し、その言語のセルの指摘を文で出す。印は残す。選んだ出し方を、画面の状態として保存する", async () => {
     const { container, api } = await renderStudio();
-    fireEvent.click(mode("検証の結果を、列で表示"));
-    expect(mode("検証の結果を、列で表示").getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(mode("検証結果を列で表示"));
+    expect(mode("検証結果を列で表示").getAttribute("aria-pressed")).toBe("true");
     // 日本語（固定側の先頭の言語）: 本文、検証、状態…の順。
     const labels = headers(container);
     expect(labels.slice(labels.indexOf("本文"), labels.indexOf("本文") + 3)).toEqual(["本文", "検証", "状態"]);
@@ -97,7 +97,7 @@ describe("検証の結果を、列で出す", () => {
     expect(within(container.querySelector<HTMLElement>('[data-row="2"]')!).getByLabelText("エラー: 1 件")).toBeTruthy();
     await waitFor(() => expect(api.setUiState.mock.calls.some(([p]) => (p.state as { issueDisplay?: unknown } | null)?.issueDisplay === "column")).toBe(true));
     // 「印」に戻すと、列がなくなる。
-    fireEvent.click(mode("検証の結果を、セルの印で表示"));
+    fireEvent.click(mode("検証結果をアイコンで表示"));
     expect(headers(container)).not.toContain("検証");
     expect(issueCell(container, 1)).toBeNull();
     await waitFor(() => expect(api.setUiState.mock.calls.at(-1)![0].state).toMatchObject({ issueDisplay: "mark" }));
@@ -106,10 +106,10 @@ describe("検証の結果を、列で出す", () => {
   it("保存してあった出し方で開く。知らない値のときは、印にする", async () => {
     const saved = await renderStudio((api) => api.uiState.mockResolvedValue({ state: { issueDisplay: "column" } }));
     await waitFor(() => expect(headers(saved.container)).toContain("検証"));
-    expect(mode("検証の結果を、列で表示").getAttribute("aria-pressed")).toBe("true");
+    expect(mode("検証結果を列で表示").getAttribute("aria-pressed")).toBe("true");
     saved.unmount();
     const unknown = await renderStudio((api) => api.uiState.mockResolvedValue({ state: { issueDisplay: "panel" } }));
-    expect(mode("検証の結果を、セルの印で表示").getAttribute("aria-pressed")).toBe("true");
+    expect(mode("検証結果をアイコンで表示").getAttribute("aria-pressed")).toBe("true");
     expect(headers(unknown.container)).not.toContain("検証");
     expect([issueDisplayOf("column"), issueDisplayOf("mark"), issueDisplayOf(undefined), issueDisplayOf("panel"), issueDisplayOf(true)]).toEqual(["column", "mark", "mark", "mark", "mark"]);
   });
@@ -219,7 +219,7 @@ describe("検証の列のセルのメニューとコピー", () => {
       },
     );
     const labels = items.map((i) => ("label" in i ? i.label : ""));
-    expect(labels).not.toContain("値を見比べる…");
+    expect(labels).not.toContain("値を比較…");
     expect(labels).not.toContain("セルのアクション");
     expect(labels).toContain("行のアクション");
     expect(labels).toContain("コピー");

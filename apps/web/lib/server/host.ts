@@ -104,16 +104,16 @@ export function getRuntime(): Promise<ServerRuntime> {
  */
 export async function resolveProjectId(project: string | undefined): Promise<string> {
   if (currentMode() === "web") {
-    if (!project) throw new ProjectOpenError("プロジェクトを選んでください。");
+    if (!project) throw new ProjectOpenError("プロジェクトを選択してください。");
     return project;
   }
   const root = project && project.trim() !== "" ? path.resolve(project.trim()) : defaultProjectRoot();
-  if (!root) throw new ProjectOpenError("プロジェクトが指定されていません。プロジェクトのフォルダを開いてください。");
+  if (!root) throw new ProjectOpenError("プロジェクトが指定されていません。プロジェクトフォルダを開いてください。");
   let info;
   try {
     info = await stat(root);
   } catch (err) {
-    throw new ProjectOpenError(`プロジェクトのフォルダが見つかりません: ${root}`, { cause: err });
+    throw new ProjectOpenError(`プロジェクトフォルダが見つかりません: ${root}`, { cause: err });
   }
   if (!info.isDirectory()) throw new ProjectOpenError(`フォルダではありません: ${root}`);
   return root;
@@ -224,8 +224,8 @@ export async function guard(request: Request, kind: GuardKind, opts: { anonymous
   try {
     s = securitySettings();
   } catch (err) {
-    console.error(`[loc-studio] 要求を受け付けません: ${err instanceof Error ? err.message : String(err)}`);
-    return { ok: false, response: errorResponse({ code: "failed", message: "サーバーの設定に問題があるため動いていません。" }, 500) };
+    console.error(`[loc-studio] リクエストを受け付けません: ${err instanceof Error ? err.message : String(err)}`);
+    return { ok: false, response: errorResponse({ code: "failed", message: "サーバーの設定に問題があるため、リクエストを受け付けていません。" }, 500) };
   }
   const host = effectiveHost(request.headers, s.trustedProxyHops);
   if (!hostAllowed(host, { extra: s.allowedHosts })) {
@@ -236,7 +236,7 @@ export async function guard(request: Request, kind: GuardKind, opts: { anonymous
   let authenticated = false;
   if (!web) {
     authenticated = localAuthenticated(request);
-    if (!authenticated) return { ok: false, response: errorResponse({ code: "unauthorized", message: "起動したときに表示された URL（?token= 付き）から開き直してください。" }) };
+    if (!authenticated) return { ok: false, response: errorResponse({ code: "unauthorized", message: "起動時に表示された URL（?token= 付き）から開き直してください。" }) };
   } else if (!opts.anonymous) {
     try {
       user = await currentUser(request);
@@ -254,7 +254,7 @@ export async function guard(request: Request, kind: GuardKind, opts: { anonymous
     authenticated,
     ...(opts.anonymous ? { allowAnonymous: true } : {}),
   });
-  if (!verdict.ok) return { ok: false, response: errorResponse({ code: "forbidden", message: "ほかのサイトからの要求は受け付けません。" }, 403) };
+  if (!verdict.ok) return { ok: false, response: errorResponse({ code: "forbidden", message: "他のサイトからのリクエストは受け付けません。" }, 403) };
   if (web && !opts.anonymous && !user) return { ok: false, response: errorResponse({ code: "unauthorized", message: "ログインしてください。" }) };
   return user ? { ok: true, web, user } : { ok: true, web };
 }
@@ -304,6 +304,6 @@ export function toErrorBody(err: unknown): { code: string; message: string; data
   // ログインの前でも届く応答なので、参照番号だけを返して詳細はログに残す。ローカルモードは、起動した本人だけが見るのでそのまま返す。
   if (err instanceof ProjectOpenError && !(currentMode() === "web" && err.cause !== undefined)) return { code: "not-found", message: err.message };
   const ref = Math.random().toString(36).slice(2, 10).toUpperCase();
-  console.error(`[loc-studio] 内部のエラー（参照番号 ${ref}）:`, err);
+  console.error(`[loc-studio] 内部エラー（参照番号 ${ref}）:`, err);
   return { code: "failed", message: `サーバーで問題が起きました（参照番号 ${ref}）。` };
 }

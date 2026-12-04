@@ -1,63 +1,63 @@
 # アクションを書く
 
-アクションは、ボタンやコマンドで実行する操作です。セルの値の変更、メッセージ、開く場所を返します。レビューの投稿を外部のチケットに転載する先（レビュー先）も、アクションとして書きます。
+アクションは、ボタンやコマンドから実行する操作です。セルの値の変更、メッセージ、開く場所（URL やファイル）を結果として返します。レビューの投稿を外部のチケットに転載する処理（レビュー先）もアクションとして実装します。
 
-置き場所と読み込みの確かめ方は [PLUGINS.md の「作る手順」](../PLUGINS.md#作る手順)にあります。
+配置場所や読み込みの確認手順は [PLUGINS.md の「作る手順」](../PLUGINS.md#作る手順)を参照してください。
 
 ## 実装する項目（Action）
 
 | 項目 | 必須 | 型 | 意味 |
 | --- | --- | --- | --- |
-| `id` | 必須 | `string` | 登録 ID。設定の `actions`、または `review.targets` に書く |
-| `label` | 必須 | `string` | ボタンやメニューに出る表示名 |
-| `target` | 必須 | `"cell" \| "column" \| "row" \| "selection" \| "file" \| "review"` | 対象（下の表） |
-| `run` | 必須 | `(ctx) => Promise<ActionResult>` | 実行する。結果を返す |
-| `when` | 任意 | `(ctx) => boolean` | `false` を返すと、その対象では実行されない |
-| `runBatch` | 任意 | `(items) => Promise<ActionResult>` | 複数の行をまとめて処理する（`cell` / `row` 対象のアクション。下の「行をまとめて受け取る」） |
-| `columns` | 任意 | `string[]` | 使える列の ID。設定の `columns[].id` に書いた ID（登録 ID ではない） |
-| `languages` | 任意 | `string[]` | 使える言語の ID |
+| `id` | 必須 | `string` | 登録 ID。設定の `actions` または `review.targets` に指定する |
+| `label` | 必須 | `string` | ボタンやメニューに表示される名前 |
+| `target` | 必須 | `"cell" \| "column" \| "row" \| "selection" \| "file" \| "review"` | 対象の種類（下の表を参照） |
+| `run` | 必須 | `(ctx) => Promise<ActionResult>` | アクションを実行して結果を返す |
+| `when` | 任意 | `(ctx) => boolean` | `false` を返した場合、その対象では実行されない |
+| `runBatch` | 任意 | `(items) => Promise<ActionResult>` | 複数行をまとめて処理する（`cell` / `row` 対象のアクション。後述の「行をまとめて受け取る」を参照） |
+| `columns` | 任意 | `string[]` | 適用する列の ID。設定の `columns[].id` の値（登録 ID ではない） |
+| `languages` | 任意 | `string[]` | 適用する言語の ID |
 | `icon` | 任意 | `string` | アイコン |
 
 ## target と、run が受け取る値
 
-`target` によって、`run` と `when` が呼ばれる回数と、`ctx`（`ActionContext`）に入る値が変わります。
+`target` の指定によって、`run` と `when` が呼ばれる回数および `ctx`（`ActionContext`）に含まれる値が変わります。
 
-| `target` | 呼ばれ方 | `ctx` に入る値 | 画面での置き場所 |
+| `target` | 呼ばれ方 | `ctx` に入る値 | 画面での配置場所 |
 | --- | --- | --- | --- |
-| `cell` | 行ごとに 1 回 | `entry`、`row`、`column`、`value`（そのセルのいまの値。本文は未保存の編集を含む）、`language`（言語ごとの列のとき） | アクション列のボタン、セルの右クリックのメニュー、複数行を選んだときのバー、「一括アクション ▾」 |
-| `row` | 行ごとに 1 回 | `entry`、`row`、`language`（指定されたとき） | アクション列のボタン、セルの右クリックのメニュー、複数行を選んだときのバー、「一括アクション ▾」 |
-| `column` | 1 回だけ | `entries`（リソースの全行）、`rows`、`column`、`language`（言語ごとの列のとき） | 列見出しの「⋮」メニュー |
-| `selection` | 1 回だけ | `entries`（選んだ行。行の指定がなければ全行。「一括アクション」と `run --where` では、そのリソースの条件に合う行）、`rows` | セルの右クリックのメニュー、複数行を選んだときのバー、「一括アクション ▾」 |
+| `cell` | 行ごとに 1 回 | `entry`、`row`、`column`、`value`（現在のセルの値。本文は未保存の編集を含む）、`language`（言語ごとの列の場合） | アクション列のボタン、セルの右クリックメニュー、複数行選択時のバー、「一括アクション ▾」 |
+| `row` | 行ごとに 1 回 | `entry`、`row`、`language`（指定された場合） | アクション列のボタン、セルの右クリックメニュー、複数行選択時のバー、「一括アクション ▾」 |
+| `column` | 1 回だけ | `entries`（リソースの全行）、`rows`、`column`、`language`（言語ごとの列の場合） | 列見出しの「⋮」メニュー |
+| `selection` | 1 回だけ | `entries`（選択した行。行指定がなければ全行。「一括アクション」と `run --where` ではそのリソースで条件に一致する行）、`rows` | セルの右クリックメニュー、複数行選択時のバー、「一括アクション ▾」 |
 | `file` | 1 回だけ | `entries`（リソースの全行）、`rows` | ツールバーの「アクション ▾」 |
 | `review` | 投稿の転載ごとに 1 回 | `entry`、`row`、`review`（投稿）、`column`（レビュー列）、`value`（投稿の判定）、`language` | レビューの投稿パネル |
 
 ### セルの右クリックのメニューに項目を足す
 
-表のセルの右クリックのメニューには、`target` が `cell` / `row` / `selection` のアクションが「アクション」のまとまりに並びます。メニューに項目を足すには、アクションを書いて、プロジェクト設定の `actions` に置きます。専用の拡張ポイントはありません。
+表のセルを右クリックしたメニューには、`target` が `cell` / `row` / `selection` のアクションが「アクション」グループに並びます。メニューに項目を追加するには、アクションを実装してプロジェクト設定の `actions` に登録します。右クリックメニュー専用の拡張ポイントはありません。
 
-- どの列のセルに出すかは、アクションの `columns`（列の ID）で絞れます。`languages` を書くと、その言語の列のセルにだけ出ます。
-- 列を足すプラグインは、列の定義の `actions` にアクションの ID を並べると、その列のセルのメニューを、並べたアクションだけにできます。
-- 実行すると、選んでいる行すべてが対象になります（`cell` と `row` は行ごとに 1 回、`selection` は 1 回）。`target: "cell"` のアクションには、右クリックしたセルの列が `ctx.column` に入ります。
-- 役割の `actions` で実行できないアクションは、理由つきで押せません。
+- どの列のセルに表示するかは、アクションの `columns`（列 ID）で絞り込めます。`languages` を指定すると、その言語の列のセルにだけ表示されます。
+- 列を追加するプラグインでは、列定義の `actions` にアクション ID を並べることで、その列のセルメニューに表示されるアクションを限定できます。
+- 実行すると選択中の行すべてが対象になります（`cell` と `row` は行ごとに 1 回、`selection` は 1 回）。`target: "cell"` のアクションでは、右クリックしたセルの列が `ctx.column` に入ります。
+- 役割の `actions` で実行が許可されていないアクションは、理由付きで無効化されます。
 
-この並び方は、画面のテスト（`apps/web/components/cell-menu.test.tsx`）と、本番ビルドをブラウザで操作する確認（`npm run check:browser`。行が対象のアクションを、選んだ 3 行に実行）で確かめています。
+この表示順と動作は、画面のテスト（`apps/web/components/cell-menu.test.tsx`）と本番ビルドをブラウザで操作する確認（`npm run check:browser` で行対象のアクションを選択した 3 行に対して実行）で検証しています。
 
-どの `target` でも、`options`（設定の `options`）、`secrets`、`env`、`host`（[host.md](host.md)）が入ります。表にない項目は `undefined` です。たとえば `file` 対象のアクションでは `ctx.entry` は `undefined` なので、行は `ctx.entries` から読みます。
+どの `target` でも、`options`（設定の `options`）、`secrets`、`env`、`host`（[host.md](host.md)）が `ctx` に入ります。上の表に記載のない項目は `undefined` です。たとえば `file` 対象のアクションでは `ctx.entry` が `undefined` になるため、行データは `ctx.entries` から取得します。
 
-`rows` は、`entries` と同じ順に並んだ `row` の配列です（`ctx.rows[i]` が `ctx.entries[i]` の行）。リソースを書き出す、外部のサービスに送るといったアクションは、ここから各行の本文と列の値を読みます。ほかのリソースの行は `ctx.host.project.rows(リソースの ID)` で読めます（[host.md](host.md#プロジェクトを読むhostproject)）。
+`rows` は `entries` と同じ順に並んだ `row` の配列です（`ctx.rows[i]` が `ctx.entries[i]` の行に対応します）。リソースのエクスポートや外部サービスへの送信を行うアクションは、ここから各行の本文や列の値を取得します。ほかのリソースの行は `ctx.host.project.rows(リソース ID)` で参照できます（[host.md](host.md#プロジェクトを読むhostproject)）。
 
-`entry` は `{ key, resource, meta?, stableId? }` です。`row` は、同じ行のほかの値を読む窓口で、`row.text(言語 ID)` で本文を、`row.get(列 ID, 言語 ID?)` で列の値を返します。
+`entry` は `{ key, resource, meta?, stableId? }` の形を取ります。`row` は同じ行のほかの値を参照するためのインターフェースで、`row.text(言語 ID)` で本文を、`row.get(列 ID, 言語 ID?)` で列の値を取得できます。
 
 ### 行をまとめて受け取る（runBatch）
 
-`cell` / `row` 対象のアクションは、ふつうは行ごとに 1 回呼ばれます。外部の API に、複数の行を 1 回の要求で送りたいときは、`runBatch(items)` も実装します。
+`cell` / `row` 対象のアクションは、通常は行ごとに 1 回呼ばれます。外部 API に対して複数行を 1 回のリクエストで送信したい場合は、`runBatch(items)` も併せて実装します。
 
-- 実行する人が、1 回にまとめる行の数（バッチサイズ）を選びます。画面の「一括アクション」の確かめる窓の「まとめて送る行数」、コマンドラインの `run --batch-size`、サービス層の `runAction` の `batchSize` です。既定は 1 行ずつです。
-- バッチサイズが 2 以上のとき、対象の行をその数ずつに分け、まとまりごとに `runBatch` を 1 回呼びます（`run` は呼びません）。バッチサイズが 1 のときは、これまでどおり `run` を行ごとに呼びます。そのため、`run` も実装しておきます。
-- `items` は、`run` が行ごとに受け取る `ctx` と同じ値の配列です（行の順）。`when` が `false` を返した行は入りません。最後のまとまりは、バッチサイズより少ないことがあります。
-- 戻り値は `run` と同じ `ActionResult` です。まとまりの中のすべての行の変更を、`patches` にまとめて返します。
-- `runBatch` が例外を投げると、そのまとまりの行はすべて失敗になります。20 行を超えてジョブになっているときは、失敗として数えて次のまとまりに進みます。ジョブでないときは、どの行のまとまりかを添えたエラーで止まります（先に済んだまとまりの変更は残ります）。
-- `runBatch` のないアクションと、`selection` / `file` / `column` 対象のアクション（もともと対象を 1 回で受け取ります）には、2 以上のバッチサイズを指定できません。画面は入力欄を出さず、コマンドラインとサービス層は断ります。
+- 1 回にまとめる行数（バッチサイズ）は実行時に利用者が指定します。画面の「一括アクション」の確認ダイアログにある「バッチサイズ（1 回のリクエスト行数）」、CLI の `run --batch-size`、サービス層の `runAction` の `batchSize` で指定できます。既定値は 1 行ずつです。
+- バッチサイズが 2 以上の場合、対象の行をその件数ごとに分割し、バッチごとに `runBatch` を 1 回呼び出します（`run` は呼び出しません）。バッチサイズが 1 のときは従来どおり `run` を行ごとに呼び出すため、`run` も必ず実装しておきます。
+- `items` は、`run` が行ごとに受け取る `ctx` と同じ値の配列（行順）です。`when` が `false` を返した行は含まれません。最後のバッチは指定したバッチサイズより少なくなる場合があります。
+- 戻り値は `run` と同じ `ActionResult` です。バッチ内のすべての行に対する変更を `patches` にまとめて返します。
+- `runBatch` が例外を投げた場合、そのバッチの行はすべて失敗扱いになります。20 行を超えてジョブ実行になっているときは失敗件数としてカウントして次のバッチに進みます。ジョブ実行でないときは、該当する行のバッチ情報を添えたエラーで停止します（それより前に完了したバッチの変更は維持されます）。
+- `runBatch` を実装していないアクションや、`selection` / `file` / `column` 対象のアクション（もともと対象を 1 回で受け取るため）には 2 以上のバッチサイズを指定できません。画面には入力欄が表示されず、CLI とサービス層でも拒否されます。
 
 ```js
 export default {
@@ -85,32 +85,32 @@ async function send(items) {
 }
 ```
 
-この例と同じ形のアクション（行をまとめて受け取り、行ごとの変更を返すもの）で、まとまりの分け方、`when` の扱い、失敗の数え方を、サービス層のテスト（`packages/server/src/action-batch.test.ts`）とコマンドラインのテストで確かめています。上のコードそのものは、動かしていません。
+この例と同じ構造のアクション（行をまとめて受け取り、行ごとの変更を返す実装）について、バッチ分割、`when` の扱い、失敗件数のカウントをサービス層のテスト（`packages/server/src/action-batch.test.ts`）と CLI のテストで確認しています。上のコードそのものは直接実行していません。
 
 ## run が返す値（ActionResult）
 
 | 項目 | 意味 |
 | --- | --- |
-| `patches` | セルの変更の配列。各要素は `{ resourceId, entryKey, columnId, language?, value }`。`language` は、言語ごとの列のときに書く |
-| `message` | 利用者に見せるメッセージ |
-| `open` | 開く場所。`{ url }` か `{ file, line? }` |
-| `links` | 外部に作ったもの（チケットなど）へのリンク（`{ label, url }` の配列）。`target: "review"` のとき、投稿に紐づけて保存される |
+| `patches` | セルの変更の配列。各要素は `{ resourceId, entryKey, columnId, language?, value }`。`language` は言語ごとの列の場合に指定する |
+| `message` | 利用者に表示するメッセージ |
+| `open` | 開く場所。`{ url }` または `{ file, line? }` |
+| `links` | 外部で作成したリソース（チケットなど）へのリンク（`{ label, url }` の配列）。`target: "review"` の場合、投稿に紐づけて保存される |
 
-変更がないときは、空のオブジェクト `{}` を返します。
+変更がない場合は空のオブジェクト `{}` を返します。
 
-`patches` の反映には、次の決まりがあります。
+`patches` の反映には次の仕様があります。
 
-- 本文の列への変更は、画面の編集と同じく、未保存の変更（ドラフト）になります。リソースに書くには、保存（CLI では `save`）が要ります。
-- ステータスなどの列ソースの列への変更は、すぐに保存されます。
-- 反映できない変更（読み取り専用の言語、存在しない列など）は、理由つきのエラーとして返ります。ほかの変更は反映されます。
-- 変更履歴には、原因がアクションであること（`cause: "action"`）と、アクションの `id` が残ります。
-- `cell` 対象と `row` 対象は、対象が 20 行を超えると、ジョブとして実行されます。
+- 本文列への変更は、画面上での編集と同じく未保存の変更（ドラフト）として扱われます。リソースへ書き込むには保存（CLI では `save`）が必要です。
+- ステータスなど、列ソースに保存される列への変更は即座に保存されます。
+- 反映できない変更（読み取り専用の言語、存在しない列など）は理由付きのエラーとして返されます。ほかの有効な変更はそのまま反映されます。
+- 変更履歴には、アクションによる変更であること（`cause: "action"`）とアクションの `id` が記録されます。
+- `cell` 対象および `row` 対象のアクションは、対象が 20 行を超えるとジョブとして実行されます。
 
-絞り込みに合う行すべてに実行する「一括アクション ▾」（表のツールバーと検索結果の表示）と、コマンドラインの `run --where` は、`cell` / `row` / `selection` のアクションを、条件に合う行を対象にして呼びます（[QUERY.md の一括アクション](../QUERY.md#一括アクション)）。リソースをまたぐときは、リソースごとに呼ばれます（`selection` は、リソースごとに 1 回）。アクションの側で、対象の決まり方に合わせて書き分けることはありません。
+絞り込み条件に一致する行すべてへ実行する「一括アクション ▾」（表のツールバーと検索結果画面）および CLI の `run --where` は、`cell` / `row` / `selection` 対象のアクションを条件に合う行に対して呼び出します（[QUERY.md の一括アクション](../QUERY.md#一括アクション)）。複数リソースにまたがる場合はリソースごとに呼ばれます（`selection` はリソースごとに 1 回）。アクション側で対象の選ばれ方に応じて処理を書き分ける必要はありません。
 
 ## 例
 
-セルを対象にして変更を返すアクション（`mystudio.trim`）と、レビュー先としてリンクを返すアクション（`mystudio.openTicket`）です。
+セルを対象に変更を返すアクション（`mystudio.trim`）と、レビュー先としてリンクを返すアクション（`mystudio.openTicket`）の例です。
 
 `loc-studio-plugins/trim-action.ts`:
 
@@ -151,25 +151,25 @@ export default definePlugin({
 });
 ```
 
-`mystudio.trim` の `columns: ["text"]` は、ID が `text` の列にだけ使えるという指定です。本文の列に別の ID を付けたプロジェクトでは、その ID に書き換えます。
+`mystudio.trim` の `columns: ["text"]` は、ID が `text` の列にのみ適用する指定です。本文列に別の ID を付けているプロジェクトでは、その ID に合わせて書き換えてください。
 
 ## 設定
 
-`target` が `review` 以外のアクションは `actions` に、`review` のアクションは `review.targets` に書きます。
+`target` が `review` 以外のアクションは `actions` に、`review` のアクションは `review.targets` に設定します。
 
 ```json
 "actions": ["mystudio.trim"],
 "review": { "targets": [{ "use": "mystudio.openTicket", "options": { "baseUrl": "https://tracker.example.com" } }] }
 ```
 
-- 設定の `actions` に書いていないアクションは、登録されていても実行できません。
-- 表にボタンを出すには、`kind: "actions"` の列を `columns` に足して、その `actions` にアクションの `id` を並べます（`{ "id": "ops", "kind": "actions", "scope": "language", "actions": ["mystudio.trim"] }`）。
-- `review.targets` に置けるのは、`target: "review"` のアクションだけです。
-- 転載するかどうかは、ローカル設定の `review.forwardOnPost` で決まります（[CONFIG.md の actions と review.targets](../CONFIG.md#actions-と-reviewtargets)）。
+- 設定の `actions` に含まれていないアクションは、プラグインで登録されていても実行できません。
+- 表にアクションのボタンを表示するには、`kind: "actions"` の列を `columns` に追加し、その `actions` にアクション ID を指定します（`{ "id": "ops", "kind": "actions", "scope": "language", "actions": ["mystudio.trim"] }`）。
+- `review.targets` に指定できるのは `target: "review"` のアクションのみです。
+- 転載の挙動はローカル設定の `review.forwardOnPost` で制御します（[CONFIG.md の actions と review.targets](../CONFIG.md#actions-と-reviewtargets)）。
 
 ## 確かめ方
 
-`cell` 対象のアクションは、CLI の `run` で実行できます。サンプルプロジェクトのコピーの `Assets/Text/system/ui.csv` の末尾に、日本語の本文の前後に空白がある行を足します。
+`cell` 対象のアクションは CLI の `run` コマンドで実行できます。サンプルプロジェクトのコピーにある `Assets/Text/system/ui.csv` の末尾へ、日本語の本文の前後に空白を含む行を追加します。
 
 ```csv
 UI_PAD, 戻る ,Back...,返回,뒤로,
@@ -180,7 +180,7 @@ node apps/cli/dist/index.js run mystudio.trim --project <プロジェクト> --r
 node apps/cli/dist/index.js save --project <プロジェクト>
 ```
 
-`--column` は列の ID、`--keys` は行のキーです。出力は、順に次のとおりです。
+`--column` に列 ID、`--keys` に行キーを指定します。実行結果は順に次のとおりです。
 
 ```
 Assets/Text/system/ui.csv text@ja: 反映 1
@@ -192,10 +192,10 @@ Assets/Text/system/ui.csv text@ja: 反映 1
 保存: リソース 1 / セル 1 / 競合 0
 ```
 
-保存のあと、`UI_PAD, 戻る ,Back...` の行は `UI_PAD,戻る,Back...` に変わり、行のほかの部分は変わりませんでした。前後に空白のないセル（`--keys UI_OK`）に対しては、`when` が `false` を返し、`反映 0` で終わります。`run` と `save` は、プロジェクトのフォルダに `.loc-studio/`（共有 DB）を作ります。
+保存後、`UI_PAD, 戻る ,Back...` の行は `UI_PAD,戻る,Back...` に更新され、同じ行のほかの列は変化しませんでした。前後に空白がないセル（`--keys UI_OK`）では `when` が `false` を返し、`反映 0` で終了します。なお、`run` と `save` を実行するとプロジェクトフォルダに `.loc-studio/`（共有 DB）が作成されます。
 
-`review` 対象のアクションは、CLI の `run` では実行できません。サービス層の `postReview` を `forward: true` で呼んで確かめました（ローカル設定の `review.forwardOnPost` は既定の `ask`）。同梱のレビュー列 `reviewStatus@ko` に判定 `back` を投稿すると、戻り値の `links` は `[{"label":"チケット","url":"https://tracker.example.com/new?key=UI_OK&verdict=back"}]` で、投稿の一覧にも同じリンクが保存されていました。画面では、投稿のパネルに「レビュー先に転載する」のチェックボックスが出ます。転載に失敗しても、投稿は失敗にならず、警告になります。
+`review` 対象のアクションは CLI の `run` からは実行できません。サービス層の `postReview` を `forward: true` で呼び出して確認しました（ローカル設定の `review.forwardOnPost` は既定値の `ask`）。同梱のレビュー列 `reviewStatus@ko` に対して判定 `back` を投稿すると、戻り値の `links` は `[{"label":"チケット","url":"https://tracker.example.com/new?key=UI_OK&verdict=back"}]` となり、投稿一覧にも同じリンクが保存されました。画面では投稿パネルに「レビュー先に転載する」チェックボックスが表示されます。転載に失敗しても投稿自体は成功扱いとなり、警告として報告されます。
 
 ## 参考になる実装
 
-- 対象ごとの呼ばれ方の実装は `packages/server/src/actions.ts`、レビューの転載は `packages/server/src/reviews.ts` にあります。
+- 対象ごとの呼び出し処理は `packages/server/src/actions.ts`、レビューの転載処理は `packages/server/src/reviews.ts` に実装されています。

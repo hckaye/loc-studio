@@ -79,6 +79,15 @@
       }
     }
   ],
+  "filters": [
+    {
+      "use": "labeljson.notGenerated",
+      "id": "notBackTranslated",
+      "label": "逆翻訳未生成",
+      "description": "訳文が入力済みで逆翻訳が未生成の行のみ表示",
+      "options": { "column": "backJa" }
+    }
+  ],
   "validators": [
     "labeljson.tagCount",
     { "use": "builtin.untranslated", "languages": ["Korean", "English", "Spanish"] }

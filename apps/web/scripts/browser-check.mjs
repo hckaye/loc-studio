@@ -241,7 +241,7 @@ async function shot(name) {
  */
 async function settingsPage(name) {
   const item = `[...document.querySelectorAll('[role="dialog"] .settings-nav-sub')].find((b) => b.textContent.trim() === ${JSON.stringify(name)})`;
-  const confirm = `document.querySelector('[role="alertdialog"][aria-label="保存していない変更の確認"]')`;
+  const confirm = `document.querySelector('[role="alertdialog"][aria-label="未保存の変更の確認"]')`;
   for (let attempt = 0; ; attempt++) {
     await until(`(() => { const el = ${item}; if (!el) return false; if (el.getAttribute("aria-current") !== "page") el.click(); return true; })()`, `設定の「${name}」のページを押す`);
     try {
@@ -411,9 +411,9 @@ try {
   }
 
   console.log("== 絞り込み ==");
-  check((await evaluate(`!document.querySelector('select[aria-label="問題の重さ"]')`)) === true, "「問題あり」を押すまで、重さの選択は出ない");
+  check((await evaluate(`!document.querySelector('select[aria-label="問題の重要度"]')`)) === true, "「問題あり」を押すまで、重さの選択は出ない");
   await click(`__t.button(/^問題あり$/)`, "問題あり");
-  await until(`document.querySelector('select[aria-label="問題の重さ"]')?.value === "warning"`, "重さの選択が出る");
+  await until(`document.querySelector('select[aria-label="問題の重要度"]')?.value === "warning"`, "重さの選択が出る");
   check(true, "「問題あり」を押すと、重さを選べる（既定は警告以上）");
   await click(`__t.button(/^問題あり$/)`, "問題あり（解除）");
   await until(`__t.keys().length === 4`, "絞り込みを外すと全行が出る");
@@ -423,7 +423,7 @@ try {
   await until(`!!document.querySelector('[role="listbox"]')`, "選択肢が開く");
   const options = await evaluate(`__t.all('[role="listbox"] [role="option"]').map((o) => [o.textContent.trim(), o.getAttribute("aria-disabled"), o.title])`);
   check(
-    JSON.stringify(options) === JSON.stringify([["未着手", "false", ""], ["作業中", "false", ""], ["確定", "true", "「確定」には、作業中 からだけ変えられます"]]),
+    JSON.stringify(options) === JSON.stringify([["未着手", "false", ""], ["作業中", "false", ""], ["確定", "true", "「確定」には 作業中 からのみ変更できます"]]),
     "いまの値から変えられない選択肢は、理由つきで選べない",
     options,
   );
@@ -436,7 +436,7 @@ try {
 
   console.log("== 元に戻す・やり直す ==");
   await until(`!__t.button(/^元に戻す$/).disabled`, "「元に戻す」が押せるようになる");
-  check((await evaluate(`__t.button(/^元に戻す$/).title`)) === "直前の変更を元に戻す（Ctrl+Z）: UI_OK の テキスト（日本語）", "「元に戻す」の説明に、戻す変更が出る", await evaluate(`__t.button(/^元に戻す$/).title`));
+  check((await evaluate(`__t.button(/^元に戻す$/).title`)) === "元に戻す（Ctrl+Z）: UI_OK の テキスト（日本語）", "「元に戻す」の説明に、戻す変更が出る", await evaluate(`__t.button(/^元に戻す$/).title`));
   await click(`__t.button(/^元に戻す$/)`, "元に戻す");
   await until(`__t.all('[data-row="0"] .k-enum button')[0].textContent.trim().startsWith("未着手")`, "未着手に戻る");
   check(true, "「元に戻す」で、ステータスが前の値に戻る");
@@ -473,7 +473,7 @@ try {
   // UI_GOLD（4 行目）の、2 つ目の言語（日本語を基にする言語）の本文を開く。
   await evaluate(`__t.all('[data-row="3"] .k-text')[1].dispatchEvent(new MouseEvent("dblclick", { bubbles: true })), true`);
   await until(`!!document.querySelector("#edit-textarea")`, "編集モーダルが開く");
-  await until(`!!__t.button(/^\\{gold\\} を本文に入れる$/)`, "原文の変数のボタンが出る");
+  await until(`!!__t.button(/^\\{gold\\} を本文に挿入$/)`, "原文の変数のボタンが出る");
   await until(`!!document.querySelector('[aria-label="参照"] [data-token="term"]')`, "参照の本文の用語に印が付く");
   check((await evaluate(`__t.all('[aria-label="参照"] [data-token]').map((e) => e.getAttribute("data-token") + ":" + e.textContent).join(",")`)) === "term:所持金,variable:{gold}", "参照の本文の用語と変数に、種類の印が付く");
   check(
@@ -481,20 +481,20 @@ try {
     "用語にマウスを置くと、編集中の言語の訳語が出る",
     await evaluate(`document.querySelector('[aria-label="参照"] [data-token="term"]').getAttribute("title")`),
   );
-  await until(`!!__t.button(/^訳語「Gold」を本文に入れる$/)`, "「原文の用語」に訳語のボタンが出る");
+  await until(`!!__t.button(/^訳語「Gold」を本文に挿入$/)`, "「原文の用語」に訳語のボタンが出る");
   check(true, "用語ソース（ツリーの外の CSV）の用語の訳語が、「原文の用語」に出る");
   await evaluate(`__t.setValue(document.querySelector("#edit-textarea"), "Gold: "), true`);
-  await until(`__t.button(/^\\{gold\\} を本文に入れる$/).className.includes("missing")`, "本文にない変数が目立つ");
+  await until(`__t.button(/^\\{gold\\} を本文に挿入$/).className.includes("missing")`, "本文にない変数が目立つ");
   check(true, "本文から変数を消すと、ボタンが「まだない」の見た目になる");
   check((await evaluate(`document.querySelector("[data-count-unit]").textContent.replace(/\\s+/g, " ").trim()`)) === "6 幅", "長さを、設定の数え方（幅）で出す");
   await evaluate(`(() => { const ta = document.querySelector("#edit-textarea"); ta.focus(); ta.setSelectionRange(6, 6); return true; })()`);
-  await click(`__t.button(/^\\{gold\\} を本文に入れる$/)`, "変数のボタン");
+  await click(`__t.button(/^\\{gold\\} を本文に挿入$/)`, "変数のボタン");
   await until(`document.querySelector("#edit-textarea").value === "Gold: {gold}"`, "変数が本文に入る");
   check(true, "ボタンを押すと、変数がカーソルの位置に入る");
   await evaluate(`__t.setValue(document.querySelector("#edit-textarea"), ": {gold}"), true`);
-  await until(`__t.button(/^訳語「Gold」を本文に入れる$/).className.includes("missing")`, "本文にない訳語が目立つ");
+  await until(`__t.button(/^訳語「Gold」を本文に挿入$/).className.includes("missing")`, "本文にない訳語が目立つ");
   await evaluate(`(() => { const ta = document.querySelector("#edit-textarea"); ta.focus(); ta.setSelectionRange(0, 0); return true; })()`);
-  await click(`__t.button(/^訳語「Gold」を本文に入れる$/)`, "訳語のボタン");
+  await click(`__t.button(/^訳語「Gold」を本文に挿入$/)`, "訳語のボタン");
   await until(`document.querySelector("#edit-textarea").value === "Gold: {gold}"`, "訳語が本文に入る");
   check(true, "訳語のボタンを押すと、訳語がカーソルの位置に入る");
   await click(`__t.button(/^キャンセル/)`, "キャンセル");
@@ -524,14 +524,14 @@ try {
   await until(`!!__t.labeled("条件 1 の欄")`, "条件の窓が開く");
   await evaluate(`__t.select(__t.labeled("条件 1 の欄"), "text"), true`);
   await until(`!!__t.labeled("条件 1 の言語")`, "言語を選ぶ欄が出る");
-  await evaluate(`__t.select(__t.labeled("条件 1 の言語"), "ko"), __t.select(__t.labeled("条件 1 の比べ方"), "empty"), true`);
+  await evaluate(`__t.select(__t.labeled("条件 1 の言語"), "ko"), __t.select(__t.labeled("条件 1 の演算子"), "empty"), true`);
   await until(`document.querySelector(".query-preview .mono")?.textContent === "text@ko is empty"`, "組み立てた式が出る");
   check(true, "欄、言語、比べ方を選ぶと、式が組み立てられる（text@ko is empty）");
-  await click(`__t.button(/^この条件で絞り込む$/)`, "この条件で絞り込む");
+  await click(`__t.button(/^適用$/, __t.dialog(/^条件で絞り込む$/))`, "適用");
   await until(`__t.keys().join(",") === "CH01_CHOICE_001B"`, "韓国語の本文が空の行だけになる");
   check(true, "組み立てた条件で、表が絞り込まれる（韓国語の本文が空の 1 行）");
   // ツリーに、条件に合う行の数が出る。
-  await until(`${matchLabel("chapter01\\.csv")} === "条件に合う行 1 件" && ${matchLabel("ui\\.csv")} === "条件に合う行 0 件"`, "ツリーに件数が出る");
+  await until(`${matchLabel("chapter01\\.csv")} === "条件に一致する行 1 件" && ${matchLabel("ui\\.csv")} === "条件に一致する行 0 件"`, "ツリーに件数が出る");
   check(true, "ツリーのリソースに、条件に合う行の数が出る（chapter01.csv 1 件、ui.csv 0 件）");
   check((await evaluate(`document.querySelector(".tree-match-head strong")?.textContent`)) === "1 行", "ツリーの上に、合計が出る", await evaluate(`document.querySelector(".tree-match-head")?.textContent`));
   await click(`document.querySelector(".tree-match-head input[type=checkbox]")`, "該当ありだけ");
@@ -583,11 +583,11 @@ try {
   check(true, "比べ方のあとで、値の候補が出る（問題の重さ）");
   // 誤った式は、当てる前にサーバーが断る。
   await typeQuery("text@ko is empty or nope = 1");
-  await click(`__t.button(/^この条件で絞り込む$/)`, "誤った式を当てる");
-  await until(`/"nope" に当たる列がありません/.test(document.querySelector(".query-panel [role=alert]")?.textContent ?? "")`, "誤りの説明が出る");
+  await click(`__t.button(/^適用$/, __t.dialog(/^条件で絞り込む$/))`, "誤った式を当てる");
+  await until(`/"nope" に対応する列がありません/.test(document.querySelector(".query-panel [role=alert]")?.textContent ?? "")`, "誤りの説明が出る");
   check((await evaluate(`__t.keys().join(",")`)) === "CH01_CHOICE_001B", "誤った式は、説明を出して当てない（表は前の条件のまま）");
   await typeQuery("text@ko is empty or issues@ko >= error");
-  await click(`__t.button(/^この条件で絞り込む$/)`, "式を当てる");
+  await click(`__t.button(/^適用$/, __t.dialog(/^条件で絞り込む$/))`, "式を当てる");
   await until(`__t.keys().join(",") === "CH01_CHOICE_001A,CH01_CHOICE_001B"`, "式で絞り込まれる");
   check(true, "「または」を含む式で絞り込める（空の本文、またはエラーのある行）");
 
@@ -603,13 +603,13 @@ try {
   // 検索結果の表示: プロジェクト全体の結果、集計、CSV への書き出し、行へ移る。
   await send("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: path.join(tmp, "downloads") });
   await click(`__t.button(/^全体$/)`, "検索の範囲を「全体」にする");
-  const view = `document.querySelector('[role="region"][aria-label="検索結果の表示"]')`;
-  await until(`(${view}?.querySelector(".search-view-summary")?.textContent ?? "").startsWith("2 行（全 12 行のうち。1 / 3 個のリソース）")`, "検索結果の表示に件数が出る");
+  const view = `document.querySelector('[role="region"][aria-label="検索結果"]')`;
+  await until(`(${view}?.querySelector(".search-view-summary")?.textContent ?? "").startsWith("2 行（全 12 行中・1 / 3 リソース）")`, "検索結果の表示に件数が出る");
   check(true, "検索結果の表示に、プロジェクト全体で条件に合う行の数が出る（2 行、3 個のリソースのうち 1 個）");
   const resultKeys = `__t.all('table[aria-label="結果の表"] tbody tr.search-row').map((r) => r.children[1].textContent)`;
   check((await evaluate(`${resultKeys}.join(",")`)) === "CH01_CHOICE_001A,CH01_CHOICE_001B", "結果の表に、条件に合う行が並ぶ", await evaluate(resultKeys));
   await evaluate(`__t.select(__t.labeled("集計の区切り"), "issues@ko"), true`);
-  const groupRows = `__t.all('table[aria-label="集計の表"] tbody tr').map((r) => [...r.children].slice(0, 2).map((c) => c.textContent).join(":"))`;
+  const groupRows = `__t.all('table[aria-label="集計表"] tbody tr').map((r) => [...r.children].slice(0, 2).map((c) => c.textContent).join(":"))`;
   await until(`${groupRows}.join(",") === "warning:1,error:1"`, "集計が出る");
   check(true, "集計の区切り（韓国語の問題の重さ）を選ぶと、値ごとの行数が出る");
   await click(`__t.button(/^結果を CSV に保存$/)`, "結果を CSV に保存");
@@ -627,12 +627,12 @@ try {
   await click(`__t.button(/^一括アクション ▾$/, ${view})`, "検索結果の表示の一括アクション");
   await click(`__t.all('[role="menuitem"]', ${view}).find((b) => b.textContent.trim() === "作業中にする")`, "作業中にする");
   const bulkDialog = `__t.dialog(/^一括アクション: 作業中にする$/)`;
-  await until(`(${bulkDialog}?.textContent ?? "").includes("プロジェクト全体の、絞り込みに合う 2 行に実行します")`, "確かめる窓に、対象の行数が出る");
+  await until(`(${bulkDialog}?.textContent ?? "").includes("プロジェクト全体の絞り込み条件に一致する 2 行に対して実行します")`, "確かめる窓に、対象の行数が出る");
   check((await koStatus("CH01_CHOICE_001A")) === "todo", "一括アクションは、確かめるまで実行しない（対象の行数を先に見せる）");
   await click(`__t.button(/^2 行に実行$/, ${bulkDialog})`, "2 行に実行");
-  await until(`(${bulkDialog}?.querySelector('[role="status"]')?.textContent ?? "").includes("終わりました。")`, "実行が終わる");
+  await until(`(${bulkDialog}?.querySelector('[role="status"]')?.textContent ?? "").includes("完了しました。")`, "実行が終わる");
   const bulkResult = await evaluate(`${bulkDialog}.querySelector('[role="status"]').textContent`);
-  check(bulkResult.includes("リソース 1 / 1") && bulkResult.includes("条件に合った行 2 / 反映した変更 2 / エラー 0 件"), "終わると、条件に合った行と、反映した変更の数が出る", bulkResult);
+  check(bulkResult.includes("リソース 1 / 1") && bulkResult.includes("対象行 2 / 反映した変更 2 / エラー 0 件"), "終わると、条件に合った行と、反映した変更の数が出る", bulkResult);
   await click(`__t.all("button", ${bulkDialog}).filter((b) => __t.name(b) === "閉じる").at(-1)`, "閉じる");
   check((await koStatus("CH01_CHOICE_001A")) === "wip" && (await koStatus("CH01_CHOICE_001B")) === "wip", "条件に合う 2 行に、アクションが実行される（韓国語のステータスが「作業中」になる）");
   check((await koStatus("CH01_INTRO_001")) === "todo", "条件に合わない行には、実行しない");
@@ -644,7 +644,7 @@ try {
   // 列を隠し、並べ替えて、横にスクロールする。
   const enumCells = `document.querySelectorAll('[data-row="0"] .k-enum').length`;
   const enumBefore = await evaluate(enumCells);
-  await click(`__t.button(/^表示する列を選ぶ/)`, "列");
+  await click(`__t.button(/^表示する列を選択/)`, "列");
   await click(`__t.all('[role="dialog"][aria-label="表示する列"] label.check').find((l) => l.textContent.trim().startsWith("テキスト"))?.querySelector("input")`, "ステータスの列のチェック");
   await until(`${enumCells} === 0`, "ステータスの列が消える");
   check(enumBefore > 0, "列の表示を切り替えると、その列が表から消える（ステータスの列）", enumBefore);
@@ -679,7 +679,7 @@ try {
   check((await evaluate(`__t.button(/お気に入り/).textContent.includes("1")`)) === true, "お気に入りが残っている");
   // お気に入りを選ぶと、その条件になる（いまは同じ条件なので、いったん条件を外してから選ぶ）。
   await click(`__t.button(/^条件/)`, "条件（外す）");
-  await click(`__t.button(/^条件を外す$/)`, "条件を外す");
+  await click(`__t.button(/^条件を解除$/)`, "条件を解除");
   await until(`__t.keys().length === 8`, "条件を外すと全行が出る");
   await until(`!document.querySelector(".tree-match")`, "ツリーの件数が消える");
   check(true, "条件を外すと、全行が出て、ツリーの件数も消える");
@@ -688,10 +688,10 @@ try {
   await until(`__t.keys().length === 2`, "お気に入りの条件になる");
   check(true, "お気に入りを選ぶと、保存した条件で絞り込まれる");
   // 本文だけを表示する。
-  await click(`__t.button(/^表示する列を選ぶ/)`, "列");
-  await click(`__t.button(/^本文だけを表示$/)`, "本文だけを表示");
+  await click(`__t.button(/^表示する列を選択/)`, "列");
+  await click(`__t.button(/^本文のみ表示$/)`, "本文のみ表示");
   await until(`${enumCells} === 0 && document.querySelectorAll('[data-row="0"] .k-review').length === 0`, "ステータスとレビューの列が消える");
-  check((await evaluate(`document.querySelectorAll('[data-row="0"] .k-text').length`)) > 0 && (await evaluate(`__t.button(/^本文だけを表示$/).getAttribute("aria-pressed")`)) === "true", "「本文だけを表示」で、キーと本文の列だけが残る");
+  check((await evaluate(`document.querySelectorAll('[data-row="0"] .k-text').length`)) > 0 && (await evaluate(`__t.button(/^本文のみ表示$/).getAttribute("aria-pressed")`)) === "true", "「本文のみ表示」で、キーと本文の列だけが残る");
   // あとの確認のために、列の表示を戻す。
   await click(`__t.button(/^すべて表示$/)`, "すべて表示");
   await until(`${enumCells} > 0`, "列が戻る");
@@ -699,7 +699,7 @@ try {
 
   // 表のツールバーの一括アクション: 開いているリソースの、絞り込みに合う行が対象。
   await click(`__t.button(/^一括アクション ▾$/)`, "表の一括アクション");
-  await until(`(document.querySelector('[role="menu"] .menu-note')?.textContent ?? "") === "このリソースの、絞り込みに合う 2 行に実行（次の窓で、プロジェクト全体に広げられます）"`, "メニューに、対象の行数が出る");
+  await until(`(document.querySelector('[role="menu"] .menu-note')?.textContent ?? "") === "このリソースの絞り込み条件に一致する 2 行に実行（確認ダイアログでプロジェクト全体へ変更可）"`, "メニューに、対象の行数が出る");
   check(true, "表のツールバーの一括アクションは、開いているリソースの、絞り込みに合う行を対象にする（2 行）");
   await evaluate(`document.body.dispatchEvent(new MouseEvent("mousedown", { bubbles: true })), true`);
 
@@ -722,8 +722,8 @@ try {
     );
     const pageNames = await evaluate(`[...${settings}.querySelectorAll(".settings-nav-group")].map((g) => [g.querySelector('[role="tab"]').textContent.trim(), [...g.querySelectorAll(".settings-nav-sub")].map((b) => b.textContent.trim())])`);
     check(
-      JSON.stringify(pageNames.find((g) => g[0] === "プロジェクト設定")?.[1]) === JSON.stringify(["プロジェクト名", "言語", "列", "共有 DB の場所", "検証", "CSV / TSV の列の対応", "プラグインフォルダ", "そのほかの項目（JSON）"]) &&
-        (pageNames.find((g) => g[0] === "プラグインの設定")?.[1] ?? []).includes("browser-check-settings"),
+      JSON.stringify(pageNames.find((g) => g[0] === "プロジェクト設定")?.[1]) === JSON.stringify(["プロジェクト名", "言語", "列", "共有 DB", "検証", "CSV / TSV 列マッピング", "プラグインフォルダ", "その他の項目（JSON）"]) &&
+        (pageNames.find((g) => g[0] === "プラグイン設定")?.[1] ?? []).includes("browser-check-settings"),
       "左の一覧は、種類の下に、ページを並べる（プロジェクト設定は項目ごと、プラグインの設定はプラグインごと）",
       pageNames,
     );
@@ -740,14 +740,14 @@ try {
     check((await evaluate(`document.querySelectorAll('[role="dialog"]').length`)) === 1 && (await rpc("info", {}))?.restricted !== true, "基盤の項目のある設定ファイルを画面から変えても、信頼の確認は出ない（自分の変更なので）");
     check((await rpc("info", {}))?.languages?.some((l) => l.id === "fr") === true, "足した言語が、読み直したプロジェクトに入っている");
     // 列の対応: 足した言語の本文の列を決める。
-    await settingsPage("CSV / TSV の列の対応");
+    await settingsPage("CSV / TSV 列マッピング");
     const frHeader = `${settings}.querySelector("#ps-mapping-text-fr")`;
     await until(`!!${frHeader}`, "列の対応に、足した言語の欄が出る");
     check((await evaluate(`${settings}.querySelector("#ps-mapping-key").value + "/" + ${settings}.querySelector("#ps-mapping-text-ko").value`)) === "ID/KR", "列の対応の欄に、いまの設定（キーは ID、韓国語は KR）が入っている");
     await until(`__t.all("#ps-mapping-headers option").map((o) => o.value).includes("MaxLen")`, "見出しの候補が読み込まれる");
     check((await evaluate(`__t.all("#ps-mapping-headers option").map((o) => o.value).includes("MaxLen")`)) === true, "見出しの候補に、ファイルの見出しが出る（MaxLen など）");
     await evaluate(`__t.setValue(${frHeader}, "FR"), true`);
-    await click(`__t.button(/^列の対応を保存$/, ${settings})`, "列の対応を保存");
+    await click(`__t.button(/^列マッピングを保存$/, ${settings})`, "列マッピングを保存");
     await saved("列の対応");
     const mapped = readConfig().formats[0];
     check(mapped.options.text.fr === "FR" && mapped.options.key === "ID" && mapped.options.text.ko === "KR" && mapped.options.columns.maxLength === "MaxLen", "列の対応を保存すると、formats のオプションに書かれ、ほかのオプションは残る", mapped);
@@ -774,10 +774,10 @@ try {
     await saved("検証（足し直す）");
     check(readConfig().validators.at(-1) === "builtin.untranslated" && readConfig().validators.length === validatorCount, "登録済みの検証を選んで足すと、設定ファイルの validators に書かれる", readConfig().validators);
     // あとの確認のために、足した言語と列の対応、列の表示名を戻す。
-    await settingsPage("CSV / TSV の列の対応");
+    await settingsPage("CSV / TSV 列マッピング");
     await until(`!!${frHeader}`, "列の対応のページ");
     await evaluate(`__t.setValue(${frHeader}, ""), true`);
-    await click(`__t.button(/^列の対応を保存$/, ${settings})`, "列の対応を保存（戻す）");
+    await click(`__t.button(/^列マッピングを保存$/, ${settings})`, "列マッピングを保存（戻す）");
     await saved("列の対応（戻す）");
     await settingsPage("言語");
     await click(`__t.button(/^fr を削除$/, ${settings})`, "fr を削除");
@@ -796,16 +796,16 @@ try {
     await evaluate(`__t.setValue(__t.labeled("ko の表示名", ${settings}), "韓国語（変更）"), true`);
     // ほかのページに移るときも、確かめる（移ると、欄が作り直されるため）。
     await click(`[...${settings}.querySelectorAll(".settings-nav-sub")].find((b) => b.textContent.trim() === "列")`, "「列」のページ（保存していない変更あり）");
-    await until(`!!document.querySelector('[role="alertdialog"][aria-label="保存していない変更の確認"]')`, "移る前の確認が出る");
+    await until(`!!document.querySelector('[role="alertdialog"][aria-label="未保存の変更の確認"]')`, "移る前の確認が出る");
     check(
-      (await evaluate(`document.querySelector('[role="alertdialog"][aria-label="保存していない変更の確認"]').textContent`)).includes("保存していない変更があります（言語）。破棄して移りますか？") &&
+      (await evaluate(`document.querySelector('[role="alertdialog"][aria-label="未保存の変更の確認"]').textContent`)).includes("未保存の変更があります（言語）。破棄して移動しますか？") &&
         (await evaluate(`!!__t.labeled("ko の表示名", ${settings})`)) === true,
       "保存していない変更があるまま、ほかのページに移ろうとすると、移る前に確かめる（まだ移っていない）",
     );
     await click(`__t.button(/^編集に戻る$/)`, "編集に戻る（ページの移動）");
     await click(`__t.all("button", ${settings}).find((b) => __t.name(b) === "閉じる")`, "設定を閉じる（保存していない変更あり）");
-    await until(`!!document.querySelector('[role="alertdialog"][aria-label="保存していない変更の確認"]')`, "確認が出る");
-    check((await evaluate(`document.querySelector('[role="alertdialog"][aria-label="保存していない変更の確認"]').textContent`)).includes("保存していない変更があります（言語）。破棄して閉じますか？"), "保存していない変更があるまま閉じると、欄の名前を添えて確かめる");
+    await until(`!!document.querySelector('[role="alertdialog"][aria-label="未保存の変更の確認"]')`, "確認が出る");
+    check((await evaluate(`document.querySelector('[role="alertdialog"][aria-label="未保存の変更の確認"]').textContent`)).includes("未保存の変更があります（言語）。破棄して閉じますか？"), "保存していない変更があるまま閉じると、欄の名前を添えて確かめる");
     await click(`__t.button(/^編集に戻る$/)`, "編集に戻る");
     check((await evaluate(`__t.labeled("ko の表示名", ${settings}).value`)) === "韓国語（変更）", "「編集に戻る」で、編集が残る");
     await click(`__t.all("button", ${settings}).find((b) => __t.name(b) === "閉じる")`, "設定を閉じる（もう一度）");
@@ -825,7 +825,7 @@ try {
       groups,
     );
     const captions = await evaluate(`__t.all('[role="toolbar"] .tb-caption').filter((c) => c.getBoundingClientRect().width > 0).map((c) => c.textContent.trim())`);
-    check(JSON.stringify(captions) === JSON.stringify(["検索", "列の値で絞り込む", "行の状態で絞り込む", "操作", "表示"]), "まとまりの見出しが、画面に出ている", captions);
+    check(JSON.stringify(captions) === JSON.stringify(["検索", "列で絞り込む", "状態で絞り込む", "操作", "表示"]), "まとまりの見出しが、画面に出ている", captions);
     const clearButton = `__t.button(/^絞り込みを解除（\\d+）$/)`;
     check((await evaluate(`!!${clearButton}`)) === true, "絞り込んでいる間は、「絞り込みを解除」が出る");
     await click(clearButton, "絞り込みを解除");
@@ -833,8 +833,8 @@ try {
     check(true, "「絞り込みを解除」で、絞り込みがまとめて外れる");
 
     // ---- 探す範囲の切り替え（専用の検索の窓はない）、設定のボタン、キーのセルのダブルクリック
-    const scopeButton = (name) => `__t.all('[role="group"][aria-label="探す範囲"] button').find((b) => b.textContent.trim() === ${JSON.stringify(name)})`;
-    const resultsView = `document.querySelector('[role="region"][aria-label="検索結果の表示"]')`;
+    const scopeButton = (name) => `__t.all('[role="group"][aria-label="検索範囲"] button').find((b) => b.textContent.trim() === ${JSON.stringify(name)})`;
+    const resultsView = `document.querySelector('[role="region"][aria-label="検索結果"]')`;
     check((await evaluate(`!__t.button(/横断検索/)`)) === true, "上のバーに、専用の検索のボタンはない");
     check((await evaluate(`${scopeButton("このファイル")}?.getAttribute("aria-pressed")`)) === "true", "探す範囲は、最初は「このファイル」");
     await click(scopeButton("全体"), "探す範囲を「全体」にする");
@@ -889,7 +889,7 @@ try {
     const lastOfGroup = await resizes(groupEdge, "言語の見出しの境目をドラッグすると、その言語の最後の列の幅が変わる");
     await resizes(`__t.all(".g-hcell").find((c) => c.title.endsWith("（" + ${JSON.stringify(lastOfGroup)} + "）"))?.querySelector(".g-resize:not(.g-resize-prev)")`, "列の見出しの右端をドラッグすると、その列の幅が変わる");
     // 列を本文だけにする（言語ごとの列が 1 つだけになる）。
-    await click(`__t.button(/^表示する列を選ぶ/)`, "列");
+    await click(`__t.button(/^表示する列を選択/)`, "列");
     await until(`!!document.querySelector(".columns-panel")`, "列のメニュー");
     for (;;) {
       const more = await evaluate(`(() => {
@@ -911,7 +911,7 @@ try {
     await until(`document.querySelector(".grid-scroll").scrollLeft === 0 && !!${textHeader}?.nextElementSibling?.querySelector(".g-resize-prev")`, "表を左端まで戻す");
     await sleep(200);
     await resizes(`${textHeader}?.nextElementSibling?.querySelector(".g-resize-prev")`, "境目の右隣の見出しの左端をつかんでも、境目の左の列（本文）の幅が変わる");
-    await click(`__t.button(/^表示する列を選ぶ/)`, "列");
+    await click(`__t.button(/^表示する列を選択/)`, "列");
     await click(`__t.button(/^すべて表示$/)`, "すべて表示");
     await evaluate(`document.body.dispatchEvent(new MouseEvent("mousedown", { bubbles: true })), true`);
     await until(`__t.all('[data-row="0"] .k-review').length > 0`, "列が戻る");
@@ -990,7 +990,7 @@ try {
     await click(menuItem("行を削除…（3 行）"), "メニューの「行を削除…」");
     await until(`!!__t.dialog(/^行を削除$/)`, "削除の確認が出る");
     check((await evaluate(`__t.dialog(/^行を削除$/).textContent`)).includes(pickedKeys.join("、")), "削除の確認に、選んでいる行のキーが並ぶ", pickedKeys);
-    await click(`__t.button(/^やめる$/, __t.dialog(/^行を削除$/))`, "やめる");
+    await click(`__t.button(/^キャンセル$/, __t.dialog(/^行を削除$/))`, "キャンセル");
     await until(`!__t.dialog(/^行を削除$/)`, "確認が閉じる");
     check((await evaluate(`__t.keys().length`)) >= 4, "やめると、行は消えない");
 
@@ -999,9 +999,9 @@ try {
     await down(cellAt(2, ".k-enum"), { shift: true });
     await rightClick(cellAt(2, ".k-enum"));
     const enumHead = await evaluate(`__t.all(".context-menu-head", ${cellMenu}).map((h) => h.textContent)`);
-    check(enumHead.some((h) => /を変える（2 件）$/.test(h)), "選択式の列のメニューに、値を変える項目が、対象の数つきで並ぶ", enumHead);
+    check(enumHead.some((h) => /を変更（2 件）$/.test(h)), "選択式の列のメニューに、値を変える項目が、対象の数つきで並ぶ", enumHead);
     await click(menuItem("「未着手」にする"), "「未着手」にする");
-    await until(toastWith("を「未着手」にしました"), "まとめて変えたことを知らせる");
+    await until(toastWith("を「未着手」に変更しました"), "まとめて変えたことを知らせる");
     await until(`[1, 2].every((r) => ${cellAt("' + r + '", ".k-enum")}.textContent.trim().startsWith("未着手"))`, "選んだ 2 つのセルが変わる");
     check(true, "メニューから値を選ぶと、選んだセルがまとめて変わり、変えた数を知らせる");
 
@@ -1027,8 +1027,8 @@ try {
     await down(cellAt(0, ".k-review"));
     await down(cellAt(1, ".k-review"), { shift: true });
     await rightClick(cellAt(1, ".k-review"));
-    await click(menuItem("レビューを一括で投稿…（2 件）"), "レビューを一括で投稿…");
-    const bulkDialog = `__t.dialog(/^レビューを一括で投稿: /)`;
+    await click(menuItem("レビューを一括投稿…（2 件）"), "レビューを一括投稿…");
+    const bulkDialog = `__t.dialog(/^レビューを一括投稿: /)`;
     await until(`!!${bulkDialog}`, "一括の投稿の窓が開く");
     await click(`__t.all('input[type="radio"]', ${bulkDialog}).find((r) => /差し戻し/.test(r.closest("label").textContent))`, "差し戻し");
     await evaluate(`__t.setValue(${bulkDialog}.querySelector("textarea"), "用語をそろえてください"), true`);
@@ -1054,10 +1054,10 @@ try {
 
     await click(`__t.button(/^設定$/)`, "設定");
     await until(`!!${settings}`, "設定の画面");
-    await click(`__t.all('[role="tab"]', ${settings}).find((t) => t.textContent.trim() === "プラグインの設定")`, "「プラグインの設定」のタブ");
+    await click(`__t.all('[role="tab"]', ${settings}).find((t) => t.textContent.trim() === "プラグイン設定")`, "「プラグイン設定」のタブ");
     // プラグインの設定は、プラグインごとに別のページ（1 画面に、すべてのプラグインを並べない）。
     await until(`document.querySelectorAll('[role="dialog"] section.plugin-settings').length === 1`, "プラグインの設定は、1 つのプラグインのページだけが出る");
-    const pluginPages = await evaluate(`[...${settings}.querySelectorAll(".settings-nav-group")].find((g) => g.querySelector('[role="tab"]').textContent.trim() === "プラグインの設定") ? [...[...${settings}.querySelectorAll(".settings-nav-group")].find((g) => g.querySelector('[role="tab"]').textContent.trim() === "プラグインの設定").querySelectorAll(".settings-nav-sub")].map((b) => [b.textContent.trim(), b.getAttribute("aria-current")]) : []`);
+    const pluginPages = await evaluate(`[...${settings}.querySelectorAll(".settings-nav-group")].find((g) => g.querySelector('[role="tab"]').textContent.trim() === "プラグイン設定") ? [...[...${settings}.querySelectorAll(".settings-nav-group")].find((g) => g.querySelector('[role="tab"]').textContent.trim() === "プラグイン設定").querySelectorAll(".settings-nav-sub")].map((b) => [b.textContent.trim(), b.getAttribute("aria-current")]) : []`);
     check(
       pluginPages.length >= 2 && pluginPages.filter((p) => p[1] === "page").length === 1 && pluginPages[0][1] === "page",
       "「プラグインの設定」を開くと、先頭のプラグインのページが出て、左の一覧で、そのプラグインが選ばれている",
@@ -1107,11 +1107,11 @@ try {
 
     await click(`__t.button(/^設定$/)`, "設定");
     await until(`!!${settings}?.querySelector("#ps-name")`, "設定の画面のプロジェクト設定");
-    const places = await tabsOf("設定する場所");
-    const kinds = await tabsOf("設定の種類");
+    const places = await tabsOf("適用範囲");
+    const kinds = await tabsOf("設定カテゴリ");
     check(
-      JSON.stringify(places) === JSON.stringify(["この PC", "プロジェクト", "このプロジェクトだけ"]) && JSON.stringify(kinds) === JSON.stringify(["一般", "秘密情報", "プロジェクト設定", "プラグインの設定"]),
-      "設定の画面は、上に「設定する場所」の 3 つ、左に種類の 4 つが並び、最初は「プロジェクト」の「プロジェクト設定」が出る",
+      JSON.stringify(places) === JSON.stringify(["この PC", "プロジェクト", "このプロジェクトのみ"]) && JSON.stringify(kinds) === JSON.stringify(["一般", "秘密情報", "プロジェクト設定", "プラグイン設定"]),
+      "設定の画面は、上に「適用範囲」の 3 つ、左にカテゴリの 4 つが並び、最初は「プロジェクト」の「プロジェクト設定」が出る",
       { places, kinds },
     );
     // 左の一覧と内容が横に並び、内容がダイアログからはみ出していない（左右に分かれた配置になっている）。
@@ -1124,8 +1124,8 @@ try {
     check(layout.navLeftOfContent && layout.sameRow && layout.inside && layout.contentWidth > layout.navWidth * 2, "種類の一覧が左、内容が右に並び、内容はダイアログの中に収まる", layout);
     await shot("settings-project");
 
-    // ---- このプロジェクトだけ / 一般
-    await click(tab("このプロジェクトだけ"), "「このプロジェクトだけ」");
+    // ---- このプロジェクトのみ / 一般
+    await click(tab("このプロジェクトのみ"), "「このプロジェクトのみ」");
     await click(tab("一般"), "「一般」");
     await until(`!!${byId("ss-projectLocal-review.forwardOnPost")}`, "「このプロジェクトだけ」の一般の欄");
     check((await evaluate(`${settings}.querySelector(".settings-scope-note").textContent`)).includes(localFile), "「このプロジェクトだけ」を選ぶと、保存先に loc-studio.local.json の場所が出る");
@@ -1141,12 +1141,12 @@ try {
     await until(`!!${secretInput}`, "プラグインが宣言した秘密情報の欄");
     const secretRow = `${secretInput}.closest(".secret-row")`;
     const before = await evaluate(`({ type: ${secretInput}.type, text: ${secretRow}.textContent })`);
-    check(before.type === "password" && before.text.includes("LLM の API キー") && before.text.includes("llm.apiKey") && before.text.includes("どこにも設定していません。"), "秘密情報の欄に、プラグインが宣言した名前と説明が出る。入力欄は、入力した文字を見せない", before);
+    check(before.type === "password" && before.text.includes("LLM API キー") && before.text.includes("llm.apiKey") && before.text.includes("未設定"), "秘密情報の欄に、プラグインが宣言した名前と説明が出る。入力欄は、入力した文字を見せない", before);
     await evaluate(`(__t.setValue(${secretInput}, "sk-browser-check-secret"), true)`);
-    await click(`__t.all("button", ${secretRow}).find((b) => __t.name(b) === "LLM の API キー を保存")`, "秘密情報の保存");
+    await click(`__t.all("button", ${secretRow}).find((b) => __t.name(b) === "LLM API キー を保存")`, "秘密情報の保存");
     await until(toastHas("秘密情報「llm.apiKey」を保存しました"), "秘密情報を保存したことを知らせる");
     check(readLocal().settings?.["secrets.llm.apiKey"] === "sk-browser-check-secret", "画面から入力した秘密情報が、loc-studio.local.json に書かれる", Object.keys(readLocal().settings ?? {}));
-    await until(`${byId("secret-projectLocal-llm.apiKey")}?.closest(".secret-row").textContent.includes("設定してある場所: このプロジェクトだけ。プラグインが使う値: このプロジェクトだけ。")`, "置いてある場所が出る");
+    await until(`${byId("secret-projectLocal-llm.apiKey")}?.closest(".secret-row").textContent.includes("設定済み: このプロジェクトのみ ／ 適用元: このプロジェクトのみ")`, "置いてある場所が出る");
     const shown = await evaluate(`({ value: ${byId("secret-projectLocal-llm.apiKey")}.value, text: document.body.textContent })`);
     check(shown.value === "" && !shown.text.includes("sk-browser-check-secret"), "保存した秘密情報の値は、画面のどこにも出ない（入力欄も空に戻る）");
     const afterSecret = await rpc("info", {});
@@ -1160,7 +1160,7 @@ try {
     await click(`__t.all("button", ${settings}.querySelector("#ps-name").closest(".setting-row")).find((b) => __t.name(b) === "保存")`, "プロジェクト名の保存（上書き）");
     await untilFile(() => readLocal().project?.name === "手元だけの名前", "上書きがローカル設定のファイルに書かれる");
     check(readConfig().name === teamName, "「このプロジェクトだけ」で保存しても、チームの設定ファイルの名前は変わらない", readConfig().name);
-    await until(`${settings}.querySelector("#ps-sec-name")?.textContent.includes("この PC だけ上書き中")`, "上書き中の印");
+    await until(`${settings}.querySelector("#ps-sec-name")?.textContent.includes("ローカル上書き中")`, "上書き中の印");
     check((await rpc("info", {}))?.name === "手元だけの名前", "上書きした名前で、プロジェクトが動く");
     await shot("settings-local-project");
 
@@ -1168,31 +1168,31 @@ try {
     await click(tab("プロジェクト"), "「プロジェクト」");
     await until(`${settings}.querySelector("#ps-name")?.value === ${JSON.stringify(teamName)}`, "「プロジェクト」には、チームの設定ファイルの値が出る");
     const teamField = await evaluate(`({ value: ${settings}.querySelector("#ps-name").value, disabled: ${settings}.querySelector("#ps-name").disabled, heading: ${settings}.querySelector("#ps-sec-name").textContent })`);
-    check(teamField.value === teamName && teamField.disabled === false && teamField.heading.includes("この PC では上書き中"), "「プロジェクト」では、チームの設定ファイルの値を編集でき、この PC で上書きしていることが分かる", teamField);
+    check(teamField.value === teamName && teamField.disabled === false && teamField.heading.includes("ローカル上書き中"), "「プロジェクト」では、チームの設定ファイルの値を編集でき、この PC で上書きしていることが分かる", teamField);
 
     // ---- この PC / 一般: ローカル設定から来た値の出どころ
     await click(tab("この PC"), "「この PC」");
     await until(`!!${settings}?.querySelector("#ls-forward")`, "「この PC」の一般の欄");
     const forward = await evaluate(`(() => {
       const el = ${settings}.querySelector("#ls-forward");
-      return { value: el.value, disabled: el.disabled, source: el.closest(".setting-row")?.querySelector(".muted.small")?.textContent.trim() ?? null, kinds: __t.all('[role="tablist"][aria-label="設定の種類"] [role="tab"]', ${settings}).map((t) => t.textContent.trim()) };
+      return { value: el.value, disabled: el.disabled, source: el.closest(".setting-row")?.querySelector(".muted.small")?.textContent.trim() ?? null, kinds: __t.all('[role="tablist"][aria-label="設定カテゴリ"] [role="tab"]', ${settings}).map((t) => t.textContent.trim()) };
     })()`);
     check(
-      forward.value === "never" && forward.disabled === false && forward.source === "このプロジェクトだけの設定（loc-studio.local.json）" && JSON.stringify(forward.kinds) === JSON.stringify(["一般", "秘密情報"]),
+      forward.value === "never" && forward.disabled === false && forward.source === "ローカル上書き（loc-studio.local.json）" && JSON.stringify(forward.kinds) === JSON.stringify(["一般", "秘密情報"]),
       "「この PC」には、一般と秘密情報だけが並び、ローカル設定から来た値に出どころが出る",
       forward,
     );
     await shot("settings-user-general");
 
     // ---- 上書きをやめる
-    await click(tab("このプロジェクトだけ"), "「このプロジェクトだけ」に戻る");
+    await click(tab("このプロジェクトのみ"), "「このプロジェクトのみ」に戻る");
     await click(tab("プロジェクト設定"), "「プロジェクト設定」");
-    await click(`__t.all("button", ${settings}).find((b) => b.getAttribute("aria-label") === "name の上書きをやめる")`, "プロジェクト名の上書きをやめる");
+    await click(`__t.all("button", ${settings}).find((b) => b.getAttribute("aria-label") === "name の上書きを解除")`, "プロジェクト名の上書きを解除");
     await untilFile(() => readLocal().project === undefined, "上書きがローカル設定のファイルから消える");
-    check((await rpc("info", {}))?.name === teamName, "「上書きをやめる」を押すと、チームの設定の名前に戻る");
+    check((await rpc("info", {}))?.name === teamName, "「上書きを解除」を押すと、チームの設定の名前に戻る");
     // 秘密情報を、この場所から消す。
     await click(tab("秘密情報"), "「秘密情報」");
-    await click(`__t.all("button", ${settings}).find((b) => b.getAttribute("aria-label") === "LLM の API キー を、この場所から消す")`, "秘密情報を消す");
+    await click(`__t.all("button", ${settings}).find((b) => b.getAttribute("aria-label") === "LLM API キー を削除")`, "秘密情報を削除");
     await untilFile(() => readLocal().settings?.["secrets.llm.apiKey"] === undefined, "秘密情報がローカル設定のファイルから消える");
     await click(tab("一般"), "「一般」");
     await until(`${byId("ss-projectLocal-review.forwardOnPost")}?.value === "never" && !${byId("ss-projectLocal-review.forwardOnPost")}.disabled`, "一般の欄");
@@ -1229,9 +1229,9 @@ try {
     await send("Page.navigate", { url: `${fbase}/?token=${TOKEN}` }, sessionId);
     await until("document.readyState === 'complete' && !!document.querySelector('.open-card')", "最初の画面");
     await evaluate(HELPERS);
-    const newButton = `__t.button(/^新しいプロジェクトを作る…$/)`;
-    await until(`!!${newButton} && !${newButton}.disabled`, "「新しいプロジェクトを作る…」が押せる");
-    check(true, "プロジェクトを指定せずに起動すると、最初の画面に「新しいプロジェクトを作る…」が出る");
+    const newButton = `__t.button(/^新しいプロジェクトを作成…$/)`;
+    await until(`!!${newButton} && !${newButton}.disabled`, "「新しいプロジェクトを作成…」が押せる");
+    check(true, "プロジェクトを指定せずに起動すると、最初の画面に「新しいプロジェクトを作成…」が出る");
     const pathField = `document.querySelector("#new-project-path")`;
     const status = `document.querySelector(".new-project-status")?.textContent ?? ""`;
     const noDialog = `document.querySelectorAll('[role="dialog"]').length === 0`;
@@ -1239,13 +1239,13 @@ try {
 
     // ---- 何もないところから作る
     const fresh = path.join(tmp, "fresh-game");
-    await click(newButton, "新しいプロジェクトを作る…");
+    await click(newButton, "新しいプロジェクトを作成…");
     await until(`!!${pathField}`, "作成の画面");
     await evaluate(`__t.setValue(${pathField}, ${JSON.stringify(fresh)}), true`);
-    await until(`(${status}).includes("このフォルダはまだありません")`, "フォルダがまだないことを伝える");
+    await until(`(${status}).includes("存在しないフォルダです")`, "フォルダがまだないことを伝える");
     check((await evaluate(`document.querySelector("#new-project-name").value`)) === "fresh-game", "プロジェクトの名前を、フォルダの名前で埋める");
     check(!existsSync(fresh), "確かめるだけでは、フォルダを作らない");
-    await click(`__t.button(/^プロジェクトを作る$/)`, "プロジェクトを作る");
+    await click(`__t.button(/^プロジェクトを作成$/)`, "プロジェクトを作成");
     const freshRow = `__t.all(".tree-row.resource").find((b) => /main\\.csv/.test(b.textContent))`;
     await until(`!!(${freshRow})`, "作ったプロジェクトが開き、ツリーに最初のファイルが出る", 60_000);
     check((await evaluate(noDialog)) === true, "作ったプロジェクトは、信頼の確認なしで開く");
@@ -1306,12 +1306,12 @@ try {
     check((await evaluate(`__t.all(".recent-btn").map((b) => b.textContent.trim())`)).includes(fresh), "作ったプロジェクトが、最近のプロジェクトに出る");
     await evaluate(`__t.setValue(document.querySelector("#project-path"), ${JSON.stringify(existing)}), true`);
     await click(`__t.button(/^開く$/)`, "開く");
-    const offer = `__t.button(/^このフォルダに新しいプロジェクトを作る…$/)`;
+    const offer = `__t.button(/^このフォルダに新規作成…$/)`;
     await until(`!!${offer}`, "プロジェクトでないフォルダを開こうとすると、作る案内が出る");
     check((await evaluate(`document.querySelector('[role="alert"]').textContent`)).includes("プロジェクトの設定ファイル"), "開けなかった理由（設定ファイルがない）も出る");
-    await click(offer, "このフォルダに新しいプロジェクトを作る…");
+    await click(offer, "このフォルダに新規作成…");
     await until(`${pathField}?.value === ${JSON.stringify(existing)}`, "作成の画面に、そのフォルダが入っている");
-    await until(`(${status}).includes("CSV / TSV が 1 個あります")`, "すでにあるファイルを見つける");
+    await until(`(${status}).includes("CSV / TSV ファイルが 1 件見つかりました")`, "すでにあるファイルを見つける");
     const jaSelect = `__t.all("select").find((x) => x.id.startsWith("new-project-text-") && document.querySelector('label[for="' + x.id + '"]').textContent.startsWith("日本語"))`;
     const enSelect = `__t.all("select").find((x) => x.id.startsWith("new-project-text-") && document.querySelector('label[for="' + x.id + '"]').textContent.startsWith("English"))`;
     await until(`!!${jaSelect}`, "本文の列の選択が出る");
@@ -1320,10 +1320,10 @@ try {
     await evaluate(`(__t.select(document.querySelector("#new-project-key"), "ID"), __t.select(${jaSelect}, "JP"), true)`);
     // 検証は 1 つずつ選べる。未翻訳の検証だけを外す。
     const validatorCheck = (re) => `__t.all("label.check").find((l) => ${re}.test(l.textContent))?.querySelector("input")`;
-    check((await evaluate(`[${validatorCheck("/空白の検証を付ける/")}?.checked, ${validatorCheck("/未翻訳の検証を付ける/")}?.checked]`)).join(",") === "true,true", "空白の検証と未翻訳の検証は、別々のチェックで、最初はどちらも付いている");
-    await click(validatorCheck("/未翻訳の検証を付ける/"), "未翻訳の検証を付ける");
-    await until(`${validatorCheck("/未翻訳の検証を付ける/")}.checked === false && ${validatorCheck("/空白の検証を付ける/")}.checked === true`, "未翻訳の検証だけが外れる");
-    await click(`__t.button(/^プロジェクトを作る$/)`, "プロジェクトを作る");
+    check((await evaluate(`[${validatorCheck("/空白チェック/")}?.checked, ${validatorCheck("/未翻訳チェック/")}?.checked]`)).join(",") === "true,true", "空白の検証と未翻訳の検証は、別々のチェックで、最初はどちらも付いている");
+    await click(validatorCheck("/未翻訳チェック/"), "未翻訳チェック");
+    await until(`${validatorCheck("/未翻訳チェック/")}.checked === false && ${validatorCheck("/空白チェック/")}.checked === true`, "未翻訳の検証だけが外れる");
+    await click(`__t.button(/^プロジェクトを作成$/)`, "プロジェクトを作成");
     await until(`__t.keys()[0] === "OK"`, "すでにあるファイルの行が出る", 60_000);
     check((await evaluate(noDialog)) === true, "列を対応させたプロジェクトも、信頼の確認なしで開く");
     const texts = await evaluate(`__t.all('[data-row="0"] .k-text').map((c) => c.textContent.trim())`);
@@ -1347,8 +1347,8 @@ try {
     await click(newButton, "新しいプロジェクトを作る…");
     await until(`!!${pathField}`, "作成の画面");
     await evaluate(`__t.setValue(${pathField}, ${JSON.stringify(fresh)}), true`);
-    await until(`(${status}).includes("すでにプロジェクトがあります")`, "すでにプロジェクトがあることを伝える");
-    check((await evaluate(`__t.button(/^プロジェクトを作る$/).disabled`)) === true, "すでにプロジェクトのあるフォルダには作れない");
+    await until(`(${status}).includes("既存のプロジェクトがあります")`, "すでにプロジェクトがあることを伝える");
+    check((await evaluate(`__t.button(/^プロジェクトを作成$/).disabled`)) === true, "すでにプロジェクトのあるフォルダには作れない");
     await click(`__t.button(/^このプロジェクトを開く$/)`, "このプロジェクトを開く");
     await until(`__t.keys()[0] === "TITLE"`, "そのプロジェクトが開く", 60_000);
     check(true, "「このプロジェクトを開く」で、既存のプロジェクトとして開ける");
@@ -1484,15 +1484,15 @@ try {
     await click(`__t.all('[role="menu"] [role="menuitem"]').find((b) => b.textContent.trim() === "機械翻訳 を生成（韓国語）")`, "機械翻訳 を生成（韓国語）");
     const bulk = `__t.dialog(/^一括アクション: 機械翻訳 を生成/)`;
     await until(`!!${bulk}`, "確かめる窓");
-    check((await evaluate(`${bulk}.textContent`)).includes("このリソースの、すべての 4 行に実行します。"), "はじめは、開いているリソースの行が対象");
+    check((await evaluate(`${bulk}.textContent`)).includes("このリソースのすべての 4 行に対して実行します。"), "はじめは、開いているリソースの行が対象");
     await click(`__t.all('input[type="radio"]', ${bulk})[1]`, "プロジェクト全体");
-    await until(`${bulk}.textContent.includes("プロジェクト全体の、すべての 7 行（2 個のリソース）に実行します。")`, "プロジェクト全体の行数を数える");
+    await until(`${bulk}.textContent.includes("プロジェクト全体のすべての 7 行（2 リソース）に対して実行します。")`, "プロジェクト全体の行数を数える");
     check(true, "対象の範囲を「プロジェクト全体」に広げると、すべてのリソースの行数を数え直す（7 行、2 個のリソース）");
     await evaluate(`__t.setValue(document.querySelector("#match-batch-size"), "3"), true`);
     await click(`__t.button(/^7 行に実行$/, ${bulk})`, "7 行に実行");
-    await until(`${bulk}.textContent.includes("終わりました。")`, "一括の生成が終わる", 60_000);
+    await until(`${bulk}.textContent.includes("完了しました。")`, "一括の生成が終わる", 60_000);
     const bulkStatus = await evaluate(`${bulk}.querySelector('[role="status"]').textContent`);
-    check(bulkStatus.includes("対象のセル 7 / キャッシュにあり生成しなかったセル 1 / 生成したセル 6 / エラー 0 件"), "結果を数で出す（生成済みの 1 行は、もう一度は生成しない）", bulkStatus);
+    check(bulkStatus.includes("対象セル 7 / キャッシュ済み（スキップ） 1 / 生成 6 / エラー 0 件"), "結果を数で出す（生成済みの 1 行は、もう一度は生成しない）", bulkStatus);
     const batchSizes = llmRequests.slice(1).map((r) => JSON.parse(r.user).length);
     check(JSON.stringify(batchSizes) === JSON.stringify([3, 3]), "まとめて送る行数を 3 にすると、リソースごとに、3 行を 1 回の要求で送る", batchSizes);
     await click(`__t.all("button", ${bulk}).filter((b) => __t.name(b) === "閉じる").at(-1)`, "閉じる");
@@ -1506,7 +1506,7 @@ try {
     const evalDialog = `__t.dialog(/^一括アクション: 翻訳の評価 を生成/)`;
     await until(`!!${evalDialog}`, "確かめる窓（評価）");
     await click(`__t.button(/^4 行に実行$/, ${evalDialog})`, "4 行に実行");
-    await until(`${evalDialog}.textContent.includes("終わりました。")`, "評価が終わる", 60_000);
+    await until(`${evalDialog}.textContent.includes("完了しました。")`, "評価が終わる", 60_000);
     await click(`__t.all("button", ${evalDialog}).filter((b) => __t.name(b) === "閉じる").at(-1)`, "閉じる");
     await until(`${badges(1)} === "最新,最新,最新,最新"`, "すべての行の評価が出る");
     const verdicts = await evaluate(`__t.all("[data-row]").map((r) => r.querySelectorAll(".k-generated")[1]?.querySelector(".chip-label")?.textContent).filter((t) => t !== undefined)`);
@@ -1530,7 +1530,7 @@ try {
     const field = (label) => `${llmForm}?.querySelector('#' + CSS.escape([...${llmForm}.querySelectorAll("label")].find((l) => l.textContent.trim() === ${JSON.stringify(label)})?.htmlFor ?? "none"))`;
     await click(`__t.button(/^設定$/)`, "設定");
     await until(`!!${settings}`, "設定の画面");
-    await click(`__t.all('[role="tab"]', ${settings}).find((t) => t.textContent.trim() === "プラグインの設定")`, "「プラグインの設定」のタブ");
+    await click(`__t.all('[role="tab"]', ${settings}).find((t) => t.textContent.trim() === "プラグイン設定")`, "「プラグイン設定」のタブ");
     await settingsPage("@loc-studio/plugin-llm");
     await until(`!!${llmForm}`, "LLM のプラグインの設定の欄が出る");
     const promptField = field("機械翻訳: プロンプト");
@@ -1538,18 +1538,18 @@ try {
     check(
       JSON.stringify(await evaluate(`[...${llmForm}.querySelectorAll("label")].map((l) => l.textContent.trim())`)) ===
         JSON.stringify([
-          "機械翻訳: 訳し先の言語",
+          "機械翻訳: 翻訳先の言語",
           "機械翻訳: プロンプト",
-          "機械翻訳: 用語集を使う",
-          "機械翻訳: 用語集の訳語の言語",
-          "機械翻訳: 用語集の指示",
-          "翻訳の評価: 比べる原文の言語",
+          "機械翻訳: 用語集を使用",
+          "機械翻訳: 用語集の訳語言語",
+          "機械翻訳: 用語集の指示文",
+          "翻訳の評価: 比較元の原文言語",
           "翻訳の評価: プロンプト",
-          "推論の強さ（effort）",
+          "推論レベル（effort）",
         ]),
-      "訳し先、機械翻訳のプロンプト、用語集の 3 つ、比べる原文の言語、評価のプロンプト、推論の強さの欄が出る",
+      "訳し先、機械翻訳のプロンプト、用語集の 3 つ、比べる原文の言語、評価のプロンプト、推論レベルの欄が出る",
     );
-    await click(`__t.button(/^既定の文章を入力欄に入れる$/, ${llmForm})`, "既定の文章を入力欄に入れる");
+    await click(`__t.button(/^既定値を入力欄に反映$/, ${llmForm})`, "既定値を入力欄に反映");
     await until(`${promptField}.value.startsWith("ユーザーが送る文章を{to}に翻訳してください。")`, "既定のプロンプトが入力欄に入る");
     await evaluate(`__t.setValue(${promptField}, ${promptField}.value + "\\n敬語で訳すこと。"), true`);
     await click(`__t.button(/^設定を保存$/, ${llmForm})`, "設定を保存");
@@ -1774,9 +1774,9 @@ export default {
     // 日本語の列は、ルビなし、値だけ、独自の順。英語の列は、ルビなしだけ。
     check((await evaluate(`${computed(0, 0)}.textContent`)) === "決定", "計算列（ルビなし）のセルに、タグを除いた値が出る");
     await dbl(computed(0, 3));
-    await until(`${viewValue("/^値を見比べる$/")} === "OK"`, "見比べる画面が開く");
+    await until(`${viewValue("/^値を比較$/")} === "OK"`, "見比べる画面が開く");
     const viewDialog = await evaluate(`(() => {
-      const d = __t.dialog(/^値を見比べる$/);
+      const d = __t.dialog(/^値を比較$/);
       return {
         base: d.querySelector("[data-base] .ref-label").textContent.replace(/\\s+/g, " ").trim(),
         baseText: d.querySelector("[data-base] .ref-text").textContent,
@@ -1785,16 +1785,16 @@ export default {
       };
     })()`);
     check(
-      viewDialog.base === "日本語 / ルビなし （基になる列）" && viewDialog.baseText === "決定" && viewDialog.own === "英語 の本文OK" && viewDialog.inputs === 0,
+      viewDialog.base === "日本語 / ルビなし （基準列）" && viewDialog.baseText === "決定" && viewDialog.own === "英語 の本文OK" && viewDialog.inputs === 0,
       "計算列のセルのダブルクリックで、見比べる画面が開き、値、その言語の本文、基になる言語の値（基にする列の値）が並ぶ（編集欄はない）",
       viewDialog,
     );
     await shot("view-compare");
-    await click(`__t.button(/^次の行$/, __t.dialog(/^値を見比べる$/))`, "次の行");
-    await until(`${viewValue("/^値を見比べる$/")} === "Long"`, "次の行の値が出る");
+    await click(`__t.button(/^次の行$/, __t.dialog(/^値を比較$/))`, "次の行");
+    await until(`${viewValue("/^値を比較$/")} === "Long"`, "次の行の値が出る");
     check(true, "見比べる画面の「次の行」で、次の行の値に移る");
-    await click(`__t.button(/^閉じる Esc$/, __t.dialog(/^値を見比べる$/))`, "閉じる");
-    await until(`!__t.dialog(/^値を見比べる$/)`, "見比べる画面が閉じる");
+    await click(`__t.button(/^閉じる Esc$/, __t.dialog(/^値を比較$/))`, "閉じる");
+    await until(`!__t.dialog(/^値を比較$/)`, "見比べる画面が閉じる");
 
     // ---- 列の open: 値だけの画面と、独自描画の画面。
     await dbl(computed(0, 1));
@@ -1803,24 +1803,24 @@ export default {
     await click(`__t.button(/^閉じる Esc$/, __t.dialog(/^セルの値$/))`, "閉じる");
     await until(`!__t.dialog(/^セルの値$/)`, "値だけの画面が閉じる");
     await dbl(computed(0, 2));
-    await until(`${viewValue("/^セルの独自の表示$/")} === "[dialog] 決定 / 原文: <ruby=けってい>決定</ruby>"`, "独自描画の画面が開く");
+    await until(`${viewValue("/^カスタム表示$/")} === "[dialog] 決定 / 原文: <ruby=けってい>決定</ruby>"`, "独自描画の画面が開く");
     check(true, "列の open が { renderer } なら、プラグインの独自描画が中身を描く画面が開く（画面であることと、同じ行の本文を受け取る）");
-    await click(`__t.button(/^閉じる Esc$/, __t.dialog(/^セルの独自の表示$/))`, "閉じる");
-    await until(`!__t.dialog(/^セルの独自の表示$/)`, "独自描画の画面が閉じる");
+    await click(`__t.button(/^閉じる Esc$/, __t.dialog(/^カスタム表示$/))`, "閉じる");
+    await until(`!__t.dialog(/^カスタム表示$/)`, "独自描画の画面が閉じる");
 
     // ---- 編集画面の参照欄: 基にする列（計算列）の値が、基の値として出る。変数のボタンも、その値から作る。
     await dbl(`__t.all('[data-row="2"] .k-text')[1]`);
-    await until(`!!document.querySelector("#edit-textarea") && !!__t.button(/^\\{gold\\} を本文に入れる$/)`, "編集画面が開き、変数のボタンが出る");
+    await until(`!!document.querySelector("#edit-textarea") && !!__t.button(/^\\{gold\\} を本文に挿入$/)`, "編集画面が開き、変数のボタンが出る");
     const editRefs = await evaluate(`(() => {
       const d = __t.dialog(/^本文の編集$/);
       return { label: d.querySelector("[data-base] .ref-label").textContent.replace(/\\s+/g, " ").trim(), text: d.querySelector("[data-base] .ref-text").textContent, tokens: [...d.querySelectorAll("[data-base] [data-token]")].map((e) => e.textContent).join(",") };
     })()`);
     check(
-      editRefs.label === "日本語 / ルビなし （基になる列）" && editRefs.text === "金：{gold}" && editRefs.tokens === "{gold}",
+      editRefs.label === "日本語 / ルビなし （基準列）" && editRefs.text === "金：{gold}" && editRefs.tokens === "{gold}",
       "編集画面の参照欄に、基にする列（計算列）の値が、変数に色を付けて出る（ルビのタグの付いた本文ではなく）",
       editRefs,
     );
-    await click(`__t.button(/^\\{gold\\} を本文に入れる$/)`, "変数のボタン");
+    await click(`__t.button(/^\\{gold\\} を本文に挿入$/)`, "変数のボタン");
     await until(`document.querySelector("#edit-textarea").value === "{gold}"`, "変数が本文に入る");
     check(true, "基にする列の値の変数を、ボタンで本文に入れられる");
     await evaluate(`document.querySelector("#edit-textarea").dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, bubbles: true })), true`);
@@ -2029,7 +2029,7 @@ export default {
       const shown = await evaluate(`new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve(${tipNow}))))`);
       check(
         // 英語の POTION_DESC は、開くタグと閉じるタグの 2 件の指摘がある。
-        shown?.text === "[エラー] タグ <b> の数が、日本語の本文と違います（日本語 1 個、この本文 0 個）。\n[エラー] タグ </b> の数が、日本語の本文と違います（日本語 1 個、この本文 0 個）。" && shown.inside === true && shown.visible === "visible",
+        shown?.text === "[エラー] タグ <b> の数が日本語の本文と一致しません（日本語 1 個、この本文 0 個）。\n[エラー] タグ </b> の数が日本語の本文と一致しません（日本語 1 個、この本文 0 個）。" && shown.inside === true && shown.visible === "visible",
         "検証の印にカーソルを合わせると、待たずに、そのセルの指摘の全件の説明が出る（窓の中に収まる）",
         shown,
       );
@@ -2044,11 +2044,11 @@ export default {
       const issueCells = (row) => `[...document.querySelectorAll('[data-row="${row}"] .k-issues')].map((c) => [...c.querySelectorAll("li")].map((li) => li.textContent))`;
       const headerLabels = `[...document.querySelectorAll(".g-hcell .g-hlabel")].map((h) => h.textContent)`;
       const pressed = (re) => `__t.button(${re}).getAttribute("aria-pressed")`;
-      check((await evaluate(pressed("/^検証の結果を、セルの印で表示$/"))) === "true" && !(await evaluate(headerLabels)).includes("検証"), "検証の結果は、初めは、セルの印で出す（検証の列はない）");
-      await click(`__t.button(/^検証の結果を、列で表示$/)`, "検証の結果を、列で表示");
+      check((await evaluate(pressed("/^検証結果をアイコンで表示$/"))) === "true" && !(await evaluate(headerLabels)).includes("検証"), "検証の結果は、初めは、セルの印で出す（検証の列はない）");
+      await click(`__t.button(/^検証結果を列で表示$/)`, "検証結果を列で表示");
       await until(`${headerLabels}.includes("検証")`, "検証の列が出る");
       await show("English");
-      await until(`${issueCells(2)}.some((list) => list.includes("[エラー] タグ <b> の数が、日本語の本文と違います（日本語 1 個、この本文 0 個）。"))`, "検証の列に、指摘の文が出る");
+      await until(`${issueCells(2)}.some((list) => list.includes("[エラー] タグ <b> の数が日本語の本文と一致しません（日本語 1 個、この本文 0 個）。"))`, "検証の列に、指摘の文が出る");
       const englishHeaders = await evaluate(`(() => {
         const group = __t.all(".g-group").find((g) => g.querySelector(".g-group-id")?.textContent === "English").getBoundingClientRect();
         return [...document.querySelectorAll(".g-hcell")].filter((h) => { const r = h.getBoundingClientRect(); return r.left >= group.left - 1 && r.right <= group.right + 1; }).map((h) => h.querySelector(".g-hlabel").textContent);
@@ -2056,7 +2056,7 @@ export default {
       // 横にスクロールする側の列は、見えている分しか描かない。英語の先頭の 2 列（本文と、そのすぐ右）を確かめる。
       check(JSON.stringify(englishHeaders.slice(0, 2)) === JSON.stringify(["本文", "検証"]), "「列」にすると、言語ごとに、本文のすぐ右に「検証」の列が出る", englishHeaders);
       check(
-        (await evaluate(issueCells(2))).some((list) => JSON.stringify(list) === JSON.stringify(["[エラー] タグ <b> の数が、日本語の本文と違います（日本語 1 個、この本文 0 個）。", "[エラー] タグ </b> の数が、日本語の本文と違います（日本語 1 個、この本文 0 個）。"])) &&
+        (await evaluate(issueCells(2))).some((list) => JSON.stringify(list) === JSON.stringify(["[エラー] タグ <b> の数が日本語の本文と一致しません（日本語 1 個、この本文 0 個）。", "[エラー] タグ </b> の数が日本語の本文と一致しません（日本語 1 個、この本文 0 個）。"])) &&
           (await evaluate(`!!document.querySelector('[data-row="2"] .mark-error')`)) === true,
         "検証の列に、その言語の指摘が、1 件ずつ文で出る（セルの印も残る）",
         await evaluate(issueCells(2)),
@@ -2067,7 +2067,7 @@ export default {
       );
       check(true, "選んだ出し方（列）は、画面の状態として保存される");
       await shot("label-json-issue-column");
-      await click(`__t.button(/^検証の結果を、セルの印で表示$/)`, "検証の結果を、セルの印で表示");
+      await click(`__t.button(/^検証結果をアイコンで表示$/)`, "検証結果をアイコンで表示");
       await until(`!${headerLabels}.includes("検証") && document.querySelectorAll(".k-issues").length === 0`, "検証の列がなくなる");
       check(true, "「印」に戻すと、検証の列がなくなる");
       await show("English");
@@ -2082,9 +2082,9 @@ export default {
       const dialog = `__t.dialog(new RegExp(${JSON.stringify(`^一括アクション: ${name} を生成`)}))`;
       await until(`!!${dialog}`, "確かめる窓");
       await click(`__t.all('input[type="radio"]', ${dialog})[1]`, "プロジェクト全体");
-      await until(`${dialog}.textContent.includes("プロジェクト全体の、すべての 10 行（4 個のリソース）に実行します。")`, "プロジェクト全体の行数を数える");
+      await until(`${dialog}.textContent.includes("プロジェクト全体のすべての 10 行（4 リソース）に対して実行します。")`, "プロジェクト全体の行数を数える");
       await click(`__t.button(/^10 行に実行$/, ${dialog})`, "10 行に実行");
-      await until(`${dialog}.textContent.includes("終わりました。")`, "一括の生成が終わる", 60_000);
+      await until(`${dialog}.textContent.includes("完了しました。")`, "一括の生成が終わる", 60_000);
       const status = await evaluate(`${dialog}.querySelector('[role="status"]').textContent`);
       await click(`__t.all("button", ${dialog}).filter((b) => __t.name(b) === "閉じる").at(-1)`, "閉じる");
       await until(`!${dialog}`, "確かめる窓が閉じる");
@@ -2103,7 +2103,7 @@ export default {
     );
     await evaluate(`document.body.dispatchEvent(new MouseEvent("mousedown", { bubbles: true })), true`);
     const allStatus = await backTranslateAll();
-    check(allStatus.includes("対象のセル 6 / キャッシュにあり生成しなかったセル 0 / 生成したセル 6 / エラー 0 件"), "1 回の操作で、6 つの言語をまとめて、レビュー待ちの 6 件だけを逆翻訳する（承認済みと未翻訳は、対象にしない）", allStatus);
+    check(allStatus.includes("対象セル 6 / キャッシュ済み（スキップ） 0 / 生成 6 / エラー 0 件"), "1 回の操作で、6 つの言語をまとめて、レビュー待ちの 6 件だけを逆翻訳する（承認済みと未翻訳は、対象にしない）", allStatus);
     check(
       JSON.stringify([...jrequests].sort()) ===
         JSON.stringify(
@@ -2120,7 +2120,7 @@ export default {
       jrequests,
     );
     const againStatus = await backTranslateAll();
-    check(againStatus.includes("対象のセル 6 / キャッシュにあり生成しなかったセル 6 / 生成したセル 0 / エラー 0 件") && jrequests.length === 6, "もう一度押しても、逆翻訳の済んだ訳文は送らない", againStatus);
+    check(againStatus.includes("対象セル 6 / キャッシュ済み（スキップ） 6 / 生成 0 / エラー 0 件") && jrequests.length === 6, "もう一度押しても、逆翻訳の済んだ訳文は送らない", againStatus);
     await show("Korean");
     await until(`${cellAt(0, COL.Korean.back)}.textContent.includes("（逆翻訳のまね）좋은 아침이다, 용사여.")`, "逆翻訳の結果が、列に出る");
     check((await evaluate(`${cellAt(0, COL.Korean.back)}.querySelector(".gen-badge").textContent.trim()`)) === "最新", "逆翻訳の結果が、韓国語（Korean）の「逆翻訳」の列に出る");
@@ -2128,7 +2128,7 @@ export default {
 
     // ---- LLM の判定: 一括アクションで、レビュー待ちの訳文を、原文（日本語）と比べさせる。
     const judgeStatus = await generateAllVisible("LLM の判定");
-    check(judgeStatus.includes("対象のセル 6 / キャッシュにあり生成しなかったセル 0 / 生成したセル 6 / エラー 0 件") && jjudges.length === 6, "LLM の判定も、1 回の操作で、レビュー待ちの 6 件だけを送る", { judgeStatus, sent: jjudges.length });
+    check(judgeStatus.includes("対象セル 6 / キャッシュ済み（スキップ） 0 / 生成 6 / エラー 0 件") && jjudges.length === 6, "LLM の判定も、1 回の操作で、レビュー待ちの 6 件だけを送る", { judgeStatus, sent: jjudges.length });
     check(
       jjudges.includes("原文（日本語）:\nおはよう、{勇者|ゆうしゃ}よ。\n\n訳文（韓国語）:\n좋은 아침이다, 용사여."),
       "判定には、原文（日本語）と訳文を、言語の名前を付けて送る",
@@ -2136,7 +2136,7 @@ export default {
     );
 
     // ---- レビュー: 逆翻訳か判定のセルを開くと、翻訳元（日本語）、逆翻訳の結果、逆翻訳した文章が横に並び、その下に LLM の判定が出る。
-    const cardsDialog = `__t.dialog(/^値を並べて見る$/)`;
+    const cardsDialog = `__t.dialog(/^値を並べて表示$/)`;
     const readCards = () =>
       evaluate(`(() => {
         const d = ${cardsDialog};
@@ -2179,7 +2179,7 @@ export default {
       ng[1][0],
     );
     check(
-      JSON.stringify(ng[0][2].issues) === JSON.stringify(["エラータグ <b> の数が、日本語の本文と違います（日本語 1 個、この本文 0 個）。", "エラータグ </b> の数が、日本語の本文と違います（日本語 1 個、この本文 0 個）。"]) &&
+      JSON.stringify(ng[0][2].issues) === JSON.stringify(["エラータグ <b> の数が日本語の本文と一致しません（日本語 1 個、この本文 0 個）。", "エラータグ </b> の数が日本語の本文と一致しません（日本語 1 個、この本文 0 個）。"]) &&
         ng[0][0].issues.length === 0 &&
         ng[0][1].issues.length === 0,
       "逆翻訳した文章のカードに、その本文の検証の指摘が出る（ほかのカードには出ない）",
@@ -2222,7 +2222,7 @@ export default {
       `__t.all('[role="dialog"] [aria-label="参照"] .ref-block').filter((b) => b.querySelector(".ref-text")).map((b) => b.querySelector(".ref-label").textContent.replace(/\\s+/g, " ").trim() + " = " + b.querySelector(".ref-text").textContent)`,
     );
     check(
-      JSON.stringify(editRefs2.slice(0, 3)) === JSON.stringify(["英語 （基になる言語） = Good morning, hero.", "日本語 = おはよう、{勇者|ゆうしゃ}よ。", "逆翻訳 最新 = （逆翻訳のまね）좋은 아침이다, 용사여."]) &&
+      JSON.stringify(editRefs2.slice(0, 3)) === JSON.stringify(["英語 （基準言語） = Good morning, hero.", "日本語 = おはよう、{勇者|ゆうしゃ}よ。", "逆翻訳 最新 = （逆翻訳のまね）좋은 아침이다, 용사여."]) &&
         editRefs2.length === 4 &&
         editRefs2[3].startsWith("LLM の判定 最新 = OK"),
       "編集画面の参照欄に、基の言語（英語）の本文、日本語の本文、逆翻訳の結果、LLM の判定が並ぶ",
@@ -2266,7 +2266,7 @@ export default {
     // 新しく入った訳文だけが、次の「全逆翻訳」の対象になる。
     const nextStatus = await backTranslateAll();
     check(
-      nextStatus.includes("対象のセル 6 / キャッシュにあり生成しなかったセル 5 / 生成したセル 1 / エラー 0 件") && jrequests.length === 7 && jrequests[6].startsWith("<color=yellow>왕도"),
+      nextStatus.includes("対象セル 6 / キャッシュ済み（スキップ） 5 / 生成 1 / エラー 0 件") && jrequests.length === 7 && jrequests[6].startsWith("<color=yellow>왕도"),
       "次に「全逆翻訳」を押すと、新しく入った訳文の 1 件だけを LLM に送る（承認した訳文は、対象から外れる）",
       { nextStatus, sent: jrequests.slice(6) },
     );
@@ -2274,11 +2274,11 @@ export default {
     // ---- セルを選んでの生成: ステータスが承認の訳文でも実行でき、生成済みのセルは生成し直せる。プロンプトやモデルは、その実行だけ変えられる。
     {
       const gen = `__t.dialog(/^生成: 逆翻訳$/)`;
-      const counts = `[...(${gen}?.querySelectorAll('table[aria-label="生成するセルの件数"] tr') ?? [])].map((tr) => tr.textContent)`;
-      const runGroup = `${gen}?.querySelector('fieldset[aria-label="この実行だけの設定"]')`;
+      const counts = `[...(${gen}?.querySelectorAll('table[aria-label="生成対象セルの件数"] tr') ?? [])].map((tr) => tr.textContent)`;
+      const runGroup = `${gen}?.querySelector('fieldset[aria-label="今回の実行のみの設定"]')`;
       const param = (key) => `${runGroup}.querySelector('[data-param="${key}"]').querySelector("input, textarea, select")`;
       const startButton = `[...${gen}.querySelectorAll(".dialog-footer button, footer button, button.primary")].find((b) => /生成$/.test(b.textContent.trim()))`;
-      const force = `[...${gen}.querySelectorAll("label.check")].find((l) => l.textContent.includes("キャッシュ済みのセルも、生成し直す")).querySelector("input")`;
+      const force = `[...${gen}.querySelectorAll("label.check")].find((l) => l.textContent.includes("キャッシュ済みのセルも再生成する")).querySelector("input")`;
       const openGenerate = async () => {
         await show("Chinese");
         await click(`${cellAt(1, COL.Chinese.back)}.querySelector("button.mini-btn")`, "中国語の SHOP_WELCOME の逆翻訳の、生成のボタン");
@@ -2294,8 +2294,8 @@ export default {
       const sentBefore = jrequests.length;
       await openGenerate();
       check(
-        JSON.stringify(await evaluate(counts)) === JSON.stringify(["全体1 件", "キャッシュ済み0 件（生成し直します）", "対象外0 件（生成器が、生成しないとしたセル）", "実行する1 件"]),
-        "ステータスが承認の訳文でも、セルを選べば、逆翻訳を実行できる（全体 1 件、実行する 1 件）",
+        JSON.stringify(await evaluate(counts)) === JSON.stringify(["全体1 件", "キャッシュ済み0 件（再生成）", "対象外0 件（生成器がスキップしたセル）", "実行対象1 件"]),
+        "ステータスが承認の訳文でも、セルを選べば、逆翻訳を実行できる（全体 1 件、実行対象 1 件）",
         await evaluate(counts),
       );
       // この実行だけの設定: 生成器が宣言した値の欄が出る。初めの値は、いまの設定の値。
@@ -2312,7 +2312,7 @@ export default {
       })()`);
       check(
         JSON.stringify(fields) ===
-          JSON.stringify({ labels: ["プロンプト", "単語帳の訳語をプロンプトに渡す", "モデル", "推論の強さ（effort）"], prompt: ["TEXTAREA", "ユーザーが送る文章を{to}に翻訳してください。"], glossary: true, models: ["mock", "mock-large"], model: "mock", effort: "default" }),
+          JSON.stringify({ labels: ["プロンプト", "単語帳の訳語をプロンプトに渡す", "モデル", "推論レベル（effort）"], prompt: ["TEXTAREA", "ユーザーが送る文章を{to}に翻訳してください。"], glossary: true, models: ["mock", "mock-large"], model: "mock", effort: "default" }),
         "生成を確かめる画面に、「この実行だけの設定」（プロンプト、単語帳を渡すか、モデル、推論の強さ）が出る。初めの値は、いまの設定の値",
         fields,
       );
@@ -2335,28 +2335,107 @@ export default {
       // 生成済みのセルを、生成し直す。
       await openGenerate();
       check(
-        JSON.stringify(await evaluate(counts)) === JSON.stringify(["全体1 件", "キャッシュ済み1 件（生成し直します）", "対象外0 件（生成器が、生成しないとしたセル）", "実行する1 件"]) && (await evaluate(`${force}.checked`)) === true,
-        "生成済みのセルでも、生成のボタンを押せば、生成し直す側で開く（キャッシュ済み 1 件を、実行する 1 件に数える）",
+        JSON.stringify(await evaluate(counts)) === JSON.stringify(["全体1 件", "キャッシュ済み1 件（再生成）", "対象外0 件（生成器がスキップしたセル）", "実行対象1 件"]) && (await evaluate(`${force}.checked`)) === true,
+        "生成済みのセルでも、生成のボタンを押せば、生成し直す側で開く（キャッシュ済み 1 件を、実行対象 1 件に数える）",
         await evaluate(counts),
       );
       // 生成し直さない側にすると、実行するセルがなくなり、理由が出る。
-      await click(force, "キャッシュ済みのセルも、生成し直す（オフ）");
-      await until(`${counts}.join("|").includes("キャッシュ済み1 件（実行しません）")`, "数え直す");
+      await click(force, "キャッシュ済みのセルも再生成する（オフ）");
+      await until(`${counts}.join("|").includes("キャッシュ済み1 件（スキップ）")`, "数え直す");
       check(
-        (await evaluate(`${startButton}.disabled`)) === true && (await evaluate(`${gen}.textContent`)).includes("すべてキャッシュ済みです（同じ入力の結果があります）。"),
+        (await evaluate(`${startButton}.disabled`)) === true && (await evaluate(`${gen}.textContent`)).includes("すべてキャッシュ済みです。"),
         "生成し直さない側では、実行するセルがなく、理由を出して、始められない",
       );
       // リソース全体にすると、まとめての生成の対象でないセル（承認の訳文など）が、対象外に数えられる。
       await click(`[...${gen}.querySelectorAll('input[type="radio"]')][1]`, "このリソース全体");
       await until(`${counts}.length === 4 && !${counts}[2].startsWith("対象外0 件")`, "リソース全体の件数");
       const resourceCounts = await evaluate(counts);
-      check(resourceCounts[0] === "全体0 件" && resourceCounts[2] === "対象外3 件（生成器が、生成しないとしたセル）" && (await evaluate(`${gen}.textContent`)).includes("この範囲に、生成の対象のセルはありません。"), "リソース全体の生成では、ステータスが対象でない訳文を、対象外に数えて、理由を出す", resourceCounts);
+      check(resourceCounts[0] === "全体0 件" && resourceCounts[2] === "対象外3 件（生成器がスキップしたセル）" && (await evaluate(`${gen}.textContent`)).includes("この範囲に生成対象のセルはありません。"), "リソース全体の生成では、ステータスが対象でない訳文を、対象外に数えて、理由を出す", resourceCounts);
       await shot("label-json-generate-dialog");
       await click(`[...${gen}.querySelectorAll('input[type="radio"]')][0]`, "このセル");
-      await until(`${counts}.join("|").includes("キャッシュ済み1 件（生成し直します）")`, "このセルに戻すと、生成し直す側になる");
+      await until(`${counts}.join("|").includes("キャッシュ済み1 件（再生成）")`, "このセルに戻すと、生成し直す側になる");
       await start("生成し直す");
       await untilFile(() => jrequests.length === sentBefore + 3, "生成し直しの要求が届く");
       check(jrequests.at(-1).startsWith("欢迎来到"), "生成済みのセルを、生成し直せる（同じ訳文を、もう一度 LLM に送る）", jrequests.slice(sentBefore));
+    }
+
+    // ---- 列の値での絞り込み（すべての列）と、設定の filters の絞り込み（プラグインの「逆翻訳未生成」）。
+    {
+      const CH1 = "texts/scenario/chapter01.json";
+      const LANGS = ["Japanese", "Korean", "British", "English", "Spanish", "Chinese", "Taiwanese"];
+      /** 絞り込まない行を API で読む（期待する行を、画面とは別に計算するため）。 */
+      const allRows = () =>
+        evaluate(
+          `fetch("/api/rpc/rows", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ params: { resourceId: ${JSON.stringify(CH1)}, languages: ${JSON.stringify(LANGS)}, offset: 0, limit: 100 } }) }).then((r) => r.json()).then((j) => j.result.rows.map((row) => ({ key: row.key, cells: Object.fromEntries(Object.entries(row.cells).map(([id, c]) => [id, { value: c.value, generated: c.generated }])) })))`,
+        );
+      const filled = (v) => typeof v === "string" && v !== "";
+      const closePopovers = () => evaluate(`(document.body.dispatchEvent(new MouseEvent("mousedown", { bubbles: true })), true)`);
+      const pickOther = async (name) => {
+        await click(`__t.button(/^ほかの列/)`, "ほかの列");
+        await click(`[...(document.querySelector('[role="menu"][aria-label="絞り込む列を選択"]')?.querySelectorAll('[role="menuitem"]') ?? [])].find((b) => b.textContent === ${JSON.stringify(name)})`, `ほかの列の「${name}」`);
+      };
+      const presence = (label) => `document.querySelector('select[aria-label="${label} の値の有無"]')`;
+
+      await click(`__t.button(/^ほかの列/)`, "ほかの列");
+      const others = await until(
+        `(() => { const m = document.querySelector('[role="menu"][aria-label="絞り込む列を選択"]'); return m ? [...m.querySelectorAll('[role="menuitem"]')].map((b) => b.textContent) : false; })()`,
+        "「ほかの列」のメニュー",
+      );
+      check(JSON.stringify(others) === JSON.stringify(["ラベル", "本文", "更新日時", "逆翻訳", "LLM の判定"]), "「列で絞り込む」の「ほかの列」に、選択式でない列（ラベル、本文、更新日時、生成列）がすべて並ぶ", others);
+      await closePopovers();
+
+      // 中国語の本文が空でなく、中国語の逆翻訳が空の行。SHOP_WELCOME は、上で逆翻訳したので、GREETING_MORNING だけが残る。
+      await pickOther("本文");
+      await until(`!!${presence("本文（中国語）")}`, "本文の絞り込みが、言語ごとの欄を開いた状態で出る");
+      await evaluate(`(__t.select(${presence("本文（中国語）")}, "filled"), true)`);
+      await closePopovers();
+      await pickOther("逆翻訳");
+      await until(`!!${presence("逆翻訳（中国語）")}`, "逆翻訳の絞り込みが開く");
+      check((await evaluate(`!${presence("逆翻訳（日本語）")}`)) === true, "その列のない言語（日本語の逆翻訳）の欄は、出ない");
+      await evaluate(`(__t.select(${presence("逆翻訳（中国語）")}, "empty"), true)`);
+      await closePopovers();
+      const before = await allRows();
+      const expectedColumn = before.filter((r) => filled(r.cells["text@Chinese"]?.value) && !filled(r.cells["backJa@Chinese"]?.value)).map((r) => r.key);
+      await until(`__t.keys().join(",") === ${JSON.stringify(expectedColumn.join(","))}`, "本文が空でなく、逆翻訳が空の行だけが残る");
+      check(
+        JSON.stringify(expectedColumn) === JSON.stringify(["GREETING_MORNING"]) && (await evaluate(`__t.button(/^絞り込みを解除（\\d+）$/)?.textContent`)) === "絞り込みを解除（2）",
+        "本文と生成列も、値の有無で絞り込める（中国語の訳文があって、逆翻訳が空の行だけが残る）",
+        expectedColumn,
+      );
+      await shot("label-json-column-filter");
+      await click(`__t.button(/^絞り込みを解除（\\d+）$/)`, "絞り込みを解除");
+      await until(`__t.keys().join(",") === "GREETING_MORNING,SHOP_WELCOME,POTION_DESC"`, "解除すると、すべての行が戻る");
+      await closePopovers();
+
+      // 設定の filters の絞り込み（プラグインの labeljson.notGenerated）。表示中の言語のどれかで、訳文があり、逆翻訳がまだの行。
+      const named = `__t.button(/^逆翻訳未生成$/)`;
+      check(
+        (await evaluate(`${named}?.title`)) === "訳文が入力済みで逆翻訳が未生成の行のみ表示" && (await evaluate(`${named}.getAttribute("aria-pressed")`)) === "false",
+        "設定の filters の絞り込みが、「状態で絞り込む」に、説明の付いたボタンで出る",
+      );
+      const expectedNamed = (rows) => rows.filter((r) => LANGS.some((l) => filled(r.cells[`text@${l}`]?.value) && r.cells[`backJa@${l}`]?.generated === "missing")).map((r) => r.key);
+      const namedBefore = expectedNamed(before);
+      await click(named, "逆翻訳未生成");
+      await until(`__t.keys().join(",") === ${JSON.stringify(namedBefore.join(","))} && ${named}.getAttribute("aria-pressed") === "true"`, "「逆翻訳未生成」で、訳文があり、逆翻訳がまだの行だけが残る");
+      check(namedBefore.includes("GREETING_MORNING") && namedBefore.length < 3, "「逆翻訳未生成」で、表示中の言語のどれかに、訳文があって逆翻訳がまだの行だけが残る（期待する行は、絞り込まない行から別に計算）", namedBefore);
+
+      // 残っている未生成のセルを、すべて生成すると、その行は絞り込みから外れる（GREETING_MORNING の、承認の済んだ訳文）。
+      const missing = LANGS.filter((l) => filled(before[0].cells[`text@${l}`]?.value) && before[0].cells[`backJa@${l}`]?.generated === "missing");
+      const sent = jrequests.length;
+      const done = await evaluate(
+        `fetch("/api/rpc/generate", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ params: { columnId: "backJa", scope: "selection", resourceId: ${JSON.stringify(CH1)}, keys: ["GREETING_MORNING"], languages: ${JSON.stringify(missing)} } }) }).then((r) => r.json()).then((j) => j.result ?? j)`,
+      );
+      await untilFile(() => jrequests.length === sent + missing.length, "未生成のセルの逆翻訳の要求が届く");
+      await until(
+        `fetch("/api/rpc/rows", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ params: { resourceId: ${JSON.stringify(CH1)}, languages: ${JSON.stringify(LANGS)}, offset: 0, limit: 100, named: ["notBackTranslated"] } }) }).then((r) => r.json()).then((j) => !j.result.rows.some((row) => row.key === "GREETING_MORNING"))`,
+        "生成が終わると、GREETING_MORNING は、絞り込みに合わなくなる",
+        60_000,
+      );
+      await click(`__t.button(/^再読み込み$/)`, "再読み込み");
+      await until(`!__t.keys().includes("GREETING_MORNING")`, "表からも、GREETING_MORNING が外れる");
+      check(missing.length > 0 && done.toRun === missing.length, "逆翻訳を生成した行は、「逆翻訳未生成」から外れる", { missing, done });
+      await click(named, "逆翻訳未生成（解除）");
+      await until(`__t.keys().join(",") === "GREETING_MORNING,SHOP_WELCOME,POTION_DESC"`, "解除すると、すべての行が戻る");
     }
 
     // ---- ダイアログの大きさ: 端をドラッグして変えられる。窓より大きくはならず、窓を小さくしても操作でき、窓を戻すと、変えた大きさに戻る。
@@ -2479,29 +2558,29 @@ export default {
       const field = (label) => `(() => { const l = [...${form}.querySelectorAll("label")].find((x) => x.textContent.trim() === ${JSON.stringify(label)}); return l?.querySelector("input, textarea, select") ?? (l?.htmlFor ? document.getElementById(l.htmlFor) : null); })()`;
       await click(`__t.button(/^設定$/)`, "設定");
       await until(`!!${settings}`, "設定の画面");
-      await click(`__t.all('[role="tab"]', ${settings}).find((t) => t.textContent.trim() === "プラグインの設定")`, "「プラグインの設定」のタブ");
+      await click(`__t.all('[role="tab"]', ${settings}).find((t) => t.textContent.trim() === "プラグイン設定")`, "「プラグイン設定」のタブ");
       await settingsPage("labeljson");
       await until(`!!${form}`, "labeljson の設定の欄が出る");
       const labels = await evaluate(`[...${form}.querySelectorAll("label")].map((l) => l.textContent.trim())`);
       check(
         JSON.stringify(labels) ===
-          JSON.stringify(["対象にするファイルの名前", "除くファイルの名前", "対象にするフォルダの名前", "除くフォルダの名前", "単語帳にする名前", "まとめての生成で対象にするステータス", "逆翻訳のプロンプト", "単語帳の訳語をプロンプトに渡す", "単語帳の指示", "逆翻訳のモデル", "翻訳の判定のモデル", "推論の強さ（effort）", "翻訳の判定のプロンプト"]),
+          JSON.stringify(["対象ファイル名", "除外ファイル名", "対象フォルダ名", "除外フォルダ名", "単語帳として扱う名前", "一括生成の対象ステータス", "逆翻訳のプロンプト", "単語帳の訳語をプロンプトに渡す", "単語帳の指示文", "逆翻訳のモデル", "翻訳の判定のモデル", "推論レベル（effort）", "翻訳の判定のプロンプト"]),
         "設定の画面の「プラグインの設定」に、対象にする名前、まとめての生成で対象にするステータス、プロンプト、単語帳をプロンプトに渡すか、モデル、推論の強さの欄が出る",
         labels,
       );
-      const kinds = await evaluate(`[${field("逆翻訳のプロンプト")}.tagName, ${field("単語帳の訳語をプロンプトに渡す")}.type, ${field("単語帳の訳語をプロンプトに渡す")}.checked, ${field("除くフォルダの名前")}.value]`);
+      const kinds = await evaluate(`[${field("逆翻訳のプロンプト")}.tagName, ${field("単語帳の訳語をプロンプトに渡す")}.type, ${field("単語帳の訳語をプロンプトに渡す")}.checked, ${field("除外フォルダ名")}.value]`);
       check(JSON.stringify(kinds) === JSON.stringify(["TEXTAREA", "checkbox", true, "_*, .*, debug"]), "プロンプトは複数行の入力欄、単語帳を渡すかはチェック、除くフォルダには設定ファイルの値が入っている", kinds);
-      await evaluate(`(__t.setValue(${field("除くフォルダの名前")}, "_*, .*"), true)`);
+      await evaluate(`(__t.setValue(${field("除外フォルダ名")}, "_*, .*"), true)`);
       await click(`__t.button(/^設定を保存$/, ${form})`, "設定を保存");
       await untilFile(() => JSON.parse(readFileSync(path.join(jproject, "loc-studio-plugin-settings", "labeljson.json"), "utf8")).excludeDirs === "_*, .*", "設定ファイルに書かれる");
       // 保存のあと、欄は値を読み直す（そのあいだ、欄がいったん消える）。読み直して、保存のボタンが無効に戻るまで待つ。
-      await until(`!!${form} && __t.button(/^設定を保存$/, ${form})?.disabled === true && ${field("除くフォルダの名前")}?.value === "_*, .*"`, "保存が済む");
+      await until(`!!${form} && __t.button(/^設定を保存$/, ${form})?.disabled === true && ${field("除外フォルダ名")}?.value === "_*, .*"`, "保存が済む");
       await click(`__t.all("button", ${settings}).find((b) => __t.name(b) === "閉じる")`, "設定を閉じる");
       await until(`!${settings}`, "設定の画面が閉じる");
       await until(`${treeNames}.includes("debug")`, "ツリーに、debug のフォルダが出る");
       check(
         JSON.stringify(await evaluate(treeNames)) === JSON.stringify(["debug", "test.json", "glossary", "terms.json（用語集）", "scenario", "chapter01.json", "chapter02.json", "ui", "menu.json"]),
-        "設定の画面で「除くフォルダの名前」から debug を外すと、ツリーに debug のフォルダとファイルが出る",
+        "設定の画面で「除外フォルダ名」から debug を外すと、ツリーに debug のフォルダとファイルが出る",
         await evaluate(treeNames),
       );
     }
@@ -2576,11 +2655,11 @@ export default {
   await until(`!!document.querySelector('[data-row="0"] .k-key')`, "ログインして、表が出る", 60_000);
   check(true, "ログインすると、割り当てられたプロジェクトの表が出る（信頼の確認は出ない）");
   check((await evaluate(`__t.all(".badge").some((b) => b.textContent.trim().startsWith("LQA"))`)) === true, "上のバーに、役割の表示名（設定の label）が出る");
-  const REASON = "この列は、あなたの役割では変更できません";
+  const REASON = "この列は現在の役割では変更できません";
   check((await evaluate(`document.querySelector('[data-row="0"] .k-text').title`)) === REASON, "役割で変えられない列（本文）は、理由つきで変えられない");
   const rowsBtn = await evaluate(`[__t.button(/^＋ 行を追加$/), __t.button(/^行を削除/)].flatMap((b) => [b.disabled, b.title])`);
   check(
-    JSON.stringify(rowsBtn) === JSON.stringify([true, "行の追加・削除とリソースの作成は、あなたの役割ではできません", true, "行の追加・削除とリソースの作成は、あなたの役割ではできません"]),
+    JSON.stringify(rowsBtn) === JSON.stringify([true, "行の追加・削除とリソース作成は現在の役割では実行できません", true, "行の追加・削除とリソース作成は現在の役割では実行できません"]),
     "行の操作（追加と削除）は、理由つきで無効",
     rowsBtn,
   );

@@ -49,10 +49,10 @@ export async function runInit(opts: CliOptions, io: CliIO): Promise<number> {
   if (opts.json) {
     io.stdout(JSON.stringify({ project: created.root, configFile: created.configFile, config: created.config, ...(resource !== undefined ? { resource } : {}) }, null, 2) + "\n");
   } else {
-    io.stdout(`プロジェクトを作りました: ${created.root}\n`);
+    io.stdout(`プロジェクトを作成しました: ${created.root}\n`);
     io.stdout(`  設定ファイル: ${created.configFile}\n`);
     if (resource !== undefined) io.stdout(`  最初のファイル: ${resource}\n`);
-    io.stdout(`画面で開くか、loc-studio tree --project "${created.root}" で中身を確かめられます。\n`);
+    io.stdout(`画面で開くか、loc-studio tree --project "${created.root}" で内容を確認できます。\n`);
   }
   return 0;
 }

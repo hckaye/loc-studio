@@ -156,7 +156,7 @@ async function cmdUser(auth: AuthService, opts: CliOptions, io: CliIO): Promise<
       await requireUser(auth, name);
       let password = await readPassword(opts, io);
       if (password === undefined) {
-        if (!opts.generate) throw new UsageError("user passwd には --password-stdin、--password-env <VAR>、--generate のどれかが必要です。");
+        if (!opts.generate) throw new UsageError("user passwd には --password-stdin、--password-env <VAR>、--generate のいずれかが必要です。");
         password = generatePassword();
         await auth.setPassword(name, password);
         await auth.logoutAll(name);
@@ -178,7 +178,7 @@ async function cmdUser(auth: AuthService, opts: CliOptions, io: CliIO): Promise<
       if (opts.disable) patch.disabled = true;
       if (opts.displayName !== undefined) patch.displayName = opts.displayName;
       if (Object.keys(patch).length === 0) {
-        throw new UsageError("user set には --admin / --no-admin / --enable / --disable / --display-name のどれかが必要です。");
+        throw new UsageError("user set には --admin / --no-admin / --enable / --disable / --display-name のいずれかが必要です。");
       }
       const target = await requireUser(auth, name);
       if (patch.admin === false) await assertNotLastAdmin(auth, target, "管理者から外すことが");
@@ -241,7 +241,7 @@ async function cmdMember(rt: ServerRuntime, auth: AuthService, config: ServerCon
       // 役割はプロジェクトごとに決まる（同梱の役割と、プロジェクト設定の roles）。
       const roles = Object.keys((await rt.workspace(projectId)).roles());
       if (!roles.includes(opts.role)) {
-        throw new UsageError(`--role は、プロジェクト "${projectId}" の役割（${roles.join(" / ")}）のどれかを指定してください: ${opts.role}`);
+        throw new UsageError(`--role には、プロジェクト "${projectId}" の役割（${roles.join(" / ")}）のいずれかを指定してください: ${opts.role}`);
       }
       await requireUser(auth, user);
       const m = await auth.setMembership(projectId, user, {
@@ -296,7 +296,7 @@ async function cmdServerCheck(loc: Location, opts: CliOptions, io: CliIO): Promi
         ...(sdkPath ? { sdkPath } : {}),
       });
     } catch (err) {
-      problems.push(`サーバーを開けませんでした（設定の auth と serverDb を確かめてください）: ${errText(err)}`);
+      problems.push(`サーバーを開けませんでした（設定の auth と serverDb を確認してください）: ${errText(err)}`);
     }
     if (rt) {
       try {

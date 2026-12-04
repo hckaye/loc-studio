@@ -41,10 +41,10 @@ describe("plugin", () => {
       ["reasoningEffort", "enum", false],
     ]);
     expect(plugin.settings?.[7]).toMatchObject({ default: "default", options: [
-        { value: "default", label: "指定しない（モデルの既定）" },
-        { value: "low", label: "low（弱い）" },
-        { value: "medium", label: "medium（中くらい）" },
-        { value: "high", label: "high（強い）" },
+        { value: "default", label: "指定しない（モデル既定）" },
+        { value: "low", label: "low（低）" },
+        { value: "medium", label: "medium（中）" },
+        { value: "high", label: "high（高）" },
       ] });
     expect(plugin.settings?.[0]?.default).toBe("日本語");
     expect(plugin.settings?.[1]?.default).toBe(DEFAULT_TRANSLATE_PROMPT);
@@ -67,18 +67,18 @@ describe("実行のたびに変えられる値と、推論の強さ", () => {
 
   it("プロンプト、用語集を渡すか、推論の強さを宣言する。初めの値は、いまの設定の値（options、なければプラグインの設定）", () => {
     expect(gen.params!(options)).toEqual([
-      { key: "prompt", label: "プロンプト", description: "{to} は、訳し先の言語の名前に置き換わります。", type: "string", multiline: true, default: DEFAULT_TRANSLATE_PROMPT },
+      { key: "prompt", label: "プロンプト", description: "{to} は翻訳先の言語名に置換されます。", type: "string", multiline: true, default: DEFAULT_TRANSLATE_PROMPT },
       { key: "glossary", label: "用語集の訳語をプロンプトに渡す", type: "boolean", default: true },
       {
         key: "reasoningEffort",
-        label: "推論の強さ（effort）",
-        description: "モデルに求める推論の強さ（要求の reasoning_effort）です。「指定しない」では、要求に書きません。",
+        label: "推論レベル（effort）",
+        description: "モデルに指定する reasoning_effort。「指定しない」の場合はリクエストに含めません。",
         type: "enum",
         options: [
-          { value: "default", label: "指定しない（モデルの既定）" },
-          { value: "low", label: "low（弱い）" },
-          { value: "medium", label: "medium（中くらい）" },
-          { value: "high", label: "high（強い）" },
+          { value: "default", label: "指定しない（モデル既定）" },
+          { value: "low", label: "low（低）" },
+          { value: "medium", label: "medium（中）" },
+          { value: "high", label: "high（高）" },
         ],
         default: "default",
       },
@@ -96,7 +96,7 @@ describe("実行のたびに変えられる値と、推論の強さ", () => {
     expect(listed[2]).toEqual({
       key: "model",
       label: "モデル",
-      description: "設定の generators の options の models に並べたモデルから選べます。",
+      description: "generators.options.models に定義された候補から選択できます。",
       type: "enum",
       options: [{ value: "m1" }, { value: "m2" }],
       default: "m1",
@@ -265,7 +265,7 @@ describe("run: 複数の入力をまとめて送る", () => {
     const { ctx } = makeCtx(reply('[{"id": 1, "translation": "訳A"}]'), baseOptions);
     const err = await failure(gen.run([{ text: "A" }, { text: "B" }], ctx));
     expect(err.message).toContain("id 2 の結果がありません");
-    expect(err.message).toContain("2 件をまとめて送りました");
+    expect(err.message).toContain("2 件をまとめて送信しました");
   });
 
   it("同じ id が 2 回ある、翻訳が空、配列でない、JSON でない返事はエラー", async () => {

@@ -327,7 +327,7 @@ describe("Shift_JIS の CSV（formats の options.encoding）", () => {
       (e: unknown) => e as { code?: string; message: string },
     );
     expect(error?.code).toBe("failed");
-    expect(error?.message).toBe("リソース Assets/Text/sjis/menu.csv に変更を当てられませんでした: 文字「확」（U+D655）は Shift_JIS で表せません。");
+    expect(error?.message).toBe("リソース Assets/Text/sjis/menu.csv に変更を適用できませんでした: 文字「확」（U+D655）は Shift_JIS で表せません。");
     expect(await bytes()).toBe(original.toString("hex"));
     const cell = (await ws.rows({ resourceId: SJIS, languages: ["ko"], offset: 0, limit: 10 })).rows[0]!.cells["text@ko"]!;
     expect(cell).toMatchObject({ value: "확인", draft: true });

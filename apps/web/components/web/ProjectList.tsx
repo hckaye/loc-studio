@@ -31,7 +31,7 @@ export function ProjectList({ projects, session, onOpen, loading, error }: { pro
           </p>
         )}
         {projects.length === 0 ? (
-          <p className="muted">開けるプロジェクトがありません。管理者に権限の割り当てを頼んでください。</p>
+          <p className="muted">開けるプロジェクトがありません。管理者に権限の割り当てを依頼してください。</p>
         ) : (
           <ul className="recent-list project-list">
             {projects.map((p) => (

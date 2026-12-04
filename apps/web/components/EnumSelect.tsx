@@ -13,7 +13,7 @@ export function Chip({ option, fallback, stale }: { option: EnumOption | undefin
       <span className="chip-dot" style={{ background: c.fg }} aria-hidden="true" />
       <span className="chip-label">{label}</span>
       {stale && (
-        <span className="chip-stale" title="対象の値が変わっています（変更あり）">
+        <span className="chip-stale" title="対象の値が変更されています">
           変更あり
         </span>
       )}

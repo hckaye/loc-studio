@@ -43,7 +43,7 @@ describe("Proxy", () => {
     resetSecuritySettingsCache();
     const res = proxy(req("http://localhost:3000/"));
     expect(res.status).toBe(500);
-    expect(await res.text()).toContain("動いていません");
+    expect(await res.text()).toContain("loc-studio を利用できません");
   });
 
   it("Web モードで設定ファイルが読めなければ 500", () => {

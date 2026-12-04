@@ -35,7 +35,7 @@ describe("行の操作", () => {
     const dialog = await screen.findByRole("dialog", { name: "行を追加" });
     const add = within(dialog).getByRole("button", { name: "追加する" }) as HTMLButtonElement;
     expect(add.disabled).toBe(true); // キーが空の間は足せない
-    expect(within(dialog).getByText(/「KEY_1」の後ろに足します/)).toBeTruthy();
+    expect(within(dialog).getByText(/「KEY_1」の後ろに追加します/)).toBeTruthy();
     fireEvent.change(within(dialog).getByRole("textbox", { name: "新しい行のキー" }), { target: { value: "  KEY_NEW  " } });
     const rowsBefore = api.rows.mock.calls.length;
     fireEvent.click(add);
@@ -65,7 +65,7 @@ describe("行の操作", () => {
     expect(rowButton(/^行を削除/).textContent).toBe("行を削除");
     selectRow(container, 2, { ctrl: true });
     expect(rowButton(/^行を削除/).textContent).toBe("行を削除（2）");
-    expect(rowButton(/^行を削除/).title).toContain("選んでいる 2 行を削除する");
+    expect(rowButton(/^行を削除/).title).toContain("選択中の 2 行を削除");
     fireEvent.click(rowButton(/^行を削除/));
     const dialog = await screen.findByRole("dialog", { name: "行を削除" });
     expect(within(dialog).getByText("KEY_0、KEY_2")).toBeTruthy();
@@ -102,9 +102,9 @@ describe("行のないリソース", () => {
         <ToastArea />
       </ToastProvider>,
     );
-    await screen.findByText(/このリソースには、まだ行がありません/);
+    await screen.findByText(/このリソースにはまだ行がありません/);
     expect(rowButton(/^行を削除/).disabled).toBe(true);
-    expect(rowButton(/^行を削除/).title).toBe("削除する行を選んでください");
+    expect(rowButton(/^行を削除/).title).toBe("削除する行を選択してください");
     expect(rowButton(/^＋ 行を追加$/).disabled).toBe(false);
     fireEvent.click(rowButton(/^＋ 行を追加$/));
     const dialog = await screen.findByRole("dialog", { name: "行を追加" });
@@ -123,7 +123,7 @@ describe("リソースの作成", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: "リソースを作成" }));
     const dialog = await screen.findByRole("dialog", { name: "リソースを作成" });
-    const input = within(dialog).getByRole("textbox", { name: "リソースの場所" }) as HTMLInputElement;
+    const input = within(dialog).getByRole("textbox", { name: "リソースのパス" }) as HTMLInputElement;
     expect(input.value).toBe("text/");
     fireEvent.change(input, { target: { value: "text/dlc.csv" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "作成する" }));
@@ -136,7 +136,7 @@ describe("リソースの作成", () => {
 describe("権限", () => {
   it("structure の権限がなければ、行の操作とリソースの作成は理由つきで無効", async () => {
     await renderStudio({ permissions: { role: "translator", can: { edit: true, review: false, run: true, structure: false, manage: false } } });
-    const reason = "行の追加・削除とリソースの作成は、あなたの役割ではできません";
+    const reason = "行の追加・削除とリソース作成は現在の役割では実行できません";
     for (const button of [rowButton(/^＋ 行を追加$/), rowButton(/^行を削除/)]) {
       expect(button.disabled).toBe(true);
       expect(button.title).toBe(reason);

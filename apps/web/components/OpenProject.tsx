@@ -47,14 +47,14 @@ export function OpenProject({
           loc-studio
         </h1>
         <p className="muted">
-          ゲームの翻訳テキスト（CSV など）を、言語を並べた表で編集、検証、レビューするツールです。データはこの PC のフォルダに置き、プロジェクトのフォルダごとに設定を持ちます。
+          ゲームのローカライゼーションテキスト（CSV など）を多言語テーブルで編集・検証・レビューするツールです。データはプロジェクトフォルダごとに管理されます。
         </p>
-        <h2 className="section-title">はじめて使う</h2>
+        <h2 className="section-title">新規作成</h2>
         <div className="row open-start">
           <button type="button" className="btn primary" onClick={() => onCreate()} disabled={loading}>
-            新しいプロジェクトを作る…
+            新しいプロジェクトを作成…
           </button>
-          <span className="muted small">翻訳テキストのあるフォルダ（またはこれから作るフォルダ）を選び、言語を決めるだけで始められます。</span>
+          <span className="muted small">テキストファイルのあるフォルダ（または新規フォルダ）と言語を指定して開始します。</span>
         </div>
         <h2 className="section-title">既存のプロジェクトを開く</h2>
         <form
@@ -65,13 +65,13 @@ export function OpenProject({
           }}
         >
           <label htmlFor="project-path" className="field-label">
-            プロジェクトのフォルダ（loc-studio.project.json のあるフォルダ）
+            プロジェクトフォルダ（loc-studio.project.json のあるフォルダ）
           </label>
           <div className="row">
             <input id="project-path" className="input mono grow" value={path} onChange={(e) => setPath(e.target.value)} placeholder="/path/to/project" autoFocus />
             {canPick && (
               <button type="button" className="btn" onClick={() => void pick()}>
-                フォルダを選ぶ…
+                フォルダを選択…
               </button>
             )}
             <button type="submit" className="btn" disabled={loading || path.trim() === ""}>
@@ -87,9 +87,9 @@ export function OpenProject({
         )}
         {createOffer && (
           <p className="open-offer">
-            このフォルダには、まだプロジェクトがありません。{" "}
+            このフォルダにはプロジェクトがありません。{" "}
             <button type="button" className="btn small primary" onClick={() => onCreate(createOffer)} disabled={loading}>
-              このフォルダに新しいプロジェクトを作る…
+              このフォルダに新規作成…
             </button>
           </p>
         )}

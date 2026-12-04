@@ -29,14 +29,14 @@ describe("用語集の印", () => {
   it("ツリーの用語集のリソースに「用語集」と出し、ほかのリソースには出さない", async () => {
     await renderStudio();
     const terms = await screen.findByRole("button", { name: /terms\.csv/ });
-    expect(within(terms).getByText("用語集").getAttribute("title")).toBe("用語集のリソースです（すべての行が用語）");
+    expect(within(terms).getByText("用語集").getAttribute("title")).toBe("用語集リソース（全行が用語）");
     expect(within(screen.getByRole("button", { name: /^res\.csv/ })).queryByText("用語集")).toBeNull();
   });
 
   it("表の用語の行のキーに「用語」と出し、ほかの行には出さない", async () => {
     const { container } = await renderStudio();
     const keyCell = (row: number) => container.querySelector<HTMLElement>(`[data-row="${row}"] .k-key`)!;
-    expect(within(keyCell(1)).getByText("用語").getAttribute("title")).toBe("この行は用語です（用語集の 1 語）");
+    expect(within(keyCell(1)).getByText("用語").getAttribute("title")).toBe("用語集に登録された用語");
     expect(within(keyCell(0)).queryByText("用語")).toBeNull();
     expect(within(keyCell(2)).queryByText("用語")).toBeNull();
   });

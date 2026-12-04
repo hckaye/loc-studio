@@ -48,7 +48,7 @@ export function overridesFrom(defs: ParamDef[], drafts: Record<string, Draft>): 
     if (def.type === "boolean") overrides[def.key] = draft === true;
     else if (def.type === "number") {
       const n = Number(draft);
-      if (String(draft).trim() === "" || !Number.isFinite(n)) return { error: `「${def.label}」は、数値で入力してください。` };
+      if (String(draft).trim() === "" || !Number.isFinite(n)) return { error: `「${def.label}」は数値で入力してください。` };
       overrides[def.key] = n;
     } else overrides[def.key] = String(draft);
   }
@@ -110,7 +110,7 @@ export function GenerateDialog({ req, onClose, onStarted }: { req: GenerateReque
           setDefs((cur) => cur ?? c.params ?? []);
           setCounted(countKey);
         })
-        .catch((err: unknown) => reportError(err, "件数を数えられませんでした"));
+        .catch((err: unknown) => reportError(err, "件数を集計できませんでした"));
     };
     const typed = lastOverrides.current !== null && lastOverrides.current !== overridesKey;
     lastOverrides.current = overridesKey;
@@ -130,11 +130,11 @@ export function GenerateDialog({ req, onClose, onStarted }: { req: GenerateReque
     setBusy(true);
     try {
       const res = await api.generate(params(false));
-      push("info", res.jobId ? "生成を始めました" : `生成しました（${res.toRun} 件）`);
+      push("info", res.jobId ? "生成を開始しました" : `${res.toRun} 件を生成しました`);
       onStarted(res.jobId);
       onClose();
     } catch (err) {
-      reportError(err, "生成を始められませんでした");
+      reportError(err, "生成を開始できませんでした");
     } finally {
       setBusy(false);
     }
@@ -146,8 +146,8 @@ export function GenerateDialog({ req, onClose, onStarted }: { req: GenerateReque
     !upToDate || !counts || counts.toRun > 0
       ? undefined
       : counts.total === 0
-        ? `この範囲に、生成の対象のセルはありません。${counts.skipped > 0 ? "対象外のセルは、生成器が生成しないとしたセルです（本文が空のセルや、まとめての生成では対象にしないセル）。セルや行を選んで生成すると、対象になるものがあります。" : ""}`
-        : "すべてキャッシュ済みです（同じ入力の結果があります）。生成し直すには、下の「キャッシュ済みのセルも、生成し直す」をオンにします。";
+        ? `この範囲に生成対象のセルはありません。${counts.skipped > 0 ? "対象外のセルは、生成器側でスキップされたセルです（本文が空のセルや一括生成の対象外など）。個別のセルや行を選択すると生成できる場合があります。" : ""}`
+        : "すべてキャッシュ済みです。再生成するには下の「キャッシュ済みのセルも再生成する」をオンにしてください。";
 
   const field = (def: ParamDef) => {
     const id = `generate-param-${def.key}`;
@@ -184,9 +184,9 @@ export function GenerateDialog({ req, onClose, onStarted }: { req: GenerateReque
         {def.description && <p className="muted small">{def.description}</p>}
         {changed && (
           <p className="small" role="note">
-            <span className="badge warn">この実行だけ変更</span>{" "}
-            <button type="button" className="btn small" aria-label={`${def.label} を、設定の値に戻す`} onClick={() => set(draftOf(def))}>
-              設定の値に戻す
+            <span className="badge warn">今回のみ変更</span>{" "}
+            <button type="button" className="btn small" aria-label={`${def.label} を設定値に戻す`} onClick={() => set(draftOf(def))}>
+              設定値に戻す
             </button>
           </p>
         )}
@@ -236,12 +236,12 @@ export function GenerateDialog({ req, onClose, onStarted }: { req: GenerateReque
           </label>
         ))}
       </fieldset>
-      {req.column.scope === "language" && <p className="small muted">対象の言語: {req.languages.join(", ")}</p>}
+      {req.column.scope === "language" && <p className="small muted">対象言語: {req.languages.join(", ")}</p>}
       {!upToDate || !counts ? (
-        <p className="muted small">件数を数えています…</p>
+        <p className="muted small">件数を集計中…</p>
       ) : (
         <>
-          <table className="kv" aria-label="生成するセルの件数">
+          <table className="kv" aria-label="生成対象セルの件数">
             <tbody>
               <tr>
                 <th>全体</th>
@@ -250,15 +250,15 @@ export function GenerateDialog({ req, onClose, onStarted }: { req: GenerateReque
               <tr>
                 <th>キャッシュ済み</th>
                 <td>
-                  {counts.cached} 件（{force ? "生成し直します" : "実行しません"}）
+                  {counts.cached} 件（{force ? "再生成" : "スキップ"}）
                 </td>
               </tr>
               <tr>
                 <th>対象外</th>
-                <td>{counts.skipped} 件（生成器が、生成しないとしたセル）</td>
+                <td>{counts.skipped} 件（生成器がスキップしたセル）</td>
               </tr>
               <tr>
-                <th>実行する</th>
+                <th>実行対象</th>
                 <td>
                   <strong>{counts.toRun} 件</strong>
                 </td>
@@ -274,13 +274,13 @@ export function GenerateDialog({ req, onClose, onStarted }: { req: GenerateReque
       )}
       <label className="check">
         <input type="checkbox" checked={force} onChange={(e) => setForce(e.target.checked)} />
-        キャッシュ済みのセルも、生成し直す
+        キャッシュ済みのセルも再生成する
       </label>
-      <p className="muted small">オンにすると、前に生成した結果のあるセルも、もう一度生成して、結果を置き換えます。</p>
+      <p className="muted small">オンにすると、生成済みのセルも再実行して結果を上書きします。</p>
       {defs !== null && defs.length > 0 && (
-        <fieldset className="radio-group" aria-label="この実行だけの設定">
-          <legend>この実行だけの設定</legend>
-          <p className="muted small">ここで変えた値は、この実行だけに使います。いつも使う値は、設定の画面で変えます。</p>
+        <fieldset className="radio-group" aria-label="今回の実行のみの設定">
+          <legend>今回の実行のみの設定</legend>
+          <p className="muted small">ここでの変更は今回の実行のみに適用されます。既定値の変更は設定画面で行ってください。</p>
           {defs.map(field)}
           {paramProblem !== undefined && (
             <p className="hint-error" role="alert">
@@ -291,7 +291,7 @@ export function GenerateDialog({ req, onClose, onStarted }: { req: GenerateReque
       )}
       <div className="field">
         <label htmlFor="generate-batch-size" className="field-label">
-          まとめて送る件数（バッチサイズ）
+          バッチサイズ（1 回のリクエスト件数）
         </label>
         <input
           id="generate-batch-size"
@@ -302,7 +302,7 @@ export function GenerateDialog({ req, onClose, onStarted }: { req: GenerateReque
           aria-invalid={batchProblem !== undefined}
           onChange={(e) => setBatchText(e.target.value)}
         />
-        <p className="muted small">生成器に、何件分を 1 回で渡すかです。1 なら 1 件ずつ送ります。空なら、生成器の既定で実行します。</p>
+        <p className="muted small">1 回のリクエストで生成器に渡す件数。1 で 1 件ずつ送信、空欄時は生成器の既定値を使用します。</p>
         {batchProblem !== undefined && (
           <p className="hint-error" role="alert">
             {batchProblem}

@@ -40,7 +40,7 @@ export function proxy(request: NextRequest): Response {
   } catch (err) {
     if (!reportedMisconfig) {
       reportedMisconfig = true;
-      console.error(`[loc-studio] 要求を受け付けません: ${err instanceof Error ? err.message : String(err)}`);
+      console.error(`[loc-studio] リクエストを受け付けません: ${err instanceof Error ? err.message : String(err)}`);
     }
     return text(500, misconfiguredPage(), "text/html; charset=utf-8");
   }
@@ -81,7 +81,7 @@ export function proxy(request: NextRequest): Response {
       const cookie = parseCookies(request.headers.get("cookie"))[cookieName];
       const ok = cookie !== undefined && constantTimeEqual(cookie, setting.token);
       if (!ok && !isPublicAsset(path)) {
-        if (isApi(path)) return jsonError(401, "unauthorized", "起動したときに表示された URL（?token= 付き）から開き直してください。");
+        if (isApi(path)) return jsonError(401, "unauthorized", "起動時に表示された URL（?token= 付き）から開き直してください。");
         return text(401, localTokenPage(), "text/html; charset=utf-8");
       }
     }

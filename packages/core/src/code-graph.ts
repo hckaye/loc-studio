@@ -214,7 +214,7 @@ export function scanSource(source: string, file: string, opts: ScanOptions = {})
   const problems: { line: number; message: string }[] = [];
   const moduleNames = new Set<string>();
   const add = (spec: string, n: Node): void => void imports.push({ spec, line: lineOf(n) });
-  const refuse = (n: Node, what: string): void => void problems.push({ line: lineOf(n), message: `${what}は、読み込むファイルを前もって確かめられないため使えません。${HOW_TO_FIX}` });
+  const refuse = (n: Node, what: string): void => void problems.push({ line: lineOf(n), message: `${what}は、読み込むファイルを事前に確認できないため使えません。${HOW_TO_FIX}` });
   const refuseStrict = (n: Node, what: string): void => void problems.push({ line: lineOf(n), message: `${what}は、${STRICT_FIX}` });
   const builtinName = (spec: string): string => (spec.startsWith("node:") ? spec.slice(5) : spec).split("/")[0]!;
   const checkStrictImport = (spec: string, n: Node): void => {
@@ -489,7 +489,7 @@ class Collector {
     try {
       real = await realpath(fileURLToPath(resolved));
     } catch {
-      return this.problem(from, line, `import "${spec}" の解決先 ${resolved} を確かめられませんでした`);
+      return this.problem(from, line, `import "${spec}" の解決先 ${resolved} を確認できませんでした`);
     }
     if (!inside(this.base, real)) {
       return this.problem(from, line, `import "${spec}" は${this.what}の外（${real}）に解決されます`);

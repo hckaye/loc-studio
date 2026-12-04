@@ -66,7 +66,7 @@ async function settingsTrusted(ctx: WsContext, configFile: string): Promise<bool
 export async function setPluginSettings(ctx: WsContext, params: { plugin: string; values: Record<string, unknown> }): Promise<PluginSettingsInfo[]> {
   const name = params?.plugin;
   const values = params?.values;
-  if (typeof name !== "string" || name === "") throw new ApiError("invalid", "plugin に、プラグインの名前を指定してください。");
+  if (typeof name !== "string" || name === "") throw new ApiError("invalid", "plugin にプラグインの名前を指定してください。");
   if (typeof values !== "object" || values === null || Array.isArray(values)) throw new ApiError("invalid", "values は「キー: 値」のオブジェクトで指定してください。");
   const state = ctx.project.pluginSettings.find((s) => s.plugin === name);
   if (!state) {
@@ -75,7 +75,7 @@ export async function setPluginSettings(ctx: WsContext, params: { plugin: string
   for (const [key, value] of Object.entries(values)) {
     const def = state.defs.find((d) => d.key === key);
     if (!def) {
-      throw new ApiError("invalid", `プラグイン "${name}" は、設定 "${key}" を宣言していません（宣言している設定: ${state.defs.map((d) => d.key).join(", ")}）。`, { key });
+      throw new ApiError("invalid", `プラグイン "${name}" は設定 "${key}" を宣言していません（宣言している設定: ${state.defs.map((d) => d.key).join(", ")}）。`, { key });
     }
     if (value === null || value === undefined) continue;
     const problem = settingValueProblem(def, value);
@@ -108,13 +108,13 @@ export async function setPluginSettings(ctx: WsContext, params: { plugin: string
     if (Object.keys(next).length === 0) {
       // 値がすべてなくなったら、ファイルを残さない（既定の値だけで動く）。
       await unlink(file).catch((err: unknown) => {
-        if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw new ApiError("failed", `設定ファイル ${file} を消せませんでした: ${errorText(err)}`);
+        if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw new ApiError("failed", `設定ファイル ${file} を削除できませんでした: ${errorText(err)}`);
       });
     } else {
       try {
         await mkdir(path.dirname(file), { recursive: true });
       } catch (err) {
-        throw new ApiError("failed", `プラグインの設定のフォルダ ${path.dirname(file)} を作れませんでした: ${errorText(err)}`);
+        throw new ApiError("failed", `プラグインの設定のフォルダ ${path.dirname(file)} を作成できませんでした: ${errorText(err)}`);
       }
       await writeAtomic(file, JSON.stringify(next, null, 2) + "\n");
     }

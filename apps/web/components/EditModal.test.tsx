@@ -88,7 +88,7 @@ describe("編集モーダル", () => {
     fireEvent.change(textarea, { target: { value: "changed" } });
     fireEvent.keyDown(textarea, { key: "Escape" });
     expect(onClose).not.toHaveBeenCalled();
-    const bar = screen.getByRole("alertdialog", { name: "変更の破棄の確認" });
+    const bar = screen.getByRole("alertdialog", { name: "変更破棄の確認" });
     fireEvent.click(within(bar).getByRole("button", { name: "編集に戻る" }));
     expect(onClose).not.toHaveBeenCalled();
     fireEvent.keyDown(textarea, { key: "Escape" });
@@ -218,13 +218,13 @@ describe("編集モーダル", () => {
     });
     fireEvent.change(textarea, { target: { value: "Mine" } });
     fireEvent.keyDown(textarea, { key: "Enter", ctrlKey: true });
-    const dialog = await screen.findByRole("dialog", { name: "ほかの人が先にこのセルを変更しました" });
+    const dialog = await screen.findByRole("dialog", { name: "他のユーザーが先にこのセルを変更しました" });
     expect(within(dialog).getByText("Their text")).toBeTruthy();
     expect(within(dialog).getByText("aliceさん")).toBeTruthy();
     expect(within(dialog).getByText("Mine")).toBeTruthy();
     expect(onClose).not.toHaveBeenCalled();
     expect(api.setText).toHaveBeenLastCalledWith(expect.objectContaining({ value: "Mine", baseValue: "English 0" }));
-    fireEvent.click(within(dialog).getByRole("button", { name: "自分の変更で上書きする" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "自分の変更で上書き" }));
     // いまの値（相手の値）を基にして確定し直す
     await waitFor(() => expect(api.setText).toHaveBeenLastCalledWith({ resourceId: "res.csv", key: "KEY_0", language: "en", value: "Mine", baseValue: "Their text" }));
     await waitFor(() => expect(onClose).toHaveBeenCalled());
@@ -261,7 +261,7 @@ describe("編集モーダル", () => {
     await waitFor(() => expect(textarea.value).toBe("English 0"));
     fireEvent.change(textarea, { target: { value: "Mine" } });
     fireEvent.keyDown(textarea, { key: "Enter", ctrlKey: true });
-    const dialog = await screen.findByRole("dialog", { name: "ほかの人が先にこのセルを変更しました" });
+    const dialog = await screen.findByRole("dialog", { name: "他のユーザーが先にこのセルを変更しました" });
     fireEvent.click(within(dialog).getByRole("button", { name: "相手の変更を使う" }));
     await waitFor(() => expect(textarea.value).toBe("Their text"));
     // ほかの人が編集中であることを見出しに出す（いまの利用者は tester）
@@ -318,8 +318,8 @@ describe("編集モーダル: 参照欄", () => {
 
   it("基の本文の変数に色を付け、押すと本文のカーソルの位置に入る。本文にない変数は目立たせる", async () => {
     const { textarea } = await open(0, "en", withRow({ "text@ja": { value: "こんにちは {name}、{count} 個" } }));
-    const name = await refs().findByRole("button", { name: "{name} を本文に入れる" });
-    const count = refs().getByRole("button", { name: "{count} を本文に入れる" });
+    const name = await refs().findByRole("button", { name: "{name} を本文に挿入" });
+    const count = refs().getByRole("button", { name: "{count} を本文に挿入" });
     expect(name.className).toContain("missing");
     // 参照の本文の中の変数は、種類の分かる印つきで出る。
     expect([...screen.getByRole("region", { name: "参照" }).querySelectorAll("[data-token]")].map((e) => [e.getAttribute("data-token"), e.textContent])).toEqual([
@@ -377,10 +377,10 @@ describe("編集モーダル: 参照欄", () => {
 
   it("「原文の用語」に訳語を並べ、押すと本文のカーソルの位置に入る。訳語のない用語はそうと出す", async () => {
     const { textarea } = await open(0, "en", withTerms);
-    const herb = await refs().findByRole("button", { name: "訳語「herb」を本文に入れる" });
+    const herb = await refs().findByRole("button", { name: "訳語「herb」を本文に挿入" });
     expect(herb.className).toContain("missing");
     const items = [...screen.getByRole("region", { name: "参照" }).querySelectorAll(".term-item")].map((e) => e.textContent);
-    expect(items).toEqual(["王都→訳語がありません", "薬草→herb"]);
+    expect(items).toEqual(["王都→訳語なし", "薬草→herb"]);
     textarea.setSelectionRange(0, 0);
     fireEvent.click(herb);
     expect(textarea.value).toBe("herbEnglish 0");
@@ -405,8 +405,8 @@ describe("編集モーダル: 参照欄", () => {
         ],
       }));
     });
-    await refs().findByRole("button", { name: "訳語「herb」を本文に入れる" });
-    expect([...screen.getByRole("region", { name: "参照" }).querySelectorAll(".term-item")].map((e) => e.textContent)).toEqual(["王都→訳語がありません", "薬草→herb"]);
+    await refs().findByRole("button", { name: "訳語「herb」を本文に挿入" });
+    expect([...screen.getByRole("region", { name: "参照" }).querySelectorAll(".term-item")].map((e) => e.textContent)).toEqual(["王都→訳語なし", "薬草→herb"]);
   });
 
   it("変数のない原文では、差し込みのボタンを出さない", async () => {
@@ -420,14 +420,14 @@ describe("編集モーダル: 参照欄", () => {
     await open(0, "en", withRow({ "text@zh": { value: "中文 0" } }), { languages, editor: { referenceLanguages: ["zh", "en", "ja"], count: { unit: "codepoints", skipTokens: false } } });
     await waitFor(() => expect(refs().getByText("中文 0")).toBeTruthy());
     expect(refs().getByText("日本語0")).toBeTruthy();
-    expect([...screen.getByRole("region", { name: "参照" }).querySelectorAll(".ref-label")].map((e) => e.textContent!.trim())).toEqual(["日本語 （基になる言語）", "中国語", "逆翻訳 変更あり"]);
+    expect([...screen.getByRole("region", { name: "参照" }).querySelectorAll(".ref-label")].map((e) => e.textContent!.trim())).toEqual(["日本語 （基準言語）", "中国語", "逆翻訳 変更あり"]);
   });
 
   it("設定の referenceColumns の列を、書いた順に出す（行に 1 つの列も、この言語の列も）。空なら生成列も出さない", async () => {
     await open(0, "en", undefined, { editor: { referenceLanguages: [], referenceColumns: ["note", "status", "maxLen"], count: { unit: "codepoints", skipTokens: false } } });
     await waitFor(() => expect(refs().getByText("memo0")).toBeTruthy());
     expect([...screen.getByRole("region", { name: "参照" }).querySelectorAll(".ref-block")].map((e) => e.textContent!.replace(/\s+/g, " ").trim())).toEqual([
-      "日本語 （基になる言語）日本語0",
+      "日本語 （基準言語）日本語0",
       "メモ memo0",
       "状態 完了",
       "上限 10",
@@ -448,7 +448,7 @@ describe("編集モーダル: 参照欄", () => {
     await open(0, "en", withRow({ "plain@ja": { value: "やあ {name}" }, "plain@en": { value: "英語のルビなし" } }), withPlain({ en: "plain" }));
     await waitFor(() => expect(refs().getByText(/やあ/)).toBeTruthy());
     const base = screen.getByRole("region", { name: "参照" }).querySelector("[data-base]")!;
-    expect(base.querySelector(".ref-label")!.textContent!.trim()).toBe("日本語 / ルビなし （基になる列）");
+    expect(base.querySelector(".ref-label")!.textContent!.trim()).toBe("日本語 / ルビなし （基準列）");
     expect(base.querySelector(".ref-text")!.textContent).toBe("やあ {name}");
     // 日本語の本文（"日本語0"）と、編集中の言語の同じ列の値は、基の値として出さない。
     expect(refs().queryByText("日本語0")).toBeNull();
@@ -457,7 +457,7 @@ describe("編集モーダル: 参照欄", () => {
 
   it("基にする列の値も、記法で色を分け、変数を本文に入れるボタンを出す（基の言語の値として分ける）", async () => {
     const { api, textarea } = await open(0, "en", withRow({ "plain@ja": { value: "やあ {name}" } }), withPlain({ en: "plain" }));
-    const name = await refs().findByRole("button", { name: "{name} を本文に入れる" });
+    const name = await refs().findByRole("button", { name: "{name} を本文に挿入" });
     expect([...screen.getByRole("region", { name: "参照" }).querySelectorAll("[data-base] [data-token]")].map((e) => [e.getAttribute("data-token"), e.textContent])).toEqual([["variable", "{name}"]]);
     expect(api.tokens).toHaveBeenCalledWith({ resourceId: "res.csv", texts: ["やあ {name}"], language: "ja" });
     // 日本語の本文そのもの（"日本語0"）は、基の値ではないので、トークンを頼まない。
@@ -470,20 +470,20 @@ describe("編集モーダル: 参照欄", () => {
   it("基にする列が行に 1 つの列なら、その行の値を出し、名前は列の名前にする", async () => {
     await open(0, "en", withRow({ speaker: { value: "村長" } }), withPlain({ en: "speaker" }));
     await waitFor(() => expect(refs().getByText("村長")).toBeTruthy());
-    expect(screen.getByRole("region", { name: "参照" }).querySelector("[data-base] .ref-label")!.textContent!.trim()).toBe("話者 （基になる列）");
+    expect(screen.getByRole("region", { name: "参照" }).querySelector("[data-base] .ref-label")!.textContent!.trim()).toBe("話者 （基準列）");
   });
 
   it("基にする列のある言語では、referenceLanguages に書いた基の言語の本文も、並べて出せる", async () => {
     await open(0, "en", withRow({ "plain@ja": { value: "やあ" } }), { ...withPlain({ en: "plain" }), editor: { referenceLanguages: ["ja"], count: { unit: "codepoints", skipTokens: false } } });
     await waitFor(() => expect(refs().getByText("やあ")).toBeTruthy());
-    expect([...screen.getByRole("region", { name: "参照" }).querySelectorAll(".ref-label")].map((e) => e.textContent!.trim())).toEqual(["日本語 / ルビなし （基になる列）", "日本語", "逆翻訳 変更あり"]);
+    expect([...screen.getByRole("region", { name: "参照" }).querySelectorAll(".ref-label")].map((e) => e.textContent!.trim())).toEqual(["日本語 / ルビなし （基準列）", "日本語", "逆翻訳 変更あり"]);
     expect(refs().getByText("日本語0")).toBeTruthy();
   });
 
   it("ほかの言語の「基にする列」は、編集中の言語には効かない（本文を基の値にする）", async () => {
     await open(0, "en", withRow({ "plain@ja": { value: "やあ" } }), withPlain({ zh: "plain" }));
     await waitFor(() => expect(refs().getByText("日本語0")).toBeTruthy());
-    expect(screen.getByRole("region", { name: "参照" }).querySelector("[data-base] .ref-label")!.textContent!.trim()).toBe("日本語 （基になる言語）");
+    expect(screen.getByRole("region", { name: "参照" }).querySelector("[data-base] .ref-label")!.textContent!.trim()).toBe("日本語 （基準言語）");
     expect(refs().queryByText("やあ")).toBeNull();
   });
 
@@ -491,7 +491,7 @@ describe("編集モーダル: 参照欄", () => {
     await open(0, "en", withRow({ "plain@en": { value: "Hello {name}" } }), { ...withPlain({}), editor: { referenceLanguages: [], referenceColumns: ["plain", "maxLen"], count: { unit: "codepoints", skipTokens: false } } });
     await waitFor(() => expect(screen.getByRole("region", { name: "参照" }).querySelector("[data-token]")).not.toBeNull());
     const blocks = [...screen.getByRole("region", { name: "参照" }).querySelectorAll(".ref-block")];
-    expect(blocks.map((e) => e.textContent!.replace(/\s+/g, " ").trim())).toEqual(["日本語 （基になる言語）日本語0", "ルビなし Hello {name}", "上限 10"]);
+    expect(blocks.map((e) => e.textContent!.replace(/\s+/g, " ").trim())).toEqual(["日本語 （基準言語）日本語0", "ルビなし Hello {name}", "上限 10"]);
     expect([...blocks[1]!.querySelectorAll("[data-token]")].map((e) => [e.getAttribute("data-token"), e.textContent])).toEqual([["variable", "{name}"]]);
   });
 

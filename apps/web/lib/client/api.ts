@@ -45,7 +45,7 @@ export async function readRpcResponse(method: string, res: Response): Promise<un
   try {
     body = await res.json();
   } catch {
-    throw new RpcError(method, "bad-response", `サーバーの応答を読めませんでした（${method}、HTTP ${res.status}）。`);
+    throw new RpcError(method, "bad-response", `サーバーの応答を読み取れませんでした（${method}、HTTP ${res.status}）。`);
   }
   if (body && typeof body === "object" && "error" in body && (body as { error: unknown }).error) {
     const e = (body as { error: { code?: unknown; message?: unknown; data?: unknown } }).error;
@@ -57,7 +57,7 @@ export async function readRpcResponse(method: string, res: Response): Promise<un
     throw new RpcError(method, "bad-response", `サーバーがエラーを返しました（${method}、HTTP ${res.status}）。`);
   }
   if (body && typeof body === "object" && "result" in body) return (body as { result: unknown }).result;
-  throw new RpcError(method, "bad-response", `サーバーの応答の形が正しくありません（${method}）。`);
+  throw new RpcError(method, "bad-response", `サーバーの応答の形式が正しくありません（${method}）。`);
 }
 
 export async function callRpc(method: string, params: unknown, opts: RpcClientOptions = {}): Promise<unknown> {

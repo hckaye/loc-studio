@@ -10,13 +10,15 @@
 //   どちらも、セルや行を選んでの生成は、ステータスによらず実行できる。リソース全体やプロジェクト全体の生成では、
 //   ステータスが「レビュー待ち」（プラグインの設定で変えられる）の訳文だけを対象にする。
 //   プロンプト、単語帳を渡すか、モデル、推論の強さは、プラグインの設定で決め、生成を確かめる画面で、その実行だけ変えられる。
+// - 絞り込み（labeljson.notGenerated）: 訳文が入っていて、生成列（逆翻訳など）をまだ生成していない行。
+//   どの生成列を見るかは、設定の filters の options の column で決める。
 // - 列: ステータス、更新日時（どちらも JSON の中の値）、逆翻訳、LLM の判定。
 // - 独自描画（labeljson.text）: ルビを実際のルビに、タグと単語帳の単語に色を付けて出す。
 //
 // 逆翻訳と判定のセルを開いたときの画面（翻訳元、逆翻訳の結果、逆翻訳した文章を横に並べ、その下に LLM の判定）は、
 // プラグインでは描かない。プロジェクト設定の、列の open の cards（アプリの「カードを並べた画面」）で決めている。
 import { definePlugin } from "@loc-studio/sdk";
-import type { CellPatch, Generator, GeneratorParamDef, GeneratorRunContext, PluginSettingsReader, PluginSetupContext, TextSyntax, TextToken, ValidationIssue, Validator, WorkflowHook } from "@loc-studio/sdk";
+import type { CellPatch, Generator, GeneratorParamDef, GeneratorRunContext, PluginSettingsReader, PluginSetupContext, RowFilterDef, TextSyntax, TextToken, ValidationIssue, Validator, WorkflowHook } from "@loc-studio/sdk";
 import { labelJsonFormat } from "./format";
 import { labelJsonTree } from "./tree";
 import { markupTokens, tagName } from "./web/markup.js";
@@ -42,7 +44,7 @@ function tagCounts(tokens: { kind: string; value: string }[]): Map<string, numbe
 /** 検証: 訳文と、基にする言語の本文で、タグの数が合っているか。 */
 const tagCount: Validator = {
   id: "labeljson.tagCount",
-  label: "タグの数（基の言語と比べる）",
+  label: "タグ数（基準言語と比較）",
   version: "1",
   severity: "error",
   validate(ctx) {
@@ -55,7 +57,7 @@ const tagCount: Validator = {
       const want = base.get(name) ?? 0;
       const got = mine.get(name) ?? 0;
       if (want !== got) {
-        issues.push({ code: "tag-count", message: `タグ ${name} の数が、${ctx.base.language.label}の本文と違います（${ctx.base.language.label} ${want} 個、この本文 ${got} 個）。` });
+        issues.push({ code: "tag-count", message: `タグ ${name} の数が${ctx.base.language.label}の本文と一致しません（${ctx.base.language.label} ${want} 個、この本文 ${got} 個）。` });
       }
     }
     return issues;
@@ -111,7 +113,7 @@ const nonEmpty = (v: unknown): string | undefined => (typeof v === "string" && v
  */
 async function chat(ctx: GeneratorRunContext, who: string, tuned: { model: string | undefined; effort: string }, system: string, user: string): Promise<string> {
   const endpoint = nonEmpty(ctx.options["endpoint"]);
-  if (!endpoint || !tuned.model) throw new Error(`${who}: 設定の generators の options に、endpoint と model を書いてください。`);
+  if (!endpoint || !tuned.model) throw new Error(`${who}: 設定の generators の options に endpoint と model を指定してください。`);
   const key = ctx.secrets.get("labeljson.llmApiKey");
   const res = await ctx.host.fetch(`${endpoint.replace(/\/+$/, "")}/chat/completions`, {
     method: "POST",
@@ -126,16 +128,16 @@ async function chat(ctx: GeneratorRunContext, who: string, tuned: { model: strin
   if (!res.ok) throw new Error(`${who}: LLM の API が ${res.status} を返しました。`);
   const data = (await res.json()) as { choices?: { message?: { content?: unknown } }[] };
   const content = data.choices?.[0]?.message?.content;
-  if (typeof content !== "string") throw new Error(`${who}: LLM の返事に、文章（choices[0].message.content）がありません。`);
+  if (typeof content !== "string") throw new Error(`${who}: LLM の応答に結果（choices[0].message.content）がありません。`);
   return content.trim();
 }
 
 /** 推論の強さの選択肢（OpenAI 互換の API の reasoning_effort。「指定しない」は、要求に書かない）。 */
 const EFFORTS = [
-  { value: "default", label: "指定しない（モデルの既定）" },
-  { value: "low", label: "low（弱い）" },
-  { value: "medium", label: "medium（中くらい）" },
-  { value: "high", label: "high（強い）" },
+  { value: "default", label: "指定しない（モデル既定）" },
+  { value: "low", label: "low（低）" },
+  { value: "medium", label: "medium（中）" },
+  { value: "high", label: "high（高）" },
 ];
 
 /**
@@ -160,12 +162,12 @@ function tuning(settings: PluginSettingsReader, keys: { prompt: string; model: s
     const current = model(options);
     const choices = [...new Set([...(current ? [current] : []), ...listed])];
     return [
-      { key: RUN.prompt, label: "プロンプト", description: "この実行だけ、プロンプトを変えます。", type: "string", multiline: true, default: prompt(options) },
+      { key: RUN.prompt, label: "プロンプト", description: "今回の実行のみプロンプトを変更します。", type: "string", multiline: true, default: prompt(options) },
       { key: RUN.glossary, label: "単語帳の訳語をプロンプトに渡す", type: "boolean", default: useGlossary(options) },
       listed.length > 0
         ? { key: RUN.model, label: "モデル", type: "enum", options: choices.map((value) => ({ value })), ...(current ? { default: current } : {}) }
         : { key: RUN.model, label: "モデル", type: "string", ...(current ? { default: current } : {}) },
-      { key: RUN.effort, label: "推論の強さ（effort）", type: "enum", options: EFFORTS, default: effort(options) },
+      { key: RUN.effort, label: "推論レベル（effort）", type: "enum", options: EFFORTS, default: effort(options) },
     ];
   };
   return { prompt, useGlossary, model, effort, params };
@@ -311,32 +313,54 @@ function backTranslate(settings: PluginSettingsReader): Generator {
   };
 }
 
+/**
+ * 絞り込み: 訳文が入っていて、生成列をまだ生成していない行（言語ごとに確かめる）。
+ * 見る列は、設定の filters の options で決める（column: 生成列の ID。text: 本文の列の ID）。
+ * その言語に生成列がないとき（翻訳元の言語など）は、合わない。生成したあとで訳文を変えた行（「変更あり」）は、
+ * 生成済みとして扱う（アプリの「要確認」で探せる）。
+ */
+const notGenerated: RowFilterDef = {
+  id: "labeljson.notGenerated",
+  label: "未生成",
+  description: "訳文が入力済みで未生成の行のみ表示",
+  scope: "language",
+  columns: (options) => [String(options["text"] ?? "text"), String(options["column"] ?? "backJa")],
+  test({ row, options }) {
+    const text = row.cell(String(options["text"] ?? "text"))?.value;
+    if (typeof text !== "string" || text === "") return false;
+    const cell = row.cell(String(options["column"] ?? "backJa"));
+    if (!cell) return false;
+    return cell.generated !== undefined ? cell.generated === "missing" : cell.value === undefined || cell.value === null || cell.value === "";
+  },
+};
+
 export default (setup: PluginSetupContext) =>
   definePlugin({
     name: "labeljson",
     version: "1.0.0",
     settings: [
-      { key: "includeFiles", label: "対象にするファイルの名前", description: "ツリーに並べるファイルの名前です。コンマで区切って複数書けます。* は 0 文字以上、? は 1 文字に合います。", type: "string", default: "*.json" },
-      { key: "excludeFiles", label: "除くファイルの名前", description: "名前が合うファイルは、ツリーに並べません。", type: "string", default: "*.backup.json" },
-      { key: "includeDirs", label: "対象にするフォルダの名前", description: "書くと、名前が合うフォルダの下のファイルだけを並べます。空なら、すべてのフォルダが対象です。", type: "string", default: "" },
-      { key: "excludeDirs", label: "除くフォルダの名前", description: "名前が合うフォルダと、その下は、ツリーに並べません。", type: "string", default: "_*, .*" },
-      { key: "glossaryNames", label: "単語帳にする名前", description: "名前が合うファイルと、名前が合うフォルダの下のファイルを、単語帳（用語集）にします。単語帳のすべての行が、単語になります。", type: "string", default: "glossary*" },
-      { key: "reviewStatuses", label: "まとめての生成で対象にするステータス", description: "リソース全体やプロジェクト全体の生成（逆翻訳と LLM の判定）では、ステータスがこの値の訳文だけを対象にします。コンマで区切って複数書けます。空にすると、すべてのステータスが対象です。セルや行を選んでの生成は、ステータスによらず実行できます。", type: "string", default: "in-review" },
-      { key: "backTranslatePrompt", label: "逆翻訳のプロンプト", description: "{to} は、訳し先の言語（設定の generators の options の target。既定は「日本語」）に置き換わります。", type: "string", multiline: true, default: DEFAULT_PROMPT },
-      { key: "useGlossary", label: "単語帳の訳語をプロンプトに渡す", description: "訳文に出てくる単語帳の単語と、訳し先の言語の表記を、プロンプトに足して送ります。", type: "boolean", default: true },
-      { key: "glossaryPrompt", label: "単語帳の指示", description: "単語と訳語の一覧の前に書く指示です。", type: "string", multiline: true, default: DEFAULT_GLOSSARY_PROMPT },
-      { key: "backTranslateModel", label: "逆翻訳のモデル", description: "空なら、設定の generators の options の model を使います。", type: "string", default: "" },
-      { key: "judgeModel", label: "翻訳の判定のモデル", description: "空なら、設定の generators の options の model を使います。", type: "string", default: "" },
-      { key: "effort", label: "推論の強さ（effort）", description: "逆翻訳と翻訳の判定で、LLM に求める推論の強さ（OpenAI 互換の API の reasoning_effort）です。「指定しない」では、要求に書きません。", type: "enum", options: EFFORTS, default: "default" },
-      { key: "judgePrompt", label: "翻訳の判定のプロンプト", description: "{from} は原文の言語の名前（設定の generators の options の source。既定は「日本語」）、{to} は訳文の言語の表示名に置き換わります。返事の 1 行目が OK か NG、2 行目からが理由になるように書きます。", type: "string", multiline: true, default: DEFAULT_JUDGE_PROMPT },
+      { key: "includeFiles", label: "対象ファイル名", description: "ツリーに表示するファイル名。コンマ区切りで複数指定できます。* は 0 文字以上、? は 1 文字に一致します。", type: "string", default: "*.json" },
+      { key: "excludeFiles", label: "除外ファイル名", description: "名前が一致するファイルはツリーに表示しません。", type: "string", default: "*.backup.json" },
+      { key: "includeDirs", label: "対象フォルダ名", description: "指定すると、名前が一致するフォルダ配下のファイルのみ表示します。空欄時はすべてのフォルダが対象です。", type: "string", default: "" },
+      { key: "excludeDirs", label: "除外フォルダ名", description: "名前が一致するフォルダとその配下はツリーに表示しません。", type: "string", default: "_*, .*" },
+      { key: "glossaryNames", label: "単語帳として扱う名前", description: "名前が一致するファイルと、名前が一致するフォルダ配下のファイルを単語帳（用語集）として扱います。単語帳ではすべての行が単語になります。", type: "string", default: "glossary*" },
+      { key: "reviewStatuses", label: "一括生成の対象ステータス", description: "リソース全体・プロジェクト全体の生成（逆翻訳と LLM の判定）では、ステータスがこの値の訳文のみを対象にします。コンマ区切りで複数指定できます。空欄時はすべてのステータスが対象です。セルや行を選択して実行する生成は、ステータスに関係なく実行できます。", type: "string", default: "in-review" },
+      { key: "backTranslatePrompt", label: "逆翻訳のプロンプト", description: "{to} は翻訳先の言語（設定の generators の options の target。既定は「日本語」）に置換されます。", type: "string", multiline: true, default: DEFAULT_PROMPT },
+      { key: "useGlossary", label: "単語帳の訳語をプロンプトに渡す", description: "訳文に含まれる単語帳の単語と、翻訳先言語での表記をプロンプトに追加して送信します。", type: "boolean", default: true },
+      { key: "glossaryPrompt", label: "単語帳の指示文", description: "単語と訳語の一覧の前に挿入する指示文。", type: "string", multiline: true, default: DEFAULT_GLOSSARY_PROMPT },
+      { key: "backTranslateModel", label: "逆翻訳のモデル", description: "空欄時は設定の generators の options の model を使用します。", type: "string", default: "" },
+      { key: "judgeModel", label: "翻訳の判定のモデル", description: "空欄時は設定の generators の options の model を使用します。", type: "string", default: "" },
+      { key: "effort", label: "推論レベル（effort）", description: "逆翻訳と翻訳の判定で LLM に指定する reasoning_effort（OpenAI 互換 API）。「指定しない」の場合はリクエストに含めません。", type: "enum", options: EFFORTS, default: "default" },
+      { key: "judgePrompt", label: "翻訳の判定のプロンプト", description: "{from} は原文の言語名（設定の generators の options の source。既定は「日本語」）、{to} は訳文の言語の表示名に置換されます。応答の 1 行目が OK か NG、2 行目以降が理由になるように記述します。", type: "string", multiline: true, default: DEFAULT_JUDGE_PROMPT },
     ],
-    secrets: [{ name: "labeljson.llmApiKey", label: "逆翻訳の LLM の API キー", description: "逆翻訳と翻訳の判定に使う、OpenAI 互換の API のキーです。キーの要らない接続先では、空のままにします。" }],
+    secrets: [{ name: "labeljson.llmApiKey", label: "逆翻訳用の LLM API キー", description: "逆翻訳と翻訳の判定で使用する OpenAI 互換 API のキー。キーが不要な接続先では空欄のままにします。" }],
     trees: [labelJsonTree(setup.settings)],
     formats: [labelJsonFormat],
     syntaxes: [markupSyntax],
     validators: [tagCount],
     hooks: [statusOnSave],
     generators: [backTranslate(setup.settings), judge(setup.settings)],
+    filters: [notGenerated],
     renderers: [{ id: "labeljson.text", module: "web/markup.js" }],
     columns: [
       {

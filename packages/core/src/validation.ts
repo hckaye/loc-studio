@@ -215,7 +215,7 @@ export async function runResourceValidators(
       issues.push(resolved);
     }
     if (dropped > 0) {
-      problems.push(`バリデータ「${id}」が返した問題のうち ${dropped} 件は、セルを特定できないため捨てました（key、columnId、language を確かめてください。${input.resource.path}）。`);
+      problems.push(`バリデータ「${id}」が返した問題のうち ${dropped} 件は、セルを特定できないため破棄しました（key、columnId、language を確認してください。${input.resource.path}）。`);
     }
   }
   return { issues, problems };

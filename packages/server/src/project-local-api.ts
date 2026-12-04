@@ -40,11 +40,11 @@ function check(ctx: WsContext, params: UpdateProjectLocalParams): void {
   for (const [key, value] of Object.entries(section(params, "settings"))) {
     if (key.trim() === "") throw new ApiError("invalid", "settings のキーが空です。");
     if (isTrustKey(key)) {
-      throw new ApiError("invalid", `「${key}」（プラグインと設定の信頼）は、プロジェクトのローカル設定には書けません。信頼は、個人の設定フォルダにだけ記録します。`, { key });
+      throw new ApiError("invalid", `「${key}」（プラグインと設定の信頼）はプロジェクトのローカル設定には指定できません。信頼は個人の設定フォルダにだけ記録します。`, { key });
     }
     if (key.startsWith("secrets.") && value !== null && value !== undefined) {
       if (key === "secrets.") throw new ApiError("invalid", "秘密情報の名前が空です。", { key });
-      if (typeof value !== "string" || value === "") throw new ApiError("invalid", `秘密情報「${key.slice("secrets.".length)}」の値は、空でない文字列にしてください（消すときは null）。`, { key });
+      if (typeof value !== "string" || value === "") throw new ApiError("invalid", `秘密情報「${key.slice("secrets.".length)}」の値は空でない文字列にしてください（削除するときは null）。`, { key });
     }
   }
   for (const [plugin, values] of Object.entries(section(params, "pluginSettings"))) {
@@ -54,7 +54,7 @@ function check(ctx: WsContext, params: UpdateProjectLocalParams): void {
     for (const [key, value] of Object.entries(values)) {
       const def = state.defs.find((d) => d.key === key);
       if (!def) {
-        throw new ApiError("invalid", `プラグイン "${plugin}" は、設定 "${key}" を宣言していません（宣言している設定: ${state.defs.map((d) => d.key).join(", ")}）。`, { plugin, key });
+        throw new ApiError("invalid", `プラグイン "${plugin}" は設定 "${key}" を宣言していません（宣言している設定: ${state.defs.map((d) => d.key).join(", ")}）。`, { plugin, key });
       }
       if (value === null || value === undefined) continue;
       const problem = settingValueProblem(def, value);
@@ -65,7 +65,7 @@ function check(ctx: WsContext, params: UpdateProjectLocalParams): void {
     if (key.trim() === "") throw new ApiError("invalid", "project のキーが空です。");
   }
   if (params.projectRemove !== undefined && (!Array.isArray(params.projectRemove) || params.projectRemove.some((k) => typeof k !== "string"))) {
-    throw new ApiError("invalid", "projectRemove は、上書きをやめるキーの配列で指定してください。");
+    throw new ApiError("invalid", "projectRemove は上書きを解除するキーの配列で指定してください。");
   }
 }
 
@@ -80,7 +80,7 @@ async function readRaw(file: string): Promise<{ original: string | undefined; ra
   } catch (err) {
     throw new ApiError("failed", `プロジェクトのローカル設定 ${file} を読めませんでした: ${errorText(err)}`);
   }
-  if (!isPlainObject(parsed)) throw new ApiError("failed", `プロジェクトのローカル設定 ${file} は、JSON のオブジェクトではありません。ファイルを直してから、もう一度保存してください。`);
+  if (!isPlainObject(parsed)) throw new ApiError("failed", `プロジェクトのローカル設定 ${file} は、JSON のオブジェクトではありません。ファイルを修正してから、もう一度保存してください。`);
   return { original, raw: parsed };
 }
 
@@ -93,8 +93,8 @@ const copyOf = (v: unknown): Record<string, unknown> => (isPlainObject(v) ? { ..
  * 確認のモードでは、画面から保存した内容を確認済みとして記録する（保存する前のファイルが確認済みだったときだけ）。
  */
 export async function updateProjectLocal(ctx: WsContext, params: UpdateProjectLocalParams, info: () => Promise<ProjectInfo>): Promise<ProjectInfo> {
-  if (currentCall()) throw new ApiError("forbidden", "プロジェクトのローカル設定（loc-studio.local.json）は、Web モードでは使えません。");
-  if (typeof params !== "object" || params === null || Array.isArray(params)) throw new ApiError("invalid", "settings / pluginSettings / project のどれかを指定してください。");
+  if (currentCall()) throw new ApiError("forbidden", "プロジェクトのローカル設定（loc-studio.local.json）は Web モードでは使えません。");
+  if (typeof params !== "object" || params === null || Array.isArray(params)) throw new ApiError("invalid", "settings / pluginSettings / project のいずれかを指定してください。");
   check(ctx, params);
   const file = ctx.project.projectLocal.file;
 
@@ -143,7 +143,7 @@ export async function updateProjectLocal(ctx: WsContext, params: UpdateProjectLo
     };
     if (Object.keys(next).length === 0) {
       await unlink(file).catch((err: unknown) => {
-        if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw new ApiError("failed", `プロジェクトのローカル設定 ${file} を消せませんでした: ${errorText(err)}`);
+        if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw new ApiError("failed", `プロジェクトのローカル設定 ${file} を削除できませんでした: ${errorText(err)}`);
       });
     } else {
       await writeAtomic(file, JSON.stringify(next, null, 2) + "\n");

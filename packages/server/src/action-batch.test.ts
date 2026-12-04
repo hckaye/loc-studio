@@ -157,7 +157,7 @@ describe("アクションを行ごとにまとめて呼ぶ（batchSize）", () =
   it("行をまとめて受け取れないアクションと、対象を 1 回で受け取るアクションに batchSize を付けると断り、何も実行しない", async () => {
     await expect(ws.runAction({ actionId: "t.plain", resourceId: UI, keys: ["UI_OK", "UI_CANCEL"], batchSize: 2 })).rejects.toMatchObject({
       code: "invalid",
-      message: 'アクション "t.plain" は、複数の行をまとめて受け取れません（runBatch がありません）。batchSize を外すか、1 にしてください。',
+      message: 'アクション "t.plain" は複数の行をまとめて受け取れません（runBatch がありません）。batchSize を指定しないか、1 にしてください。',
     });
     await expect(ws.runAction({ actionId: "t.selection", resourceId: UI, keys: ["UI_OK", "UI_CANCEL"], batchSize: 2 })).rejects.toMatchObject({
       code: "invalid",

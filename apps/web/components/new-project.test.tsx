@@ -43,9 +43,9 @@ afterEach(() => {
   window.history.replaceState(null, "", "/");
 });
 
-const pathInput = () => screen.getByLabelText(/プロジェクトを置くフォルダ/) as HTMLInputElement;
-const nameInput = () => screen.getByLabelText("プロジェクトの名前") as HTMLInputElement;
-const createButton = () => screen.getByRole("button", { name: "プロジェクトを作る" }) as HTMLButtonElement;
+const pathInput = () => screen.getByLabelText(/^プロジェクトフォルダ（/) as HTMLInputElement;
+const nameInput = () => screen.getByLabelText("プロジェクト名") as HTMLInputElement;
+const createButton = () => screen.getByRole("button", { name: "プロジェクトを作成" }) as HTMLButtonElement;
 const type = (el: HTMLElement, value: string) => fireEvent.change(el, { target: { value } });
 
 /**
@@ -81,7 +81,7 @@ describe("新しいプロジェクトを作る画面", () => {
     expect(createButton().disabled).toBe(true);
     type(pathInput(), "/games/new-game");
     expect(nameInput().value).toBe("new-game");
-    await screen.findByText("このフォルダはまだありません。プロジェクトを作るときに、一緒に作ります。");
+    await screen.findByText("存在しないフォルダです。作成時に自動で生成されます。");
     expect(of("/api/session/inspect").map((c) => c.body)).toEqual([{ path: "/games/new-game", encoding: "auto" }]);
     await waitFor(() => expect(createButton().disabled).toBe(false));
 
@@ -116,26 +116,26 @@ describe("新しいプロジェクトを作る画面", () => {
   it("言語を足す・外す・原文を変える、列と検証と最初のファイルを外す、が送る内容に出る", async () => {
     const { of } = stubFetch((url) => (url === "/api/session/inspect" ? { result: EMPTY_FOLDER } : { result: { project: "/games/new-game", warnings: [], recentProjects: [] } }));
     const handlers = renderNew({ initialPath: "/games/new-game" });
-    await screen.findByText(/このフォルダはまだありません/);
-    fireEvent.click(screen.getByRole("button", { name: "言語を足す" }));
+    await screen.findByText(/存在しないフォルダです/);
+    fireEvent.click(screen.getByRole("button", { name: "言語を追加" }));
     // ID が空の行があるあいだは作れず、理由を出す
     expect(createButton().disabled).toBe(true);
-    expect(screen.getByTestId("new-project-problem").textContent).toBe("言語の ID が空の行があります。");
+    expect(screen.getByTestId("new-project-problem").textContent).toBe("言語 ID が空の行があります。");
     type(screen.getByLabelText("3 番目の言語の ID"), "en");
-    expect(screen.getByTestId("new-project-problem").textContent).toBe('言語の ID "en" が重複しています。');
+    expect(screen.getByTestId("new-project-problem").textContent).toBe('言語 ID "en" が重複しています。');
     type(screen.getByLabelText("3 番目の言語の ID"), " zh-Hans ");
     type(screen.getByLabelText("3 番目の言語の表示名"), "简体中文");
     // 日本語を外し、中国語を原文にする
-    fireEvent.click(screen.getByRole("button", { name: "1 番目の言語を外す" }));
+    fireEvent.click(screen.getByRole("button", { name: "1 番目の言語を削除" }));
     fireEvent.click(screen.getByLabelText("2 番目の言語を原文にする"));
-    fireEvent.click(screen.getByLabelText(/進捗の列を付ける/));
-    fireEvent.click(screen.getByLabelText(/レビューの列を付ける/));
-    fireEvent.click(screen.getByLabelText(/空白の検証を付ける/));
-    fireEvent.click(screen.getByLabelText(/未翻訳の検証を付ける/));
-    fireEvent.click(screen.getByLabelText("テキストを入れる最初のファイルを作る"));
-    expect((screen.getByLabelText(/ファイルの場所/) as HTMLInputElement).disabled).toBe(true);
+    fireEvent.click(screen.getByLabelText(/進捗列/));
+    fireEvent.click(screen.getByLabelText(/レビュー列/));
+    fireEvent.click(screen.getByLabelText(/空白チェック/));
+    fireEvent.click(screen.getByLabelText(/未翻訳チェック/));
+    fireEvent.click(screen.getByLabelText("最初のテキストファイルを作成する"));
+    expect((screen.getByLabelText(/ファイルパス/) as HTMLInputElement).disabled).toBe(true);
     type(nameInput(), "  Renamed  ");
-    await press("プロジェクトを作る");
+    await press("プロジェクトを作成");
     await waitFor(() => expect(handlers.onCreated).toHaveBeenCalled());
     expect(of("/api/session/create").map((c) => c.body)).toEqual([
       {
@@ -156,15 +156,15 @@ describe("新しいプロジェクトを作る画面", () => {
   it("空白の検証と未翻訳の検証は、別々に外せる", async () => {
     const { of } = stubFetch((url) => (url === "/api/session/inspect" ? { result: EMPTY_FOLDER } : { result: { project: "/games/new-game", warnings: [], recentProjects: [] } }));
     const handlers = renderNew({ initialPath: "/games/new-game" });
-    await screen.findByText(/このフォルダはまだありません/);
-    const whitespace = screen.getByLabelText("空白の検証を付ける（前後の空白、連続した半角スペース）") as HTMLInputElement;
-    const untranslated = screen.getByLabelText("未翻訳の検証を付ける（訳文が空、原文と同じ）") as HTMLInputElement;
+    await screen.findByText(/存在しないフォルダです/);
+    const whitespace = screen.getByLabelText("空白チェック（前後の空白・連続半角スペース）") as HTMLInputElement;
+    const untranslated = screen.getByLabelText("未翻訳チェック（空欄・原文と同一）") as HTMLInputElement;
     expect([whitespace.checked, untranslated.checked]).toEqual([true, true]);
 
     // 未翻訳だけを外す
     fireEvent.click(untranslated);
     expect([whitespace.checked, untranslated.checked]).toEqual([true, false]);
-    await press("プロジェクトを作る");
+    await press("プロジェクトを作成");
     await waitFor(() => expect(handlers.onCreated).toHaveBeenCalledTimes(1));
     const sent = () => of("/api/session/create").map((c) => ({ whitespaceValidator: c.body.whitespaceValidator, untranslatedValidator: c.body.untranslatedValidator }));
     expect(sent()).toEqual([{ whitespaceValidator: true, untranslatedValidator: false }]);
@@ -173,9 +173,9 @@ describe("新しいプロジェクトを作る画面", () => {
   it("空白の検証だけを外すと、未翻訳の検証は付けたまま送る", async () => {
     const { of } = stubFetch((url) => (url === "/api/session/inspect" ? { result: EMPTY_FOLDER } : { result: { project: "/games/new-game", warnings: [], recentProjects: [] } }));
     const handlers = renderNew({ initialPath: "/games/new-game" });
-    await screen.findByText(/このフォルダはまだありません/);
-    fireEvent.click(screen.getByLabelText(/空白の検証を付ける/));
-    await press("プロジェクトを作る");
+    await screen.findByText(/存在しないフォルダです/);
+    fireEvent.click(screen.getByLabelText(/空白チェック/));
+    await press("プロジェクトを作成");
     await waitFor(() => expect(handlers.onCreated).toHaveBeenCalledTimes(1));
     expect(of("/api/session/create").map((c) => ({ whitespaceValidator: c.body.whitespaceValidator, untranslatedValidator: c.body.untranslatedValidator }))).toEqual([
       { whitespaceValidator: false, untranslatedValidator: true },
@@ -185,8 +185,8 @@ describe("新しいプロジェクトを作る画面", () => {
   it("言語が 1 つだけのときは外せない", async () => {
     stubFetch(() => ({ result: EMPTY_FOLDER }));
     renderNew({ initialPath: "/games/new-game" });
-    fireEvent.click(screen.getByRole("button", { name: "2 番目の言語を外す" }));
-    expect((screen.getByRole("button", { name: "1 番目の言語を外す" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "2 番目の言語を削除" }));
+    expect((screen.getByRole("button", { name: "1 番目の言語を削除" }) as HTMLButtonElement).disabled).toBe(true);
   });
 
   it("すでにある CSV の見出しから、キーと本文の列を選べる（言語 ID と同じ見出しは最初から選ぶ）。選んだ対応を送る", async () => {
@@ -202,29 +202,29 @@ describe("新しいプロジェクトを作る画面", () => {
     };
     const { of } = stubFetch((url) => (url === "/api/session/inspect" ? { result: folder } : { result: { project: "/games/existing", warnings: [], recentProjects: [] } }));
     const handlers = renderNew({ initialPath: "/games/existing" });
-    await screen.findByText(/CSV \/ TSV が 3 個あります/);
+    await screen.findByText(/CSV \/ TSV ファイルが 3 件見つかりました/);
     // 最初のファイルを作る欄は出さない
-    expect(screen.queryByLabelText("テキストを入れる最初のファイルを作る")).toBeNull();
+    expect(screen.queryByLabelText("最初のテキストファイルを作成する")).toBeNull();
     expect(screen.getByText("Text/ui.csv", { selector: ".mono" })).toBeTruthy();
-    expect(screen.getByText(/見出しの並びが違うファイルが 1 個あります（Text\/story\.csv）/)).toBeTruthy();
-    expect(screen.getByText(/読めなかったファイルが 1 個あります/).textContent).toContain("Text/broken.csv");
+    expect(screen.getByText(/ヘッダー構成が異なるファイルが 1 件あります（Text\/story\.csv）/)).toBeTruthy();
+    expect(screen.getByText(/読み込めなかったファイルが 1 件あります/).textContent).toContain("Text/broken.csv");
 
-    const key = screen.getByLabelText(/キーの列/) as HTMLSelectElement;
+    const key = screen.getByLabelText(/キー列/) as HTMLSelectElement;
     expect(key.value).toBe("Note");
     expect([...key.options].map((o) => o.value)).toEqual(["Note", "ID", "JP", "EN"]);
-    const ja = screen.getByLabelText("日本語 の本文の列") as HTMLSelectElement;
-    const en = screen.getByLabelText("English の本文の列") as HTMLSelectElement;
+    const ja = screen.getByLabelText("日本語 の本文列") as HTMLSelectElement;
+    const en = screen.getByLabelText("English の本文列") as HTMLSelectElement;
     // "EN" は言語 ID "en" と同じ（大文字小文字を区別しない）ので、最初から選ばれている
     expect(ja.value).toBe("");
     expect(en.value).toBe("EN");
 
     // 同じ列をキーと本文の両方に選ぶと作れない
     type(ja, "Note");
-    expect(screen.getByTestId("new-project-problem").textContent).toBe('列「Note」を、キーと言語 "ja" の本文の両方に選んでいます。');
+    expect(screen.getByTestId("new-project-problem").textContent).toBe('列「Note」がキーと言語 "ja" の本文で重複しています。');
     expect(createButton().disabled).toBe(true);
     type(key, "ID");
     type(ja, "JP");
-    await press("プロジェクトを作る");
+    await press("プロジェクトを作成");
     await waitFor(() => expect(handlers.onCreated).toHaveBeenCalled());
     expect(of("/api/session/create").map((c) => c.body)).toEqual([
       {
@@ -247,8 +247,8 @@ describe("新しいプロジェクトを作る画面", () => {
     const folder = { root: "/g", exists: true, totalResources: 1, resources: [{ path: "a.csv", headers: ["key", "fr"] }] };
     const { of } = stubFetch((url) => (url === "/api/session/inspect" ? { result: folder } : { result: { project: "/g", warnings: [], recentProjects: [] } }));
     const handlers = renderNew({ initialPath: "/g" });
-    await screen.findByText(/CSV \/ TSV が 1 個あります/);
-    await press("プロジェクトを作る");
+    await screen.findByText(/CSV \/ TSV ファイルが 1 件見つかりました/);
+    await press("プロジェクトを作成");
     await waitFor(() => expect(handlers.onCreated).toHaveBeenCalled());
     expect(of("/api/session/create")[0]!.body.mapping).toEqual({});
   });
@@ -261,15 +261,15 @@ describe("新しいプロジェクトを作る画面", () => {
       return { result: { project: "/g", warnings: [], recentProjects: [] } };
     });
     const handlers = renderNew({ initialPath: "/g" });
-    await screen.findByText("ファイルの見出しを読めませんでした。文字コードを選び直してください。");
-    type(screen.getByLabelText("ファイルの文字コード"), "shift_jis");
-    const ja = (await screen.findByLabelText("日本語 の本文の列")) as HTMLSelectElement;
+    await screen.findByText("ファイルのヘッダーを読み込めませんでした。文字コードを変更して再試行してください。");
+    type(screen.getByLabelText("文字コード"), "shift_jis");
+    const ja = (await screen.findByLabelText("日本語 の本文列")) as HTMLSelectElement;
     expect(of("/api/session/inspect").map((c) => c.body)).toEqual([
       { path: "/g", encoding: "auto" },
       { path: "/g", encoding: "shift_jis" },
     ]);
     type(ja, "日本語");
-    await press("プロジェクトを作る");
+    await press("プロジェクトを作成");
     await waitFor(() => expect(handlers.onCreated).toHaveBeenCalled());
     expect(of("/api/session/create")[0]!.body.mapping).toEqual({ text: { ja: "日本語" }, encoding: "shift_jis" });
   });
@@ -277,7 +277,7 @@ describe("新しいプロジェクトを作る画面", () => {
   it("すでにプロジェクトのあるフォルダでは作れず、そのプロジェクトを開くことを勧める", async () => {
     const { of } = stubFetch(() => ({ result: { root: "/games/taken", exists: true, configFile: "loc-studio.project.json", resources: [], totalResources: 0 } }));
     const handlers = renderNew({ initialPath: "/games/taken" });
-    await screen.findByText(/このフォルダには、すでにプロジェクトがあります（loc-studio\.project\.json）/);
+    await screen.findByText(/このフォルダには既存のプロジェクトがあります（loc-studio\.project\.json）/);
     expect(createButton().disabled).toBe(true);
     fireEvent.click(screen.getByRole("button", { name: "このプロジェクトを開く" }));
     expect(handlers.onOpenExisting).toHaveBeenCalledWith("/games/taken");
@@ -285,9 +285,9 @@ describe("新しいプロジェクトを作る画面", () => {
   });
 
   it("フォルダを確かめられなかったら理由を出し、作れない", async () => {
-    stubFetch(() => ({ error: { code: "invalid", message: "プロジェクトのフォルダは、絶対パスで指定してください: games" } }));
+    stubFetch(() => ({ error: { code: "invalid", message: "プロジェクトのフォルダは絶対パスで指定してください: games" } }));
     renderNew({ initialPath: "games" });
-    await screen.findByText("プロジェクトのフォルダは、絶対パスで指定してください: games");
+    await screen.findByText("プロジェクトのフォルダは絶対パスで指定してください: games");
     expect(createButton().disabled).toBe(true);
   });
 
@@ -295,16 +295,16 @@ describe("新しいプロジェクトを作る画面", () => {
     let fail = true;
     const { of } = stubFetch((url) => {
       if (url === "/api/session/inspect") return { result: EMPTY_FOLDER };
-      if (fail) return { error: { code: "failed", message: "フォルダ /games/new-game を作れませんでした: EACCES" } };
+      if (fail) return { error: { code: "failed", message: "フォルダ /games/new-game を作成できませんでした: EACCES" } };
       return { result: { project: "/games/new-game", warnings: [], recentProjects: [] } };
     });
     const handlers = renderNew({ initialPath: "/games/new-game" });
-    await press("プロジェクトを作る");
-    expect((await screen.findByRole("alert")).textContent).toBe("フォルダ /games/new-game を作れませんでした: EACCES");
+    await press("プロジェクトを作成");
+    expect((await screen.findByRole("alert")).textContent).toBe("フォルダ /games/new-game を作成できませんでした: EACCES");
     expect(handlers.onCreated).not.toHaveBeenCalled();
     expect(pathInput().value).toBe("/games/new-game");
     fail = false;
-    await press("プロジェクトを作る");
+    await press("プロジェクトを作成");
     await waitFor(() => expect(handlers.onCreated).toHaveBeenCalled());
     expect(of("/api/session/create")).toHaveLength(2);
   });
@@ -313,7 +313,7 @@ describe("新しいプロジェクトを作る画面", () => {
     stubFetch(() => ({ result: EMPTY_FOLDER }));
     window.locStudio = { pickFolder: vi.fn(async () => "/picked/folder") };
     const handlers = renderNew();
-    fireEvent.click(await screen.findByRole("button", { name: "フォルダを選ぶ…" }));
+    fireEvent.click(await screen.findByRole("button", { name: "フォルダを選択…" }));
     await waitFor(() => expect(pathInput().value).toBe("/picked/folder"));
     expect(nameInput().value).toBe("folder");
     fireEvent.click(screen.getByRole("button", { name: "戻る" }));
@@ -356,37 +356,37 @@ describe("最初の画面からの導線", () => {
     });
   }
 
-  it("最初の画面に「新しいプロジェクトを作る…」があり、作るとそのプロジェクトを開く", async () => {
+  it("最初の画面に「新しいプロジェクトを作成…」があり、作るとそのプロジェクトを開く", async () => {
     const { of } = localServer({});
     renderApp();
-    await press("新しいプロジェクトを作る…");
-    await screen.findByRole("heading", { name: /新しいプロジェクトを作る/ });
+    await press("新しいプロジェクトを作成…");
+    await screen.findByRole("heading", { name: /新しいプロジェクトを作成/ });
     type(pathInput(), "/games/brand-new");
-    await press("プロジェクトを作る");
+    await press("プロジェクトを作成");
     await waitFor(() => expect(document.title).toBe("brand-new - loc-studio"));
     expect(of("/api/session/create")).toHaveLength(1);
     expect(of("/api/session/open").map((c) => c.body)).toEqual([{ project: "/games/brand-new" }]);
     // 作成の画面は閉じている
-    expect(screen.queryByRole("button", { name: "プロジェクトを作る" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "プロジェクトを作成" })).toBeNull();
   });
 
   it("作成の画面の「戻る」で、最初の画面に戻る", async () => {
     localServer({});
     renderApp();
-    await press("新しいプロジェクトを作る…");
+    await press("新しいプロジェクトを作成…");
     await press("戻る");
-    expect(await screen.findByRole("button", { name: "新しいプロジェクトを作る…" })).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "プロジェクトを作る" })).toBeNull();
+    expect(await screen.findByRole("button", { name: "新しいプロジェクトを作成…" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "プロジェクトを作成" })).toBeNull();
   });
 
   it("設定ファイルのないフォルダを開こうとしたら、理由と、そのフォルダに作る案内を出す。案内から、フォルダを入れた作成の画面へ進む", async () => {
     localServer({});
     renderApp();
-    type(await screen.findByLabelText(/プロジェクトのフォルダ（loc-studio\.project\.json のあるフォルダ）/), "/games/plain-folder");
+    type(await screen.findByLabelText(/プロジェクトフォルダ（loc-studio\.project\.json のあるフォルダ）/), "/games/plain-folder");
     await press("開く");
     expect((await screen.findByRole("alert")).textContent).toContain("プロジェクトの設定ファイル（loc-studio.project.json）がありません");
-    await press("このフォルダに新しいプロジェクトを作る…");
-    await screen.findByRole("heading", { name: /新しいプロジェクトを作る/ });
+    await press("このフォルダに新規作成…");
+    await screen.findByRole("heading", { name: /新しいプロジェクトを作成/ });
     expect(pathInput().value).toBe("/games/plain-folder");
     expect(nameInput().value).toBe("plain-folder");
   });
@@ -399,12 +399,12 @@ describe("最初の画面からの導線", () => {
       return { result: null };
     });
     renderApp();
-    type(await screen.findByLabelText(/プロジェクトのフォルダ（loc-studio\.project\.json のあるフォルダ）/), "/games/broken");
+    type(await screen.findByLabelText(/プロジェクトフォルダ（loc-studio\.project\.json のあるフォルダ）/), "/games/broken");
     await press("開く");
     expect((await screen.findByRole("alert")).textContent).toContain("プロジェクトの設定に問題があります");
     // 確かめ終わるまで待ってから、案内がないことを確かめる
-    await waitFor(() => expect((screen.getByRole("button", { name: "新しいプロジェクトを作る…" }) as HTMLButtonElement).disabled).toBe(false));
-    expect(screen.queryByRole("button", { name: "このフォルダに新しいプロジェクトを作る…" })).toBeNull();
+    await waitFor(() => expect((screen.getByRole("button", { name: "新しいプロジェクトを作成…" }) as HTMLButtonElement).disabled).toBe(false));
+    expect(screen.queryByRole("button", { name: "このフォルダに新規作成…" })).toBeNull();
   });
 
   it("デスクトップ版のメニューからの操作を、ページを読み直さずに受ける（新しいプロジェクト、別のプロジェクトを開く）", async () => {
@@ -427,18 +427,18 @@ describe("最初の画面からの導線", () => {
     send!({ type: "open", path: "/p/missing" });
     expect(await screen.findByText(/\/p\/missing にプロジェクトの設定ファイル/)).toBeTruthy();
     expect(document.title).toBe("Second - loc-studio");
-    expect(screen.queryByRole("button", { name: "新しいプロジェクトを作る…" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "新しいプロジェクトを作成…" })).toBeNull();
 
     // 「新しいプロジェクト…」: 開いていたプロジェクトを閉じて、作成の画面を出す
     send!({ type: "new" });
-    await screen.findByRole("heading", { name: /新しいプロジェクトを作る/ });
+    await screen.findByRole("heading", { name: /新しいプロジェクトを作成/ });
     expect(document.title).toBe("loc-studio");
     expect(within(document.body).queryByRole("grid")).toBeNull();
 
     // 「新しいプロジェクト…」のあとは、プロジェクトを開いていない状態。開けないフォルダを選ぶと、最初の画面で理由と作る案内を出す
     // （前のプロジェクトを開いたままの扱いにしていると、通知だけが出て、案内が出ない）。
     send!({ type: "open", path: "/p/plain-folder" });
-    expect(await screen.findByRole("button", { name: "このフォルダに新しいプロジェクトを作る…" })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "このフォルダに新規作成…" })).toBeTruthy();
     // 理由は、通知ではなく、最初の画面の中に出る（前の通知も role="alert" なので、画面の中の表示で確かめる）。
     expect(document.querySelector(".open-card .hint-error")?.textContent).toContain("/p/plain-folder にプロジェクトの設定ファイル");
   });
@@ -460,12 +460,12 @@ describe("作ったばかりのプロジェクトの画面", () => {
 
   it("行のないリソースでは、行の足し方を案内する", async () => {
     renderStudio((api) => api.rows.mockResolvedValue({ total: 0, totalAll: 0, rows: [], diagnostics: [] }));
-    expect(await screen.findByText("このリソースには、まだ行がありません。上の「＋ 行を追加」で足せます。")).toBeTruthy();
+    expect(await screen.findByText("このリソースにはまだ行がありません。ツールバーの「＋ 行を追加」から追加できます。")).toBeTruthy();
   });
 
   it("絞り込みで行がなくなったときは、行の足し方ではなく、条件に合う行がないと伝える", async () => {
     renderStudio((api) => api.rows.mockResolvedValue({ total: 0, totalAll: 5, rows: [], diagnostics: [] }));
-    expect(await screen.findByText("条件に合う行がありません")).toBeTruthy();
+    expect(await screen.findByText("条件に一致する行がありません")).toBeTruthy();
     expect(screen.queryByText(/まだ行がありません/)).toBeNull();
   });
 
@@ -473,10 +473,10 @@ describe("作ったばかりのプロジェクトの画面", () => {
     let finish: (nodes: []) => void = () => {};
     const api = renderStudio((a) => a.tree.mockImplementation(() => new Promise((resolve) => (finish = resolve))));
     await waitFor(() => expect(api.tree).toHaveBeenCalled());
-    expect(screen.getByText("左のツリーからリソースを選んでください。")).toBeTruthy();
-    expect(screen.queryByText(/まだリソース（テキストのファイル）がありません/)).toBeNull();
+    expect(screen.getByText("左のツリーからリソースを選択してください。")).toBeTruthy();
+    expect(screen.queryByText(/まだリソースがありません/)).toBeNull();
     finish([]);
-    expect(await screen.findByText("このプロジェクトには、まだリソース（テキストのファイル）がありません。左の「リソースを作成」で、最初のファイルを作れます。")).toBeTruthy();
+    expect(await screen.findByText("このプロジェクトにはまだリソースがありません。左ツリーの「リソースを作成」から作成できます。")).toBeTruthy();
     expect(api.rows).not.toHaveBeenCalled();
   });
 });

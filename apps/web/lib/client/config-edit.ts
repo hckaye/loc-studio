@@ -14,20 +14,20 @@ const RESERVED_LANGUAGE_IDS = new Set(["any", "all"]);
 /** 言語の一覧の誤り（なければ空）。ID の文字の決まりは、新しく足した言語（original にない ID）だけに当てる。 */
 export function languageProblems(list: LanguageDef[], original: readonly string[]): string[] {
   const problems: string[] = [];
-  if (list.length === 0) problems.push("言語を 1 つ以上残してください。");
+  if (list.length === 0) problems.push("言語は 1 つ以上必要です。");
   const known = new Set(original);
   const seen = new Set<string>();
   for (const l of list) {
-    if (seen.has(l.id)) problems.push(`言語の ID "${l.id}" が重複しています。`);
+    if (seen.has(l.id)) problems.push(`言語 ID "${l.id}" が重複しています。`);
     seen.add(l.id);
     if (known.has(l.id)) continue;
-    if (!LANGUAGE_ID.test(l.id)) problems.push(`言語の ID "${l.id}" は使えません。半角の英数字で始め、英数字と - _ だけの 40 文字までにしてください（例: ja、en、zh-Hans）。`);
-    else if (RESERVED_LANGUAGE_IDS.has(l.id.toLowerCase())) problems.push(`言語の ID "${l.id}" は使えません（条件式で「どれかの言語」「すべての言語」を表す語です）。`);
+    if (!LANGUAGE_ID.test(l.id)) problems.push(`言語 ID "${l.id}" は使用できません。先頭は半角英数字とし、英数字・-・_ のみで 40 文字以内にしてください（例: ja、en、zh-Hans）。`);
+    else if (RESERVED_LANGUAGE_IDS.has(l.id.toLowerCase())) problems.push(`言語 ID "${l.id}" は予約語のため使用できません（条件式で「いずれかの言語」「すべての言語」を表します）。`);
   }
   for (const l of list) {
     if (l.basedOn === undefined) continue;
-    if (l.basedOn === l.id) problems.push(`言語 "${l.id}" の基にする言語に、その言語自身は選べません。`);
-    else if (!seen.has(l.basedOn)) problems.push(`言語 "${l.id}" の基にする言語 "${l.basedOn}" がありません。基にする言語を選び直してください。`);
+    if (l.basedOn === l.id) problems.push(`言語 "${l.id}" の基準言語に自身は指定できません。`);
+    else if (!seen.has(l.basedOn)) problems.push(`言語 "${l.id}" の基準言語 "${l.basedOn}" が見つかりません。基準言語を選び直してください。`);
   }
   return problems;
 }
@@ -94,19 +94,19 @@ export function columnProblems(entries: ColumnEntry[], available: readonly Avail
   const seen = new Set<string>();
   for (const e of entries) {
     const id = columnIdOf(e);
-    if (id === "") problems.push("ID のない列があります。「詳細」で id を書いてください。");
-    else if (seen.has(id)) problems.push(`列の ID "${id}" が重複しています。`);
+    if (id === "") problems.push("ID が未設定の列があります。「詳細」で id を指定してください。");
+    else if (seen.has(id)) problems.push(`列 ID "${id}" が重複しています。`);
     seen.add(id);
   }
   for (const e of entries) {
     if (columnKindOf(e, available) !== "review") continue;
     const of = (e as { of?: unknown }).of;
     if (typeof of !== "string" || !seen.has(of) || of === columnIdOf(e)) {
-      problems.push(`レビューの列 "${columnIdOf(e)}" の対象の列（of）がありません。「詳細」で、対象にする列の ID を of に書いてください。`);
+      problems.push(`レビュー列 "${columnIdOf(e)}" の対象列（of）が未設定または無効です。「詳細」で対象列の ID を of に指定してください。`);
     }
   }
   for (const kind of ["key", "text"] as const) {
-    if (!entries.some((e) => columnKindOf(e, available) === kind)) problems.push(kind === "key" ? "キーの列がありません。" : "本文の列がありません。");
+    if (!entries.some((e) => columnKindOf(e, available) === kind)) problems.push(kind === "key" ? "キー列がありません。" : "本文列がありません。");
   }
   return problems;
 }
@@ -162,11 +162,11 @@ function mappingOfOptions(options: unknown): DelimitedMapping | undefined {
 export function readMapping(formats: readonly FormatUse[] | undefined): { mapping: DelimitedMapping } | { reason: string } {
   if (formats === undefined) return { mapping: { key: "", text: {}, encoding: "auto" } };
   const entries = formats.filter((f) => isRecord(f) && DELIMITED_FORMATS.includes(f.use));
-  if (entries.length === 0) return { reason: "設定の formats に、同梱の CSV / TSV（builtin.csv、builtin.tsv）がありません。列の対応は、設定ファイルで、使っているフォーマットのオプションに書いてください。" };
+  if (entries.length === 0) return { reason: "formats に同梱の CSV / TSV（builtin.csv、builtin.tsv）がありません。列マッピングは設定ファイルで使用中のフォーマットのオプションに記述してください。" };
   const mappings = entries.map((f) => mappingOfOptions(f.options));
   const first = mappings[0];
   if (first === undefined || mappings.some((m) => m === undefined || !sameMapping(m, first))) {
-    return { reason: "設定の formats に、フォーマットごとに違う列の対応が書かれています。ここではまとめて変えられないので、設定ファイルで編集してください。" };
+    return { reason: "formats にフォーマットごとに異なる列マッピングが設定されています。ここでは一括変更できないため、設定ファイルで編集してください。" };
   }
   return { mapping: first };
 }
@@ -178,7 +178,7 @@ export function mappingProblems(mapping: DelimitedMapping, languageIds: readonly
   const use = (header: string, what: string): void => {
     if (header === "") return;
     const other = used.get(header);
-    if (other !== undefined) problems.push(`列「${header}」を、${other}と${what}の両方に使っています。別の列にしてください。`);
+    if (other !== undefined) problems.push(`列「${header}」が${other}と${what}の両方に割り当てられています。別の列を指定してください。`);
     else used.set(header, what);
   };
   use(mapping.key, "キー");
@@ -245,9 +245,9 @@ export function parseEntryJson(text: string, allowString: boolean): { value: unk
   try {
     value = JSON.parse(text);
   } catch {
-    return { error: "JSON の形が正しくありません。" };
+    return { error: "JSON の形式が正しくありません。" };
   }
   if (isRecord(value)) return { value };
   if (allowString && typeof value === "string" && value !== "") return { value };
-  return { error: allowString ? "オブジェクト（{ … }）か、名前の文字列で書いてください。" : "オブジェクト（{ … }）で書いてください。" };
+  return { error: allowString ? "オブジェクト（{ … }）または文字列で指定してください。" : "オブジェクト（{ … }）で指定してください。" };
 }

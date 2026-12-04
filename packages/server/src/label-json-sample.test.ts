@@ -101,6 +101,7 @@ describe("サンプルプロジェクト label-json", () => {
     expect(info.pluginErrors).toEqual([]);
     expect(info.columns.map((c) => `${c.id}:${c.kind}`)).toEqual(["key:key", "text:text", "status:meta", "modifiedAt:meta", "backJa:generated", "judge:generated"]);
     expect(info.renderers.map((r) => r.id)).toEqual(["labeljson.text"]);
+    expect(info.filters).toEqual([{ id: "notBackTranslated", label: "逆翻訳未生成", description: "訳文が入力済みで逆翻訳が未生成の行のみ表示", scope: "language" }]);
   });
 
   describe("ツリー", () => {
@@ -209,7 +210,7 @@ describe("サンプルプロジェクト label-json", () => {
       expect(await tp.read("texts/ui/shop.json")).toBe("[]\n");
       await ws.editEntries({ resourceId: "texts/ui/shop.json", changes: [{ type: "add", key: "SHOP_BUY", text: { Japanese: "買う" } }] });
       expect(JSON.parse(await tp.read("texts/ui/shop.json"))).toEqual([{ label: "SHOP_BUY", languages: [{ kind: "Japanese", text: "買う" }] }]);
-      await expect(ws.createResource({ path: "texts/debug/new.json" })).rejects.toThrow(/ツリーの対象にならない名前/);
+      await expect(ws.createResource({ path: "texts/debug/new.json" })).rejects.toThrow(/ツリーの対象外の名前/);
     });
   });
 
@@ -259,13 +260,13 @@ describe("サンプルプロジェクト label-json", () => {
       const issues = async (resourceId: string, key: string, cellId: string) => ((await cellsOf(resourceId, cellId))[key]!.issues ?? []).map((i) => `${i.code}: ${i.message}`);
       // 英語は、基にする日本語にある <b> と </b> がない。
       expect(await issues(CH1, "POTION_DESC", "text@English")).toEqual([
-        "tag-count: タグ <b> の数が、日本語の本文と違います（日本語 1 個、この本文 0 個）。",
-        "tag-count: タグ </b> の数が、日本語の本文と違います（日本語 1 個、この本文 0 個）。",
+        "tag-count: タグ <b> の数が日本語の本文と一致しません（日本語 1 個、この本文 0 個）。",
+        "tag-count: タグ </b> の数が日本語の本文と一致しません（日本語 1 個、この本文 0 個）。",
       ]);
       // 韓国語は、基にする言語が英語なので、英語と比べる。
       expect(await issues(CH1, "POTION_DESC", "text@Korean")).toEqual([
-        "tag-count: タグ <b> の数が、英語の本文と違います（英語 0 個、この本文 1 個）。",
-        "tag-count: タグ </b> の数が、英語の本文と違います（英語 0 個、この本文 1 個）。",
+        "tag-count: タグ <b> の数が英語の本文と一致しません（英語 0 個、この本文 1 個）。",
+        "tag-count: タグ </b> の数が英語の本文と一致しません（英語 0 個、この本文 1 個）。",
       ]);
       // 日本語にはルビが 4 つあり、英語にはないが、タグの数（<b> と </b>）は同じなので、指摘しない。
       expect(await issues(CH2, "GATE_GUARD", "text@English")).toEqual([]);
@@ -398,7 +399,7 @@ describe("サンプルプロジェクト label-json", () => {
         {
           key: "runPrompt",
           label: "プロンプト",
-          description: "この実行だけ、プロンプトを変えます。",
+          description: "今回の実行のみプロンプトを変更します。",
           type: "string",
           multiline: true,
           default: "ユーザーが送る文章を{to}に翻訳してください。\n<…> の形のタグと、{親文字|読み} の形のルビは、消さずに残してください。\n翻訳した文章だけを返してください。",
@@ -408,13 +409,13 @@ describe("サンプルプロジェクト label-json", () => {
         { key: "runModel", label: "モデル", type: "string", default: "mock" },
         {
           key: "runEffort",
-          label: "推論の強さ（effort）",
+          label: "推論レベル（effort）",
           type: "enum",
           options: [
-            { value: "default", label: "指定しない（モデルの既定）" },
-            { value: "low", label: "low（弱い）" },
-            { value: "medium", label: "medium（中くらい）" },
-            { value: "high", label: "high（強い）" },
+            { value: "default", label: "指定しない（モデル既定）" },
+            { value: "low", label: "low（低）" },
+            { value: "medium", label: "medium（中）" },
+            { value: "high", label: "high（高）" },
           ],
           default: "default",
         },
@@ -443,6 +444,50 @@ describe("サンプルプロジェクト label-json", () => {
       await ws.setPluginSettings({ plugin: "labeljson", values: { backTranslateModel: "mock-large", effort: "medium", judgeModel: "mock-judge" } });
       await run(one);
       expect(llm.calls[2]).toEqual({ model: "mock-large", effort: "medium" });
+    });
+  });
+
+  describe("絞り込み「逆翻訳未生成」（訳文が入っていて、まだ逆翻訳していない行）", () => {
+    // chapter01 の訳文: GREETING_MORNING はすべての言語。SHOP_WELCOME は英語と中国語（韓国語は空）。POTION_DESC は韓国語と英語。
+    const keysOf = async (extra: Record<string, unknown>, languages = LANGUAGES): Promise<string[]> =>
+      (await ws.rows({ resourceId: CH1, languages, offset: 0, limit: 100, ...extra })).rows.map((r) => r.key);
+
+    it("生成する前は、訳文のある行が合う。言語ごとに確かめ、訳文のない言語と、逆翻訳の列のない言語（日本語）は合わない", async () => {
+      expect(await keysOf({ named: ["notBackTranslated"] })).toEqual(["GREETING_MORNING", "SHOP_WELCOME", "POTION_DESC"]);
+      expect(await keysOf({ named: ["notBackTranslated"] }, ["Korean"])).toEqual(["GREETING_MORNING", "POTION_DESC"]);
+      expect(await keysOf({ named: ["notBackTranslated"] }, ["Chinese"])).toEqual(["GREETING_MORNING", "SHOP_WELCOME"]);
+      expect(await keysOf({ named: ["notBackTranslated"] }, ["Japanese"])).toEqual([]);
+      // 条件式でも、同じ名前で書ける。
+      expect(await keysOf({ where: "notBackTranslated@Korean" })).toEqual(["GREETING_MORNING", "POTION_DESC"]);
+      expect(await keysOf({ where: "notBackTranslated@Japanese" })).toEqual([]);
+    });
+
+    it("逆翻訳を生成したセルは、合わなくなる。生成していない言語のセルは、合うまま", async () => {
+      // まとめての生成は、レビュー待ちの訳文だけ（韓国語の GREETING_MORNING と POTION_DESC、英語の SHOP_WELCOME と POTION_DESC など）。
+      await generateAll();
+      expect(await keysOf({ named: ["notBackTranslated"] }, ["Korean"])).toEqual([]);
+      // 英語の GREETING_MORNING は承認で、まとめての生成の対象外だったので、まだ。
+      expect(await keysOf({ named: ["notBackTranslated"] }, ["English"])).toEqual(["GREETING_MORNING"]);
+      expect(await keysOf({ named: ["notBackTranslated"] }, ["Chinese"])).toEqual(["GREETING_MORNING", "SHOP_WELCOME"]);
+      // 中国語の SHOP_WELCOME を、セルを選んで生成する。
+      const r = await ws.generate({ columnId: "backJa", scope: "cell", resourceId: CH1, keys: ["SHOP_WELCOME"], languages: ["Chinese"] });
+      if (r.jobId) expect((await ws.waitForJob(r.jobId)).error).toBeUndefined();
+      expect(await keysOf({ named: ["notBackTranslated"] }, ["Chinese"])).toEqual(["GREETING_MORNING"]);
+      expect(await keysOf({ named: ["notBackTranslated"] })).toEqual(["GREETING_MORNING"]);
+    });
+
+    it("絞り込んだ行だけを、まとめて生成できる（generate の filter）。プロジェクト全体でも、同じ絞り込みで数えられる", async () => {
+      const q = await ws.query({ languages: ["Chinese"], named: ["notBackTranslated"] });
+      // 中国語の訳文: chapter01 の 2 行、menu の MENU_START、単語帳の 3 行。
+      expect(q.resources.map((r) => [r.path, r.matched])).toEqual([
+        ["texts/glossary/terms.json", 3],
+        ["texts/scenario/chapter01.json", 2],
+        ["texts/scenario/chapter02.json", 0],
+        ["texts/ui/menu.json", 1],
+      ]);
+      const r = await ws.generate({ columnId: "backJa", scope: "resource", resourceId: CH1, languages: ["Chinese"], filter: { named: ["notBackTranslated"], languages: ["Chinese"] }, dryRun: true });
+      // 絞り込みには 2 行が合うが、どちらも承認なので、まとめての生成では対象外（セルを選べば生成できる）。
+      expect(r).toMatchObject({ total: 0, toRun: 0, skipped: 2 });
     });
   });
 

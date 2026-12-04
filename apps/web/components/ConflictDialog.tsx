@@ -22,13 +22,13 @@ export function ConflictDialog({ col, rowKey, mine, current, onUseMine, onUseCur
   return (
     <Dialog
       sizeKey="conflict"
-      title="ほかの人が先に変更しました"
+      title="他のユーザーが先に変更しました"
       className="small-dialog"
       onClose={onUseCurrent}
       footer={
         <>
           <button type="button" className="btn" onClick={onUseCurrent}>
-            いまの値を使う
+            現在の値を使う
           </button>
           <button type="button" className="btn primary" onClick={onUseMine}>
             自分の値で上書き
@@ -37,12 +37,12 @@ export function ConflictDialog({ col, rowKey, mine, current, onUseMine, onUseCur
       }
     >
       <p>
-        <span className="mono">{rowKey}</span> の「{columnLabel(col)}」は、読み込んだあとで変更されています。
+        <span className="mono">{rowKey}</span> の「{columnLabel(col)}」は読み込み後に変更されています。
       </p>
       <table className="kv">
         <tbody>
           <tr>
-            <th>いまの値</th>
+            <th>現在の値</th>
             <td>
               {show(current?.value)}
               {current?.updatedBy && (
@@ -54,7 +54,7 @@ export function ConflictDialog({ col, rowKey, mine, current, onUseMine, onUseCur
             </td>
           </tr>
           <tr>
-            <th>あなたの値</th>
+            <th>自分の値</th>
             <td>{show(mine)}</td>
           </tr>
         </tbody>

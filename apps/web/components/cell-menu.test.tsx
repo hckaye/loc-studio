@@ -106,7 +106,7 @@ describe("右クリックのメニュー", () => {
     press(cell(container, 0, ".k-enum", 0));
     press(cell(container, 1, ".k-enum", 0), { shift: true });
     const menu = await openMenu(cell(container, 1, ".k-enum", 0));
-    expect(menu.getByText("「状態」を変える（2 件）")).toBeTruthy();
+    expect(menu.getByText("「状態」を変更（2 件）")).toBeTruthy();
     expect([cell(container, 0, ".k-enum", 0), cell(container, 1, ".k-enum", 0)].map(selected)).toEqual([true, true]);
     fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
@@ -114,7 +114,7 @@ describe("右クリックのメニュー", () => {
     const single = await openMenu(cell(container, 2, ".k-text", 0));
     expect([cell(container, 0, ".k-enum", 0), cell(container, 1, ".k-enum", 0), cell(container, 2, ".k-text", 0)].map(selected)).toEqual([false, false, true]);
     // 本文のセル 1 つのメニュー: 編集、見比べる画面、コピーと貼り付け、アクション、行の操作。
-    expect(itemNames(single)).toEqual(["本文を編集…Enter", "値を見比べる…", "コピー", "貼り付け", "チケット", "＋ 行を追加…", "キーを変更…", "行を削除…"]);
+    expect(itemNames(single)).toEqual(["本文を編集…Enter", "値を比較…", "コピー", "貼り付け", "チケット", "＋ 行を追加…", "キーを変更…", "行を削除…"]);
     fireEvent.click(item(single, /^本文を編集/));
     expect(await screen.findByRole("dialog", { name: "本文の編集" })).toBeTruthy();
     expect(screen.queryByRole("menu")).toBeNull();
@@ -139,7 +139,7 @@ describe("右クリックのメニュー", () => {
     });
     // 1 つ: いまの値から変える。
     const single = await openMenu(cell(container, 0, ".k-enum", 0));
-    expect(single.getByText("「状態」を変える")).toBeTruthy();
+    expect(single.getByText("「状態」を変更")).toBeTruthy();
     fireEvent.click(item(single, "「完了」にする"));
     await waitFor(() => expect(api.setCell).toHaveBeenCalledWith({ resourceId: "res.csv", key: "KEY_0", cellId: "status@ja", value: "done", expectedVersion: 3 }));
     expect(api.setCells).not.toHaveBeenCalled();
@@ -149,14 +149,14 @@ describe("右クリックのメニュー", () => {
     press(cell(container, 1, ".k-enum", 0), { shift: true });
     press(cell(container, 2, ".k-enum", 1), { ctrl: true });
     const menu = await openMenu(cell(container, 0, ".k-enum", 0));
-    expect(menu.getByText("「状態」を変える（3 件）")).toBeTruthy();
+    expect(menu.getByText("「状態」を変更（3 件）")).toBeTruthy();
     fireEvent.click(item(menu, "「完了」にする"));
     await waitFor(() => expect(api.setCells).toHaveBeenCalledTimes(2));
     expect(api.setCells.mock.calls.map((c) => c[0])).toEqual([
       { resourceId: "res.csv", keys: ["KEY_0", "KEY_1"], cellId: "status@ja", value: "done" },
       { resourceId: "res.csv", keys: ["KEY_2"], cellId: "status@en", value: "done" },
     ]);
-    expect(await screen.findByText("3 件の「状態」を「完了」にしました")).toBeTruthy();
+    expect(await screen.findByText("3 件の「状態」を「完了」に変更しました")).toBeTruthy();
   });
 
   it("まとめて変えたとき、変えられなかったセルの数も知らせる", async () => {
@@ -166,7 +166,7 @@ describe("右クリックのメニュー", () => {
     press(cell(container, 0, ".k-enum", 0));
     press(cell(container, 1, ".k-enum", 0), { shift: true });
     fireEvent.click(item(await openMenu(cell(container, 0, ".k-enum", 0)), "「完了」にする"));
-    expect(await screen.findByText("1 件の「状態」を「完了」にしました（1 件は変更していません）")).toBeTruthy();
+    expect(await screen.findByText("1 件の「状態」を「完了」に変更しました（1 件は未変更）")).toBeTruthy();
   });
 
   it("レビュー列: 1 つなら投稿のパネルを開き、複数なら一括の投稿の窓で、同じ判定とコメントを 1 件ずつ投稿する", async () => {
@@ -184,8 +184,8 @@ describe("右クリックのメニュー", () => {
 
     press(cell(container, 0, ".k-review", 0));
     press(cell(container, 2, ".k-review", 0), { shift: true });
-    fireEvent.click(item(await openMenu(cell(container, 1, ".k-review", 0)), "レビューを一括で投稿…（3 件）"));
-    const dialog = await screen.findByRole("dialog", { name: "レビューを一括で投稿: レビュー" });
+    fireEvent.click(item(await openMenu(cell(container, 1, ".k-review", 0)), "レビューを一括投稿…（3 件）"));
+    const dialog = await screen.findByRole("dialog", { name: "レビューを一括投稿: レビュー" });
     const post = within(dialog).getByRole("button", { name: "3 件に投稿" }) as HTMLButtonElement;
     // 判定を選ぶまで、コメントが必須の判定ではコメントを書くまで、投稿できない。
     expect(post.disabled).toBe(true);
@@ -197,7 +197,7 @@ describe("右クリックのメニュー", () => {
     fireEvent.click(post);
     // できなかったセルがあるので、理由を出して開いたままにする。
     const alert = await within(dialog).findByRole("alert");
-    expect(alert.textContent).toContain("2 件を投稿しました。1 件は投稿できませんでした。");
+    expect(alert.textContent).toContain("2 件投稿しました（1 件失敗）。");
     expect(alert.textContent).toContain("KEY_1（review@ja）: 「差し戻し」には、いまの判定からは変えられません");
     expect(api.postReview.mock.calls.map((c) => c[0])).toEqual([
       { resourceId: "res.csv", key: "KEY_0", cellId: "review@ja", verdict: "back", comment: "語尾をそろえてください" },
@@ -226,12 +226,12 @@ describe("右クリックのメニュー", () => {
     });
     press(cell(container, 0, ".k-review", 0)); // 日本語のレビュー
     press(cell(container, 0, ".k-review", 1), { ctrl: true }); // 英語のレビュー
-    fireEvent.click(item(await openMenu(cell(container, 0, ".k-review", 1)), "レビューを一括で投稿…（2 件）"));
-    const dialog = await screen.findByRole("dialog", { name: "レビューを一括で投稿: レビュー" });
-    expect(within(dialog).getByRole("status").textContent).toContain("2 件のセルに、同じ判定とコメントを投稿します（日本語、英語）");
+    fireEvent.click(item(await openMenu(cell(container, 0, ".k-review", 1)), "レビューを一括投稿…（2 件）"));
+    const dialog = await screen.findByRole("dialog", { name: "レビューを一括投稿: レビュー" });
+    expect(within(dialog).getByRole("status").textContent).toContain("2 件のセルに同じ判定とコメントを投稿します（日本語、英語）");
     fireEvent.click(within(dialog).getByRole("radio", { name: /承認/ }));
     fireEvent.click(within(dialog).getByRole("button", { name: "2 件に投稿" }));
-    await waitFor(() => expect(screen.queryByRole("dialog", { name: "レビューを一括で投稿: レビュー" })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "レビューを一括投稿: レビュー" })).toBeNull());
     expect(await screen.findByText("2 件のレビューを投稿しました")).toBeTruthy();
     expect(api.postReview.mock.calls.map((c) => [c[0].key, c[0].cellId, c[0].verdict, c[0].comment])).toEqual([
       ["KEY_0", "review@ja", "ok", ""],
@@ -253,7 +253,7 @@ describe("右クリックのメニュー", () => {
     fireEvent.click(item(await openMenu(cell(container, 0, ".k-text", 0)), "コピー（5 セル）"));
     // 列はキー、本文、状態の順。選んでいないセルは空。
     await waitFor(() => expect(clipboard.written[1]).toBe("\t日本語0\t未着手\n\t日本語1\t未着手\nKEY_2\t\t"));
-    expect(await screen.findByText("5 セルをコピーしました（表計算ソフトに貼り付けられます）")).toBeTruthy();
+    expect(await screen.findByText("5 セルをコピーしました（TSV 形式）")).toBeTruthy();
   });
 
   it("貼り付け: 本文は、選んだセルすべてに未保存の変更として入れる。終わったら、入れた数を知らせて読み直す", async () => {
@@ -281,7 +281,7 @@ describe("右クリックのメニュー", () => {
 
     clipboard.read = "なし";
     fireEvent.click(item(await openMenu(cell(container, 1, ".k-enum", 0)), "貼り付け"));
-    expect(await screen.findByText("「状態」の選択肢にない値のため、貼り付けられません: なし（選択肢: 未着手、完了）")).toBeTruthy();
+    expect(await screen.findByText("「状態」の選択肢にない値のため貼り付けられません: なし（選択肢: 未着手、完了）")).toBeTruthy();
     expect(api.setCell).toHaveBeenCalledTimes(1);
 
     const review = await openMenu(cell(container, 0, ".k-review", 0));
@@ -324,7 +324,7 @@ describe("右クリックのメニュー", () => {
     fireEvent.click(item(await openMenu(cell(container, 1, ".k-key")), "キーを変更…"));
     const rename = await screen.findByRole("dialog", { name: "キーを変更" });
     expect((within(rename).getByRole("textbox", { name: "新しいキー" }) as HTMLInputElement).value).toBe("KEY_1");
-    fireEvent.click(within(rename).getByRole("button", { name: "やめる" }));
+    fireEvent.click(within(rename).getByRole("button", { name: "キャンセル" }));
 
     press(cell(container, 0, ".k-key"));
     press(cell(container, 2, ".k-text", 0), { ctrl: true });
@@ -342,7 +342,7 @@ describe("右クリックのメニュー", () => {
     press(cell(container, 1, ".k-key"), { shift: true });
     fireEvent.click(item(await openMenu(cell(container, 0, ".k-key")), "＋ 行を追加…"));
     const add = await screen.findByRole("dialog", { name: "行を追加" });
-    expect(within(add).getByText(/「KEY_1」の後ろに足します/)).toBeTruthy();
+    expect(within(add).getByText(/「KEY_1」の後ろに追加します/)).toBeTruthy();
   });
 
   it("「選択を解除」で、いまのセルだけの選択に戻る", async () => {
@@ -357,7 +357,7 @@ describe("右クリックのメニュー", () => {
   it("役割でできない操作は、理由つきで押せない", async () => {
     const { container, api } = await renderStudio({ permissions: { role: "viewer", can: { edit: false, review: false, run: false, structure: false, manage: false } } });
     const menu = await openMenu(cell(container, 0, ".k-enum", 0));
-    const structure = "行の追加・削除とリソースの作成は、あなたの役割ではできません";
+    const structure = "行の追加・削除とリソース作成は現在の役割では実行できません";
     expect(item(menu, "＋ 行を追加…").title).toBe(structure);
     expect(item(menu, "行を削除…").title).toBe(structure);
     for (const name of ["「完了」にする", "貼り付け", "チケット", "＋ 行を追加…", "キーを変更…", "行を削除…"]) expect([name, item(menu, name).disabled]).toEqual([name, true]);
@@ -390,7 +390,7 @@ describe("コピーと貼り付けの値", () => {
     expect(pastedValue("メモ A\tメモ B\nメモ C\n", gc("note"))).toEqual({ value: "メモ A" });
     expect(pastedValue("42\n", gc("maxLen"))).toEqual({ value: 42 });
     expect(pastedValue("", gc("maxLen"))).toEqual({ value: null });
-    expect(pastedValue("たくさん", gc("maxLen"))).toEqual({ error: "数値ではないため、貼り付けられません: たくさん" });
+    expect(pastedValue("たくさん", gc("maxLen"))).toEqual({ error: "数値ではないため貼り付けられません: たくさん" });
     expect(pastedValue("done", gc("status", "ja"))).toEqual({ value: "done" });
     expect(pastedValue("未着手", gc("status", "ja"))).toEqual({ value: "todo" });
     expect(pastedValue("KEY_9", gc("key"))).toEqual({ error: "この列には貼り付けられません" });

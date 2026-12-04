@@ -344,7 +344,7 @@ describe("選択肢の遷移の制限（from / roles）", () => {
   it("from: 書かれた値からだけ変えられる。値のないセルは列の既定値として扱う。同じ値への変更は通す", async () => {
     // ローカルモードでは roles は効かず、from だけが効く。
     expect(await set("UI_OK", "done")).toMatchObject({
-      error: { code: "blocked", message: expect.stringMatching(/「未着手」から「確定」には変えられません.*作業中/), data: { transition: { from: "todo", to: "done" } } },
+      error: { code: "blocked", message: expect.stringMatching(/「未着手」から「確定」には変更できません.*作業中/), data: { transition: { from: "todo", to: "done" } } },
     });
     expect(await status("UI_OK", "ko")).toBe("todo");
     expect(codeOf(await set("UI_OK", "wip"))).toBeUndefined();
@@ -377,7 +377,7 @@ describe("選択肢の遷移の制限（from / roles）", () => {
   it("アクションの変更点にも効く（反映できなかった理由が errors に出る）", async () => {
     await configure({ actions: ["wf.markDone"] });
     const r = await ws.runAction({ actionId: "wf.markDone", resourceId: UI, keys: ["UI_OK"] });
-    expect(r).toMatchObject({ patched: 0, errors: [expect.stringContaining("変えられません")] });
+    expect(r).toMatchObject({ patched: 0, errors: [expect.stringContaining("変更できません")] });
     expect(await status("UI_OK", "ko")).toBe("todo");
   });
 

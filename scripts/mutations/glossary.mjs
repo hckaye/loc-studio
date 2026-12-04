@@ -55,7 +55,7 @@ export default [
   // ---- コマンドライン
   { name: "--find だけの指定を断らない", file: "apps/cli/src/args.ts", from: "  if ((options.find === undefined) !== (options.language === undefined)) throw", to: "  if (false) throw", tests: "apps/cli/src/batch.test.ts" },
   // ---- 画面
-  { name: "参照の本文の用語に印を付けない", file: MODAL, from: "        t.term ? (", to: "        false ? (", tests: MODAL_TEST },
+  { name: "参照の本文の用語に印を付けない", file: MODAL, from: "const term = t.term ? termByKey.get(termKey(t.term)) : undefined;", to: "const term = false ? termByKey.get(\"\") : undefined;", tests: MODAL_TEST },
   { name: "「原文の用語」に、印のない用語集の用語も並べる", file: MODAL, from: "  const terms = baseTermRefs.flatMap((k) => termByKey.get(k) ?? []);", to: "  const terms = [...termByKey.values()];", tests: MODAL_TEST },
   { name: "ツリーに「用語集」を出さない", file: "apps/web/components/ResourceTree.tsx", from: "            {n.resource?.glossary && (", to: "            {false && (", tests: WEB_TEST },
   { name: "表のキーに「用語」を出さない", file: "apps/web/components/grid/cells.tsx", from: "          {row.term && (", to: "          {false && (", tests: WEB_TEST },

@@ -230,7 +230,7 @@ export function ResourceTree({ nodes, selected, onSelect, statsToken, onError, o
           >
             <span className="tree-name">{n.name}</span>
             {n.resource?.glossary && (
-              <span className="tree-glossary" title="用語集のリソースです（すべての行が用語）">
+              <span className="tree-glossary" title="用語集リソース（全行が用語）">
                 用語集
               </span>
             )}
@@ -266,25 +266,25 @@ export function ResourceTree({ nodes, selected, onSelect, statsToken, onError, o
         {match && (
           <div className="tree-match-head" role="status">
             <span className="small">
-              条件に合う行:{" "}
+              条件に一致する行:{" "}
               {matchError !== null ? (
-                <span className="hint-error">数えられません</span>
+                <span className="hint-error">集計できません</span>
               ) : totalMatched === undefined ? (
-                "数えています…"
+                "集計中…"
               ) : (
                 <strong>
-                  {totalMatched.toLocaleString()} 行{counted < ids.length ? "（数えています…）" : ""}
+                  {totalMatched.toLocaleString()} 行{counted < ids.length ? "（集計中…）" : ""}
                 </strong>
               )}
             </span>
             <label className="check small">
               <input type="checkbox" checked={onlyMatching} onChange={(e) => setOnlyMatching(e.target.checked)} />
-              該当ありだけ
+              該当のみ
             </label>
           </div>
         )}
       </div>
-      <ul className="tree-list root" role="tree" aria-label="リソースのツリー">
+      <ul className="tree-list root" role="tree" aria-label="リソースツリー">
         {render(shown, 0)}
       </ul>
       {shown.length === 0 && <p className="muted small pad">リソースがありません。</p>}
@@ -295,7 +295,7 @@ export function ResourceTree({ nodes, selected, onSelect, statsToken, onError, o
 /** 条件に合う行の数の札。0 のときは薄く出す。 */
 function MatchBadge({ count }: { count: number }) {
   return (
-    <span className={`tree-match${count === 0 ? " zero" : ""}`} title={`条件に合う行 ${count.toLocaleString()} 件`} aria-label={`条件に合う行 ${count} 件`}>
+    <span className={`tree-match${count === 0 ? " zero" : ""}`} title={`条件に一致する行 ${count.toLocaleString()} 件`} aria-label={`条件に一致する行 ${count} 件`}>
       {count.toLocaleString()}
     </span>
   );

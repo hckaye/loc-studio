@@ -129,7 +129,7 @@ export function ReviewPanel({ resourceId, rowKey, gc, initialVerdict, onClose, o
       const v = await api.textVersion({ hash: p.basisHash });
       setCompare({ id: p.id, ...(v.text !== undefined ? { before: v.text } : {}) });
     } catch (err) {
-      reportError(err, "その時点の値を読めませんでした");
+      reportError(err, "その時点の値を読み込めませんでした");
     }
   };
 
@@ -232,7 +232,7 @@ export function ReviewPanel({ resourceId, rowKey, gc, initialVerdict, onClose, o
                           {l.label}
                         </a>
                       ) : (
-                        <span key={`${i}:${l.url}`} className="muted small" title="開けない形式の URL のため、リンクにしていません">
+                        <span key={`${i}:${l.url}`} className="muted small" title="サポートされていない URL 形式のためリンク無効">
                           {l.label}（{l.url}）
                         </span>
                       );
@@ -242,7 +242,7 @@ export function ReviewPanel({ resourceId, rowKey, gc, initialVerdict, onClose, o
                 <div className="review-tools">
                   {targetCol && (
                     <button type="button" className="btn small" onClick={() => void showCompare(p)} aria-expanded={compare?.id === p.id}>
-                      この時点の値と比べる
+                      この時点の値と比較
                     </button>
                   )}
                   {info.reviewTargets.map((t) => (
@@ -254,7 +254,7 @@ export function ReviewPanel({ resourceId, rowKey, gc, initialVerdict, onClose, o
                 {compare?.id === p.id && (
                   <div className="diff" aria-label="差分">
                     {compare.before === undefined ? (
-                      <span className="muted small">この投稿の時点の値は記録されていません。</span>
+                      <span className="muted small">投稿時点の値は記録されていません。</span>
                     ) : (
                       diffText(compare.before, current).map((part, i) => (
                         <span key={i} className={`diff-${part.type}`}>

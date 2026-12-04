@@ -18,7 +18,7 @@ function baseUrl(ctx: TreeContext): string {
   const fromEnv = o.baseUrlEnv ? ctx.host.env[o.baseUrlEnv] : undefined;
   const url = fromEnv || o.baseUrl;
   if (!url) {
-    throw new Error(`API の場所が未設定です。tree.options.baseUrl か、環境変数名を指す baseUrlEnv（${o.baseUrlEnv ?? "未指定"}）を設定してください`);
+    throw new Error(`API の URL が未設定です。tree.options.baseUrl か、環境変数名を指定する baseUrlEnv（${o.baseUrlEnv ?? "未指定"}）を設定してください`);
   }
   return url.replace(/\/+$/, "");
 }
@@ -104,7 +104,7 @@ const remoteTree: TreeProvider = {
     const res = await call(ctx, "PUT", resourcePath(resource), { body: data, headers });
     if (res.status === 412) {
       // コアはこのエラーのときだけ読み直して当て直す。認証や通信の失敗は普通の Error にする。
-      throw new RevisionConflictError(resource.id, `リソース ${resource.id} は読み込んだあとにほかの人が更新しました（PUT ${res.url}、HTTP 412）`);
+      throw new RevisionConflictError(resource.id, `リソース ${resource.id} は読み込み後に他のユーザーが更新しました（PUT ${res.url}、HTTP 412）`);
     }
     if (!res.ok) throw failed(`リソース ${resource.id} の書き込み`, "PUT", res);
   },

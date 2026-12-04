@@ -27,7 +27,7 @@ export function isJsonContentType(value: string | null): boolean {
 
 export async function readJsonBody(request: Request, limit: number): Promise<BodyResult> {
   if (!isJsonContentType(request.headers.get("content-type"))) {
-    return { ok: false, status: 415, message: "本文は application/json にしてください。" };
+    return { ok: false, status: 415, message: "リクエスト本文は application/json で送信してください。" };
   }
   const declared = request.headers.get("content-length");
   if (declared !== null && Number(declared) > limit) return tooLarge(limit);
@@ -53,14 +53,14 @@ export async function readJsonBody(request: Request, limit: number): Promise<Bod
   try {
     parsed = JSON.parse(text);
   } catch {
-    return { ok: false, status: 400, message: "要求の本文が JSON ではありません。" };
+    return { ok: false, status: 400, message: "リクエスト本文が JSON ではありません。" };
   }
-  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return { ok: false, status: 400, message: "要求の本文は JSON のオブジェクトにしてください。" };
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return { ok: false, status: 400, message: "リクエスト本文は JSON オブジェクトにしてください。" };
   return { ok: true, value: parsed as Record<string, unknown> };
 }
 
 function tooLarge(limit: number): BodyResult {
-  return { ok: false, status: 413, message: `要求の本文が大きすぎます（上限 ${Math.round(limit / 1024)} KB）。` };
+  return { ok: false, status: 413, message: `リクエスト本文が大きすぎます（上限 ${Math.round(limit / 1024)} KB）。` };
 }
 
 function concat(chunks: Uint8Array[], size: number): Uint8Array {

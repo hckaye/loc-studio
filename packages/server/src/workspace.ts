@@ -325,7 +325,7 @@ function makeWorkspace(ctx: WsContext, sensitive: { prefix: string; label: strin
       // Web モードでは、ほかの人が始めたジョブを止められるのは manage の権限がある人だけ。
       const call = currentCall();
       if (call && !canManage() && ctx.jobs.get(p?.id).startedBy !== call.user.name) {
-        throw new ApiError("forbidden", "ほかの人が始めたジョブは止められません（manage の権限がある役割だけができます）。");
+        throw new ApiError("forbidden", "ほかの人が開始したジョブは取り消せません（manage の権限がある役割だけが取り消せます）。");
       }
       return ctx.jobs.cancel(p?.id);
     }),

@@ -68,7 +68,7 @@ export async function revisionAfterWrite(ctx: WsContext, resource: ResourceRef):
     const revision = await ctx.project.revision(resource);
     return revision !== undefined ? { revision, ok: true } : { ok: true };
   } catch (err) {
-    ctx.warn(`保存したリソース ${resource.path} の版を確かめられませんでした: ${errorText(err)}`);
+    ctx.warn(`保存したリソース ${resource.path} の版を確認できませんでした: ${errorText(err)}`);
     return { ok: false };
   }
 }
@@ -109,7 +109,7 @@ export async function setText(
         }
         throw new ApiError(
           "conflict",
-          `このセルは編集を始めたあとで${by ? `「${by}」が` : "ほかで"}変更しています。いまの値を確かめてからやり直してください。`,
+          `このセルは編集の開始後に${by ? `「${by}」が` : "ほかで"}変更しています。現在の値を確認してからやり直してください。`,
           by !== undefined ? { value: current, by } : { value: current },
         );
       }
@@ -213,7 +213,7 @@ export async function save(
         try {
           out = fresh.format.apply(fresh.bytes, changes, fctx);
         } catch (err) {
-          throw new ApiError("failed", `リソース ${resource.path} に変更を当てられませんでした: ${errorText(err)}`);
+          throw new ApiError("failed", `リソース ${resource.path} に変更を適用できませんでした: ${errorText(err)}`);
         }
         const event: WorkflowEvent = {
           type: "text.save",
@@ -307,13 +307,13 @@ export async function saveAll(ctx: WsContext): Promise<{
 
 /** setCell で書ける列か確かめる。 */
 function writableColumn(ctx: WsContext, column: ColumnDef): void {
-  if (column.kind === "text") throw new ApiError("invalid", `列 "${column.id}" は本文の列です。本文は setText で変えてください。`);
+  if (column.kind === "text") throw new ApiError("invalid", `列 "${column.id}" は本文の列です。本文は setText で変更してください。`);
   if (column.kind === "review") throw new ApiError("invalid", `列 "${column.id}" はレビュー列です。判定は postReview で投稿してください。`);
   if (column.kind === "key" || column.kind === "generated" || column.kind === "actions" || column.kind === "computed") {
-    throw new ApiError("invalid", `列 "${column.id}"（kind: ${column.kind}）の値は直接変えられません。`);
+    throw new ApiError("invalid", `列 "${column.id}"（kind: ${column.kind}）の値は直接変更できません。`);
   }
   if (!isFileColumn(column) && !ctx.columnSource(column)) {
-    throw new ApiError("invalid", `列 "${column.id}" の出所 "${column.source ?? ""}" が見つからないため、値を保存できません。`);
+    throw new ApiError("invalid", `列 "${column.id}" の列ソース "${column.source ?? ""}" が見つからないため、値を保存できません。`);
   }
 }
 
@@ -341,7 +341,7 @@ function checkValue(column: ColumnDef, value: unknown): void {
     throw new ApiError("invalid", `列 "${column.id}" の値は ${t} で指定してください（${JSON.stringify(value)}）。`);
   }
   if (t === "date" && !isDateString(value)) {
-    throw new ApiError("invalid", `列 "${column.id}" の値は、"2026-11-15" の形の、実在する日付で指定してください（${JSON.stringify(value)}）。`);
+    throw new ApiError("invalid", `列 "${column.id}" の値は "2026-11-15" の形式の実在する日付で指定してください（${JSON.stringify(value)}）。`);
   }
 }
 
@@ -360,7 +360,7 @@ export function transitionProblem(column: ColumnDef, oldValue: unknown, newValue
     return `「${labelOf(newValue)}」にできるのは、役割が ${option.roles!.join(" / ")} の利用者だけです。`;
   }
   if (option.from !== undefined && !option.from.includes(String(current))) {
-    return `「${labelOf(current)}」から「${labelOf(newValue)}」には変えられません（${option.from.map(labelOf).join("、") || "どの値"} からだけ変えられます）。`;
+    return `「${labelOf(current)}」から「${labelOf(newValue)}」には変更できません（${option.from.map(labelOf).join("、") || "どの値"} からのみ変更できます）。`;
   }
   return undefined;
 }
@@ -529,7 +529,7 @@ async function writeFileCells(
       try {
         out = fresh.format.apply(fresh.bytes, changes, fctx);
       } catch (err) {
-        throw new ApiError("failed", `リソース ${resource.path} の列 "${column.id}" に変更を当てられませんでした: ${errorText(err)}`);
+        throw new ApiError("failed", `リソース ${resource.path} の列 "${column.id}" に変更を適用できませんでした: ${errorText(err)}`);
       }
       if ((await writeResource(ctx, resource, out, fresh.revision, attempt)) === "retry") continue;
       parsed = fresh.format.parse(out, fctx);

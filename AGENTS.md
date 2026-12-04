@@ -27,7 +27,7 @@ Postgres を使うテストは、環境変数 `LOC_STUDIO_TEST_PG_URL` に接続
 | --- | --- |
 | プラグインを新しく書く（種類の選び方、置いてから確かめるまでの手順、守る決まり、うまく動かないときの直し方） | [docs/PLUGINS.md](docs/PLUGINS.md) |
 | プラグインを LLM に書かせる。npm パッケージを使うプラグインをバンドルする | [docs/plugins/llm-authoring.md](docs/plugins/llm-authoring.md)（書き出し方、import、バンドルの決まりと、確かめ方。LLM にそのまま読ませる） |
-| 種類ごとの interface と、動かして確かめた例を見る | `docs/plugins/` の、種類ごとのページ（[validator](docs/plugins/validator.md)、[syntax](docs/plugins/syntax.md)、[format](docs/plugins/format.md)、[tree](docs/plugins/tree.md)、[column](docs/plugins/column.md)、[source](docs/plugins/source.md)、[generator](docs/plugins/generator.md)、[action](docs/plugins/action.md)、[hook](docs/plugins/hook.md)、[renderer](docs/plugins/renderer.md)、[glossary](docs/plugins/glossary.md)、[progress](docs/plugins/progress.md)） |
+| 種類ごとの interface と、動かして確かめた例を見る | `docs/plugins/` の、種類ごとのページ（[validator](docs/plugins/validator.md)、[syntax](docs/plugins/syntax.md)、[format](docs/plugins/format.md)、[tree](docs/plugins/tree.md)、[column](docs/plugins/column.md)、[source](docs/plugins/source.md)、[generator](docs/plugins/generator.md)、[action](docs/plugins/action.md)、[hook](docs/plugins/hook.md)、[renderer](docs/plugins/renderer.md)、[glossary](docs/plugins/glossary.md)、[progress](docs/plugins/progress.md)、[filter](docs/plugins/filter.md)） |
 | プラグインから DB、秘密情報、`fetch` を使う。設定の項目を宣言する。読み込みと信頼の決まりを確かめる | [host.md](docs/plugins/host.md)、[settings.md](docs/plugins/settings.md)、[loading.md](docs/plugins/loading.md)、[trust.md](docs/plugins/trust.md) |
 | 同梱のプラグインの動きと設定を知る。同じ種類の実装の例を読む | [docs/bundled-plugins/](docs/bundled-plugins/README.md)（プラグインごとに、ユーザーガイド、設定項目、設計、実装） |
 | 同梱のプラグイン（`packages/builtin`、`packages/plugin-llm`）を直す | そのプラグインの `implementation.md` の「変えるときに揃えるもの」と、`design.md` |
@@ -59,6 +59,7 @@ Postgres を使うテストは、環境変数 `LOC_STUDIO_TEST_PG_URL` に接続
 | 訳すときに見比べる「基の値」（どの言語の、どの列か） | 言語の `basedOn` と `basedOnColumn` |
 | 進捗率の数え方（何をもって済みとするか、重み、数えない行） | 進捗の計算（`ProgressCalculator`、設定の `grid.progress`） |
 | LLM などに送るときの、プロンプト、モデル、推論の強さ | 生成器の `options`（設定の `generators`）と、プラグインの設定。実行のたびに変える値は、生成器の `params` |
+| 列の値の比較では書けない、行の絞り込みの条件（訳文はあるが逆翻訳がまだ、など） | 絞り込み（`RowFilterDef`、設定の `filters`） |
 | まとめての生成で、どのセルを対象にするか（ステータスなど） | 生成器（入力の `bulk`）と、そのプラグインの設定 |
 | セルをダブルクリックしたときの動き | 列の `open`（編集画面、見比べる画面、値だけの画面、行を広げる、アクション、独自描画の画面、同じ行のセルをカードにして並べた画面） |
 | セルの見せ方（本文の列を含む） | 列の `display`、独自描画（`CellRenderer`） |
@@ -114,6 +115,8 @@ SDK（`packages/sdk/src/types.ts`）は、プラグインとアプリの契約�
 ## 絞り込みと、画面の状態を足す・変えるとき
 
 - **絞り込みの条件は、表だけに作らない。** 行の条件は `RowFilter`（`packages/server/src/api-types.ts`）に足し、`prepareFilter` と `matchEntries`（`packages/server/src/rows.ts`）に実装します。`rows` とリソースをまたぐ `query` が同じ処理を通るので、表、ツリーの件数、検索ビュー、コマンドラインの `query` に同じ条件が効きます。画面は `toRowFilter`（`apps/web/lib/client/filters.ts`）で条件を組み立てます。表にだけ効く絞り込みを足すと、ツリーの件数や書き出しと数が合わなくなります。
+- **列の値での絞り込みは、値を持つすべての列に出す。** ツールバーの「列で絞り込む」は、選択式の列をボタンで、ほかの列（キー、本文、文字や数値や日付の列、生成列、レビュー列）を「ほかの列」から選べるようにします。列の種類ごとに、絞り込めない列を作りません（アクション列だけは、値を持たないので出しません）。
+- **スタジオごとの絞り込みの条件は、絞り込み（`RowFilterDef`）で足す。** 「訳文はあるが逆翻訳がまだ」のように、列の値の比較だけでは書けない条件や、スタジオのワークフローで決まる条件は、プラグインが絞り込みとして登録し、設定の `filters` で選びます（[docs/plugins/filter.md](docs/plugins/filter.md)）。アプリのコードに、特定の列やステータスを前提にしたボタンを足しません。選んだ絞り込みは、条件式の欄として解決するので（`packages/server/src/query.ts`）、ボタン（`RowFilter.named`）、条件式、コマンドラインの `--where` で同じ結果になります。
 - **行を選んで何かをする操作は、同じ条件（`RowFilter`）で行を選ぶ。** 「条件に合う行すべてに実行する」操作を足すときは、行を画面やコマンドラインの側で集めて名指しするのではなく、サービス層のメソッドが `RowFilter` を受け取り、`prepareFilter` と `matchEntries` で行を選びます（`runAction` の `filter` がその例です。画面の「一括アクション」とコマンドラインの `run --where` が使います）。画面に見えている行数と、実際に対象になる行がずれないよう、対象の言語（`languages`）も一緒に渡します。リソースをまたぐ操作は、`query` の結果のリソースを順に回し、リソースごとの権限の確認（`ctx.docs.get`）を通します。
 - **生成列の生成も、同じ条件（`RowFilter`）で行を選ぶ。** `generate` の `filter` は、`runAction` の `filter` と同じく、サービス層が `prepareFilter` と `matchEntries` で行を選びます（画面の「一括アクション」の「生成」と、コマンドラインの `generate --where` が使います）。画面の「一括アクション」は、アクションと生成を同じ窓（対象の範囲、まとめて送る行数、結果の数）で扱います。片方にだけ範囲や条件を足さないでください。
 - **外部に送る操作は、1 回にまとめる数（バッチサイズ）を、実行する人が選べるようにする。** 生成は `generate` の `batchSize`（既定は生成器の `batchSize`）、アクションは `runAction` の `batchSize`（既定は 1 行ずつ。2 以上は `runBatch` を実装したアクションだけ）です。形の確認は `packages/server/src/batch-size.ts` の 1 か所で行います。生成器やアクションの中に、まとめる数を決め打ちしないでください（既定を持つだけにします）。同梱の LLM の生成器の既定は、1 件ずつです。

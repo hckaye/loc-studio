@@ -15,7 +15,7 @@ export const csvGlossary: GlossaryProvider = {
   async terms(ctx: GlossaryProviderContext): Promise<GlossaryEntry[]> {
     const { path: filePath, ...formatOptions } = ctx.options;
     if (typeof filePath !== "string" || filePath === "") {
-      throw new Error('options.path に、用語集のファイルの場所（プロジェクトからの相対パス。例: "glossary/terms.csv"）を書いてください。');
+      throw new Error('options.path に用語集ファイルのパス（プロジェクトからの相対パス。例: "glossary/terms.csv"）を指定してください。');
     }
     // フォルダの外は読まない（".." や絶対パスは例外）。
     const data = await readGlobTreeFile(ctx.projectRoot, filePath);
@@ -23,7 +23,7 @@ export const csvGlossary: GlossaryProvider = {
     const resource = { id: filePath, path: filePath, name: filePath.split("/").pop() ?? filePath };
     const doc = format.parse(data, { resource, languages: ctx.languages, options: formatOptions });
     const errors = (doc.diagnostics ?? []).filter((d) => d.severity === "error");
-    if (errors.length > 0) throw new Error(`${filePath} を読めませんでした: ${errors.map((d) => d.message).join(" ")}`);
+    if (errors.length > 0) throw new Error(`${filePath} を読み込めませんでした: ${errors.map((d) => d.message).join(" ")}`);
     return doc.entries.map((e) => ({ key: e.key, text: e.text }));
   },
 };

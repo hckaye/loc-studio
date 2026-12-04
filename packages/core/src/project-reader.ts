@@ -145,7 +145,7 @@ export function createProjectReader(deps: ProjectReaderDeps): ProjectReader {
           resources,
           entries: async (resource) => (await readEntries(resource.id)).entries,
           onResourceError: (resource, err) =>
-            deps.project().host.log(`用語集を作るときに、リソース "${resource.id}" を読めなかったため、その用語は使いません: ${err instanceof Error ? err.message : String(err)}`),
+            deps.project().host.log(`用語集の作成中にリソース "${resource.id}" を読めなかったため、その用語は使いません: ${err instanceof Error ? err.message : String(err)}`),
           ...(deps.draftText ? { textOf: (resourceId: string, data: EntryData, language: LanguageId) => deps.draftText!(resourceId, data.key, language) ?? data.text[language] } : {}),
           languages: deps.project().languages.map((l) => l.id),
         })),

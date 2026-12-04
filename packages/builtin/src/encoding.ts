@@ -73,10 +73,10 @@ export function decodeText(input: Uint8Array, encoding: TextEncoding | "auto", w
     try {
       back = encodeText(text, false, enc);
     } catch (e) {
-      throw new Error(`${what} は、Shift_JIS として読んだ文字を Shift_JIS で書き戻せません: ${(e as Error).message}`);
+      throw new Error(`${what} は Shift_JIS として読み込んだ文字を Shift_JIS で書き戻せません: ${(e as Error).message}`);
     }
     if (!sameBytes(back, input)) {
-      throw new Error(`${what} は、Shift_JIS として読んで書き戻すと、元のバイト列に戻りません（同じ文字に別のバイト列を使う機種依存文字などを含んでいます）。UTF-8 か UTF-16 に変換してから使ってください。`);
+      throw new Error(`${what} は Shift_JIS として読み込んで書き戻すと元のバイト列に戻りません（同じ文字に別のバイト列を使う機種依存文字などが含まれています）。UTF-8 か UTF-16 に変換してから使用してください。`);
     }
   }
   return { text, bom, encoding: enc };

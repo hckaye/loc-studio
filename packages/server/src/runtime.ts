@@ -207,7 +207,7 @@ export async function openServerRuntime(opts: ServerRuntimeOptions): Promise<Ser
   }
 
   async function requireAdmin(actor: AuthUser | undefined): Promise<AuthService> {
-    if (mode !== "web" || !auth) throw new ApiError("forbidden", "利用者の管理は Web モードだけでできます。");
+    if (mode !== "web" || !auth) throw new ApiError("forbidden", "利用者の管理は Web モードでのみ利用できます。");
     if (!actor) throw new ApiError("unauthorized", "ログインしてください。");
     // 渡された利用者の情報が古くても、いまの DB で管理者かどうかを確かめる。
     const current = await auth.getUser(actor.name);
@@ -239,7 +239,7 @@ export async function openServerRuntime(opts: ServerRuntimeOptions): Promise<Ser
       // そのプロジェクトで定義された役割だけを割り当てる（同梱の役割と、設定の roles）。
       const roles = await rolesOf(projectId, { open: true });
       if (typeof m?.role !== "string" || !Object.prototype.hasOwnProperty.call(roles, m.role)) {
-        throw new ApiError("invalid", `役割 "${String(m?.role)}" は、プロジェクト "${projectId}" にありません（使える役割: ${Object.keys(roles).join(" / ")}）。`);
+        throw new ApiError("invalid", `役割 "${String(m?.role)}" はプロジェクト "${projectId}" にありません（使える役割: ${Object.keys(roles).join(" / ")}）。`);
       }
       return a.setMembership(projectId, user, m);
     },

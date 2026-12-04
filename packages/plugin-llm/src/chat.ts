@@ -24,10 +24,10 @@ export const EFFORT_SETTING = "reasoningEffort";
 
 /** 推論の強さの選択肢。"default" は「指定しない」（要求に書かない）。 */
 export const EFFORT_OPTIONS = [
-  { value: "default", label: "指定しない（モデルの既定）" },
-  { value: "low", label: "low（弱い）" },
-  { value: "medium", label: "medium（中くらい）" },
-  { value: "high", label: "high（強い）" },
+  { value: "default", label: "指定しない（モデル既定）" },
+  { value: "low", label: "low（低）" },
+  { value: "medium", label: "medium（中）" },
+  { value: "high", label: "high（高）" },
 ];
 
 /**
@@ -50,12 +50,12 @@ export function chatParams(options: Options, settings: PluginSettingsReader): Ge
   const choices = [...new Set([...(model !== undefined ? [model] : []), ...listed])];
   return [
     ...(listed.length > 0 && model !== undefined
-      ? [{ key: "model", label: "モデル", description: "設定の generators の options の models に並べたモデルから選べます。", type: "enum" as const, options: choices.map((value) => ({ value })), default: model }]
+      ? [{ key: "model", label: "モデル", description: "generators.options.models に定義された候補から選択できます。", type: "enum" as const, options: choices.map((value) => ({ value })), default: model }]
       : []),
     {
       key: "reasoningEffort",
-      label: "推論の強さ（effort）",
-      description: "モデルに求める推論の強さ（要求の reasoning_effort）です。「指定しない」では、要求に書きません。",
+      label: "推論レベル（effort）",
+      description: "モデルに指定する reasoning_effort。「指定しない」の場合はリクエストに含めません。",
       type: "enum" as const,
       options: EFFORT_OPTIONS,
       default: effortOf(options, settings) ?? "default",
@@ -82,7 +82,7 @@ function requireString(id: string, options: Options, name: string): string {
   const value = textOption(options[name]);
   if (value === undefined) {
     throw new Error(
-      `${id}: オプション "${name}" が設定されていません。プロジェクト設定の generators に { "<名前>": { "use": "${id}", "options": { "endpoint": "<OpenAI 互換の API の URL>", "model": "<モデル名>" } } } を書き、生成列の generator にその名前を書いてください。`,
+      `${id}: オプション "${name}" が設定されていません。プロジェクト設定の generators に { "<名前>": { "use": "${id}", "options": { "endpoint": "<OpenAI 互換の API の URL>", "model": "<モデル名>" } } } を追加し、生成列の generator にその名前を指定してください。`,
     );
   }
   return value;
@@ -190,7 +190,7 @@ export function parseJsonReply(id: string, content: string): unknown {
       }
     }
   }
-  throw new Error(`${id}: モデルの返事を JSON として読めませんでした: ${content.slice(0, BODY_PREVIEW_LENGTH)}`);
+  throw new Error(`${id}: モデルの応答を JSON として読めませんでした: ${content.slice(0, BODY_PREVIEW_LENGTH)}`);
 }
 
 /**
@@ -198,19 +198,19 @@ export function parseJsonReply(id: string, content: string): unknown {
  * 配列でない、id が足りない、同じ id が 2 回あるときは例外（まとまり全体をやり直す）。
  */
 export function itemsById(id: string, reply: unknown, count: number): Record<string, unknown>[] {
-  if (!Array.isArray(reply)) throw new Error(`${id}: ${count} 件をまとめて送りましたが、モデルの返事が JSON の配列ではありません。`);
+  if (!Array.isArray(reply)) throw new Error(`${id}: ${count} 件をまとめて送信しましたが、モデルの応答が JSON の配列ではありません。`);
   const byId = new Map<number, Record<string, unknown>>();
   for (const item of reply as unknown[]) {
     if (typeof item !== "object" || item === null) continue;
     const n = Number((item as Record<string, unknown>)["id"]);
     if (!Number.isInteger(n)) continue;
-    if (byId.has(n)) throw new Error(`${id}: モデルの返事に id ${n} が 2 回あります（${count} 件をまとめて送りました）。`);
+    if (byId.has(n)) throw new Error(`${id}: モデルの応答に id ${n} が 2 回あります（${count} 件をまとめて送信しました）。`);
     byId.set(n, item as Record<string, unknown>);
   }
   const out: Record<string, unknown>[] = [];
   for (let i = 1; i <= count; i++) {
     const item = byId.get(i);
-    if (!item) throw new Error(`${id}: モデルの返事に id ${i} の結果がありません（${count} 件をまとめて送りました）。まとめて送る件数を減らすと、安定することがあります。`);
+    if (!item) throw new Error(`${id}: モデルの応答に id ${i} の結果がありません（${count} 件をまとめて送信しました）。バッチサイズを小さくすると安定することがあります。`);
     out.push(item);
   }
   return out;

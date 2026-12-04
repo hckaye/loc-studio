@@ -278,7 +278,7 @@ export function summarizeInfra(json: Record<string, unknown>, envNames: string[]
     const rest = rows.slice(MAX_LEAVES);
     for (const r of head) out.push(stripImportant(r.main), ...r.extra);
     if (rest.length > 0) {
-      out.push({ label: escapeControls(label), value: `ほかに ${rest.length} 項目あります。設定ファイルを開いて確かめてください` });
+      out.push({ label: escapeControls(label), value: `ほかに ${rest.length} 項目あります。設定ファイルを開いて確認してください` });
       for (const r of rest) if (r.main.important || r.extra.length > 0) out.push(stripImportant(r.main), ...r.extra);
     }
   };
@@ -349,7 +349,7 @@ function summarizePluginSettings(pluginSettings: Record<string, string>): Summar
     } catch {
       value = text;
     }
-    return { label: `プラグインの設定（${PLUGIN_SETTINGS_DIR}/${name}）`, value, note: "プラグインは、この値を読んで動きを変えます" };
+    return { label: `プラグイン設定（${PLUGIN_SETTINGS_DIR}/${name}）`, value, note: "プラグインはこの値を読み取って動作を変えます" };
   });
 }
 

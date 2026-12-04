@@ -32,7 +32,7 @@ const AVAILABLE_VALIDATORS = [
   { id: "builtin.whitespace", label: "空白" },
   { id: "builtin.untranslated", label: "未翻訳" },
   { id: "mystudio.lineWidth", label: "1 行の幅と行数" },
-  { id: "mystudio.forbiddenChars", label: "使えない文字" },
+  { id: "mystudio.forbiddenChars", label: "使用できない文字" },
 ];
 
 describe("settings / setLocalSetting", () => {

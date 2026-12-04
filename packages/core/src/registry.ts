@@ -8,6 +8,7 @@ import type {
   GlossaryProvider,
   Plugin,
   ProgressCalculator,
+  RowFilterDef,
   TextSyntax,
   TreeProvider,
   Validator,
@@ -29,6 +30,7 @@ export interface ExtensionTypeMap {
   renderer: CellRenderer;
   glossary: GlossaryProvider;
   progress: ProgressCalculator;
+  filter: RowFilterDef;
 }
 
 /** 種類と、Plugin のどの欄に並ぶかの対応。 */
@@ -45,6 +47,7 @@ export const EXTENSION_FIELDS = {
   renderer: "renderers",
   glossary: "glossaries",
   progress: "progress",
+  filter: "filters",
 } as const satisfies Record<ExtensionKind, keyof Plugin>;
 
 export const EXTENSION_KINDS = Object.keys(EXTENSION_FIELDS) as ExtensionKind[];

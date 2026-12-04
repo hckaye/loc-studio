@@ -114,7 +114,7 @@ export function DetailPanel({
         </button>
       </div>
       {!rowKey ? (
-        <p className="muted small pad">行を選ぶと、ここに全言語の内容が出ます。</p>
+        <p className="muted small pad">行を選択すると全言語の内容が表示されます。</p>
       ) : !row ? (
         <p className="muted small pad">読み込み中…</p>
       ) : (
@@ -208,7 +208,7 @@ export function DetailPanel({
             <section>
               <h3 className="section-title">
                 レビュー
-                <select className="inline-select" aria-label="レビューを見る言語" value={lang} onChange={(e) => setReviewLang(e.target.value)}>
+                <select className="inline-select" aria-label="レビューの表示言語" value={lang} onChange={(e) => setReviewLang(e.target.value)}>
                   {info.languages.map((l) => (
                     <option key={l.id} value={l.id}>
                       {l.label}

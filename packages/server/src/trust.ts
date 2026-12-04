@@ -61,7 +61,7 @@ async function currentHash(root: string, c: PluginCandidate): Promise<string> {
       r = await inspectPluginCode(c.path, isFile ? c.path : undefined);
     }
   } catch (err) {
-    throw new ApiError("failed", `${c.path} の中身を確かめられませんでした: ${errorText(err)}`);
+    throw new ApiError("failed", `${c.path} の内容を確認できませんでした: ${errorText(err)}`);
   }
   if (r.error) throw new ApiError("invalid", `${c.path} は信頼の確認の条件を満たしません: ${r.error}`);
   return r.hash;
@@ -116,10 +116,10 @@ export async function verifyItems(root: string, candidates: PluginCandidate[], i
   const hashes: Record<string, string> = {};
   for (const item of items) {
     const c = known.get(item.path);
-    if (!c) throw new ApiError("not-found", `信頼の確認を待っているもの "${path.basename(item.path)}" はありません（plugins() の untrusted を見てください）。`);
+    if (!c) throw new ApiError("not-found", `信頼の確認を待っているもの "${path.basename(item.path)}" はありません（plugins() の untrusted を確認してください）。`);
     const now = await currentHash(root, c);
     if (now !== item.hash) {
-      throw new ApiError("conflict", `${path.basename(item.path)} は確認したあとで変わりました。もう一度内容を確かめてください。`, {
+      throw new ApiError("conflict", `${path.basename(item.path)} は確認後に変更されました。もう一度内容を確認してください。`, {
         path: item.path,
         hash: now,
       });

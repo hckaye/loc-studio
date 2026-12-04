@@ -97,12 +97,12 @@ describe("行を広げる", () => {
   it("そろえた高さの表示で、行番号をダブルクリックすると、その行だけを中身に合わせた高さに広げる。もう一度で戻す", async () => {
     const { container } = await renderStudio();
     pressDensity("1 行表示");
-    expect(gutter(container, 1).title).toBe("ダブルクリックで、この行を広げて、中身をすべて表示する");
+    expect(gutter(container, 1).title).toBe("ダブルクリックで行を展開して全文を表示");
     fireEvent.doubleClick(gutter(container, 1));
     expect(rowEl(container, 1).hasAttribute("data-expanded")).toBe(true);
     expect(rowEl(container, 1).className).toContain("auto");
     expect(rowEl(container, 1).style.height).toBe("");
-    expect(gutter(container, 1).title).toBe("ダブルクリックで、この行を元の高さに戻す");
+    expect(gutter(container, 1).title).toBe("ダブルクリックで行を元の高さに戻す");
     // ほかの行は、そろえた高さのまま。
     expect(rowEl(container, 0).hasAttribute("data-expanded")).toBe(false);
     expect(rowEl(container, 0).style.height).toBe("32px");
@@ -152,12 +152,12 @@ describe("セルを開いたときの、列の種類ごとの既定の動き", (
   it("計算列のセルをダブルクリックすると、見比べる画面が開き、値と、その言語の本文と、基になる言語の本文を並べる（編集欄はない）", async () => {
     const { container, api } = await renderStudio({ ...withColumns(lengthColumn()), ...enPinned });
     fireEvent.doubleClick(cell(container, 0, ".k-computed", 0));
-    const dialog = await screen.findByRole("dialog", { name: "値を見比べる" });
+    const dialog = await screen.findByRole("dialog", { name: "値を比較" });
     const view = within(dialog);
     await waitFor(() => expect(view.getByRole("region", { name: "参照" }).querySelector("[data-base] .ref-text")!.textContent).toBe("日本語0"));
     expect(dialog.querySelector(".dialog-title")!.textContent).toContain("KEY_0");
     expect(view.getByRole("region", { name: "値" }).querySelector(".pane-title")!.textContent).toBe("英語 の文字数表示のみ");
-    expect(view.getByRole("region", { name: "参照" }).querySelector("[data-base] .ref-label")!.textContent!.trim()).toBe("日本語 （基になる言語）");
+    expect(view.getByRole("region", { name: "参照" }).querySelector("[data-base] .ref-label")!.textContent!.trim()).toBe("日本語 （基準言語）");
     // その言語の本文も並べる（開いた列が、本文の列ではないので）。
     expect(dialog.querySelector("[data-own-text]")!.textContent).toBe("英語 の本文English 0");
     // 計算に失敗したセルは、理由を出す。
@@ -178,7 +178,7 @@ describe("セルを開いたときの、列の種類ごとの既定の動き", (
       });
     });
     fireEvent.doubleClick(cell(container, 0, ".k-computed", 0));
-    const dialog = await screen.findByRole("dialog", { name: "値を見比べる" });
+    const dialog = await screen.findByRole("dialog", { name: "値を比較" });
     await waitFor(() => expect(dialog.querySelectorAll("[data-view-value] [data-token]").length).toBe(1));
     expect([...dialog.querySelectorAll("[data-view-value] [data-token]")].map((e) => [e.getAttribute("data-token"), e.textContent])).toEqual([["variable", "{name}"]]);
     expect([...dialog.querySelectorAll("[data-base] [data-token]")].map((e) => e.textContent)).toEqual(["{name}"]);
@@ -188,7 +188,7 @@ describe("セルを開いたときの、列の種類ごとの既定の動き", (
     const { container } = await renderStudio(withColumns(lengthColumn()));
     fireEvent.mouseDown(cell(container, 0, ".k-computed", 0));
     fireEvent.doubleClick(cell(container, 0, ".k-computed", 0));
-    const dialog = await screen.findByRole("dialog", { name: "値を見比べる" });
+    const dialog = await screen.findByRole("dialog", { name: "値を比較" });
     const value = () => dialog.querySelector("[data-view-value]")!.textContent;
     await waitFor(() => expect(value()).toBe("3"));
     expect((within(dialog).getByRole("button", { name: "前の行" }) as HTMLButtonElement).disabled).toBe(true);
@@ -210,17 +210,17 @@ describe("セルを開いたときの、列の種類ごとの既定の動き", (
   it("見比べる画面の「本文を編集」で、その言語の本文の編集画面に移る", async () => {
     const { container } = await renderStudio(withColumns(lengthColumn()));
     fireEvent.doubleClick(cell(container, 1, ".k-computed", 0));
-    const dialog = await screen.findByRole("dialog", { name: "値を見比べる" });
+    const dialog = await screen.findByRole("dialog", { name: "値を比較" });
     fireEvent.click(within(dialog).getByRole("button", { name: "本文を編集" }));
     const editor = await screen.findByRole("dialog", { name: "本文の編集" });
     await waitFor(() => expect((within(editor).getByRole("textbox", { name: /本文/ }) as HTMLTextAreaElement).value).toBe("日本語1"));
-    expect(screen.queryByRole("dialog", { name: "値を見比べる" })).toBeNull();
+    expect(screen.queryByRole("dialog", { name: "値を比較" })).toBeNull();
   });
 
   it("行に 1 つの計算列では、参照に原文の言語の本文を並べ、「本文を編集」は出さない", async () => {
     const { container } = await renderStudio(withColumns({ id: "speaker", kind: "computed", scope: "entry", label: "話者" }));
     fireEvent.doubleClick(cell(container, 0, ".k-computed"));
-    const dialog = await screen.findByRole("dialog", { name: "値を見比べる" });
+    const dialog = await screen.findByRole("dialog", { name: "値を比較" });
     await waitFor(() => expect(within(dialog).getByRole("region", { name: "参照" }).querySelector(".ref-text")!.textContent).toBe("日本語0"));
     expect([...within(dialog).getByRole("region", { name: "参照" }).querySelectorAll(".ref-label")].map((e) => e.textContent!.trim())).toEqual(["日本語 （原文）"]);
     expect(within(dialog).queryByRole("button", { name: "本文を編集" })).toBeNull();
@@ -230,7 +230,7 @@ describe("セルを開いたときの、列の種類ごとの既定の動き", (
   it("生成列のセルのダブルクリックも、見比べる画面を開く（生成のボタンは、押したときだけ生成する）", async () => {
     const { container, api } = await renderStudio();
     fireEvent.doubleClick(cell(container, 0, ".k-generated"));
-    const dialog = await screen.findByRole("dialog", { name: "値を見比べる" });
+    const dialog = await screen.findByRole("dialog", { name: "値を比較" });
     await waitFor(() => expect(dialog.querySelector("[data-view-value]")!.textContent).toBe("back 0"));
     expect(api.generate).not.toHaveBeenCalled();
   });
@@ -239,13 +239,13 @@ describe("セルを開いたときの、列の種類ごとの既定の動き", (
     const { container } = await renderStudio(withColumns(lengthColumn()));
     fireEvent.mouseDown(cell(container, 0, ".k-computed", 0));
     fireEvent.keyDown(container.querySelector(".grid-scroll")!, { key: "Enter" });
-    expect(await screen.findByRole("dialog", { name: "値を見比べる" })).toBeTruthy();
+    expect(await screen.findByRole("dialog", { name: "値を比較" })).toBeTruthy();
   });
 
   it("編集できない人には、文字や数値の列も見比べる画面で開く（編集できる人には、その場の入力欄）", async () => {
     const viewer = await renderStudio({ permissions: { role: "viewer", can: { edit: false, review: false, run: false, structure: false, manage: false } } });
     fireEvent.doubleClick(cell(viewer.container, 0, ".k-number"));
-    const dialog = await screen.findByRole("dialog", { name: "値を見比べる" });
+    const dialog = await screen.findByRole("dialog", { name: "値を比較" });
     await waitFor(() => expect(dialog.querySelector("[data-view-value]")!.textContent).toBe("10"));
     expect(viewer.container.querySelector(".inline-input")).toBeNull();
     viewer.unmount();
@@ -259,14 +259,14 @@ describe("セルを開いたときの、列の種類ごとの既定の動き", (
     const { container } = await renderStudio();
     fireEvent.doubleClick(cell(container, 0, ".k-text", 0));
     expect(await screen.findByRole("dialog", { name: "本文の編集" })).toBeTruthy();
-    expect(screen.queryByRole("dialog", { name: "値を見比べる" })).toBeNull();
+    expect(screen.queryByRole("dialog", { name: "値を比較" })).toBeNull();
   });
 
   it("右クリックのメニューの「値を見比べる…」で、本文のセルも見比べる画面で開ける", async () => {
     const { container } = await renderStudio();
     fireEvent.contextMenu(cell(container, 0, ".k-text", 1));
-    fireEvent.click(await screen.findByRole("menuitem", { name: "値を見比べる…" }));
-    const dialog = await screen.findByRole("dialog", { name: "値を見比べる" });
+    fireEvent.click(await screen.findByRole("menuitem", { name: "値を比較…" }));
+    const dialog = await screen.findByRole("dialog", { name: "値を比較" });
     await waitFor(() => expect(dialog.querySelector("[data-view-value]")!.textContent).toBe("English 0"));
     // 本文の列を開いたときは、その言語の本文を、もう一度は並べない。
     expect(dialog.querySelector("[data-own-text]")).toBeNull();
@@ -281,7 +281,7 @@ describe("列の open（設定で選んだ、セルを開いたときの動き�
     const dialog = await screen.findByRole("dialog", { name: "セルの値" });
     await waitFor(() => expect(dialog.querySelector("[data-view-value]")!.textContent).toBe("4"));
     expect(within(dialog).queryByRole("region", { name: "参照" })).toBeNull();
-    expect(screen.queryByRole("dialog", { name: "値を見比べる" })).toBeNull();
+    expect(screen.queryByRole("dialog", { name: "値を比較" })).toBeNull();
     expect(within(dialog).getByRole("button", { name: "値をコピー" })).toBeTruthy();
   });
 
@@ -296,7 +296,7 @@ describe("列の open（設定で選んだ、セルを開いたときの動き�
   it('"view": 本文の列を、編集画面ではなく、見比べる画面で開く', async () => {
     const { container } = await renderStudio(patchColumn("text", { open: "view" }));
     fireEvent.doubleClick(cell(container, 0, ".k-text", 1));
-    const dialog = await screen.findByRole("dialog", { name: "値を見比べる" });
+    const dialog = await screen.findByRole("dialog", { name: "値を比較" });
     await waitFor(() => expect(dialog.querySelector("[data-view-value]")!.textContent).toBe("English 0"));
     expect(screen.queryByRole("dialog", { name: "本文の編集" })).toBeNull();
   });
@@ -329,7 +329,7 @@ describe("列の open（設定で選んだ、セルを開いたときの動き�
   it("{ action }: 設定の actions にないアクションは、実行せずに知らせる", async () => {
     const { container, api } = await renderStudio(withColumns(lengthColumn({ open: { action: "gone" } })));
     fireEvent.doubleClick(cell(container, 1, ".k-computed", 0));
-    expect(await screen.findByText('アクション "gone" は、このプロジェクトでは使えません（設定の actions を確かめてください）。')).toBeTruthy();
+    expect(await screen.findByText('アクション "gone" はこのプロジェクトで利用できません（設定の actions を確認してください）')).toBeTruthy();
     expect(api.runAction).not.toHaveBeenCalled();
   });
 
@@ -343,7 +343,7 @@ describe("列の open（設定で選んだ、セルを開いたときの動き�
     }));
     const { container } = await renderStudio({ ...withColumns(lengthColumn({ open: { renderer: "r.view" } })), renderers: [{ id: "r.view", pluginName: "p", hash: "h1" }] }, undefined, loader);
     fireEvent.doubleClick(cell(container, 1, ".k-computed", 0));
-    const dialog = await screen.findByRole("dialog", { name: "セルの独自の表示" });
+    const dialog = await screen.findByRole("dialog", { name: "カスタム表示" });
     await waitFor(() => expect(dialog.querySelector("[data-view-value]")!.textContent).toBe("独自:4/日本語1/10/KEY_1"));
     expect(loader).toHaveBeenCalledWith("r.view", "h1");
     expect(seen).toHaveLength(1);
@@ -382,7 +382,7 @@ describe("列の open（設定で選んだ、セルを開いたときの動き�
       });
     }, loader);
     fireEvent.doubleClick(cell(container, 1, ".k-computed", 0));
-    await screen.findByRole("dialog", { name: "セルの独自の表示" });
+    await screen.findByRole("dialog", { name: "カスタム表示" });
     await waitFor(() => expect(seen).toHaveLength(1));
     const row = seen[0]!.row!;
     // 本文のセル: 値、トークン、検証の指摘（修正案は渡さない）。
@@ -419,7 +419,7 @@ describe("列の open の { cards }（カードを並べた画面）", () => {
     ];
     const { container } = await renderStudio({ ...patchColumn("back", { open: { cards } }), ...enPinned }, withComment);
     fireEvent.doubleClick(cell(container, 2, ".k-generated", 0));
-    const dialog = await screen.findByRole("dialog", { name: "値を並べて見る" });
+    const dialog = await screen.findByRole("dialog", { name: "値を並べて表示" });
     await waitFor(() => expect(dialog.querySelectorAll(".view-card")).toHaveLength(6));
     expect(cardsOf(dialog)).toEqual([
       ["翻訳元（日本語）=日本語2", "逆翻訳の結果最新=back 2", "英語 の本文=English 2"],
@@ -435,14 +435,14 @@ describe("列の open の { cards }（カードを並べた画面）", () => {
     expect(within(dialog).getAllByRole("list", { name: "検証結果" })).toHaveLength(1);
     // 編集はしない画面。本文の編集画面には、ボタンで移れる。ほかの画面は開かない。
     expect(within(dialog).getByRole("button", { name: "本文を編集" })).toBeTruthy();
-    expect(screen.queryByRole("dialog", { name: "値を見比べる" })).toBeNull();
+    expect(screen.queryByRole("dialog", { name: "値を比較" })).toBeNull();
     expect(dialog.querySelector("textarea, input")).toBeNull();
   });
 
   it("生成列のカードには、生成の状態（最新、変更あり）を出す。「次の行」で、カードの中身が、次の行の値に変わる", async () => {
     const { container } = await renderStudio({ ...patchColumn("back", { open: { cards: [[{ column: "back" }, { column: "text" }]] } }), ...enPinned });
     fireEvent.doubleClick(cell(container, 0, ".k-generated", 0));
-    const dialog = await screen.findByRole("dialog", { name: "値を並べて見る" });
+    const dialog = await screen.findByRole("dialog", { name: "値を並べて表示" });
     await waitFor(() => expect(cardsOf(dialog)).toEqual([["英語 の逆翻訳変更あり=back 0", "英語 の本文=English 0"]]));
     fireEvent.click(within(dialog).getByRole("button", { name: "次の行" }));
     // 次の行の英語の本文は空。
@@ -463,7 +463,7 @@ describe("列の open の { cards }（カードを並べた画面）", () => {
     const renderers = [{ id: "r.text", pluginName: "p", hash: "h1" }, { id: "r.card", pluginName: "p", hash: "h2" }];
     const { container } = await renderStudio({ columns, renderers, ...enPinned }, undefined, loader);
     fireEvent.doubleClick(cell(container, 0, ".k-generated", 0));
-    const dialog = await screen.findByRole("dialog", { name: "値を並べて見る" });
+    const dialog = await screen.findByRole("dialog", { name: "値を並べて表示" });
     // 独自描画のない列（メモ）は、既定の見せ方。
     await waitFor(() => expect(cardsOf(dialog)).toEqual([["日本語 の本文=r.text:日本語0", "英語 の逆翻訳変更あり=r.card:back 0", "英語 の本文=r.text:English 0", "メモ=memo0"]]));
     const inDialog = seen.filter((c) => c.surface === "dialog");
@@ -479,17 +479,17 @@ describe("列の open の { cards }（カードを並べた画面）", () => {
     const columns = makeInfo().columns.map((c) => (c.id === "note" ? { ...c, open: { cards: fromEntry } } : c.id === "status" ? { ...c, open: { cards: fromSource } } : c));
     const { container } = await renderStudio({ columns });
     fireEvent.doubleClick(cell(container, 0, ".k-string", 0));
-    let dialog = await screen.findByRole("dialog", { name: "値を並べて見る" });
+    let dialog = await screen.findByRole("dialog", { name: "値を並べて表示" });
     // 設定にない列（hidden）だけの段は、段ごと出さない。
-    await waitFor(() => expect(cardsOf(dialog)).toEqual([["本文=出す言語が決まりません（カードに language を書いてください）。", "英語 の本文=English 0"]]));
+    await waitFor(() => expect(cardsOf(dialog)).toEqual([["本文=表示言語が未指定です（カードに language を指定してください）。", "英語 の本文=English 0"]]));
     expect(within(dialog).queryByRole("button", { name: "本文を編集" })).toBeNull();
     fireEvent.click(within(dialog).getByRole("button", { name: "閉じる" }));
     await waitFor(() => expect(dialogs()).toHaveLength(0));
 
     fireEvent.doubleClick(cell(container, 0, ".k-enum", 0));
-    dialog = await screen.findByRole("dialog", { name: "値を並べて見る" });
+    dialog = await screen.findByRole("dialog", { name: "値を並べて表示" });
     // 操作の列（tools）は、カードにしない。
-    await waitFor(() => expect(cardsOf(dialog)).toEqual([["本文=この言語には、基になる言語がありません。", "日本語 の逆翻訳=この言語には、この列がありません。"]]));
+    await waitFor(() => expect(cardsOf(dialog)).toEqual([["本文=この言語には基準言語がありません。", "日本語 の逆翻訳=この言語にはこの列がありません。"]]));
   });
 });
 
@@ -522,7 +522,7 @@ describe("ダイアログの大きさ（画面の状態として覚える）", (
   it("ダイアログの端をドラッグして変えた大きさを、ダイアログの種類ごとに、サーバー側の画面の状態に保存する。開き直すと、その大きさで出る", async () => {
     const { container, api } = await renderStudio(withColumns(lengthColumn()));
     fireEvent.doubleClick(cell(container, 1, ".k-computed", 0));
-    const dialog = measured(await screen.findByRole("dialog", { name: "値を見比べる" }));
+    const dialog = measured(await screen.findByRole("dialog", { name: "値を比較" }));
     fireEvent.mouseDown(dialog.querySelector('[data-resize="se"]')!, { button: 0, clientX: 924, clientY: 624 });
     fireEvent.mouseMove(window, { clientX: 1024, clientY: 674 });
     fireEvent.mouseUp(window);
@@ -532,7 +532,7 @@ describe("ダイアログの大きさ（画面の状態として覚える）", (
     fireEvent.click(within(dialog).getByRole("button", { name: "閉じる" }));
     await waitFor(() => expect(dialogs()).toHaveLength(0));
     fireEvent.doubleClick(cell(container, 1, ".k-computed", 0));
-    const again = await screen.findByRole("dialog", { name: "値を見比べる" });
+    const again = await screen.findByRole("dialog", { name: "値を比較" });
     expect([again.style.width, again.style.height]).toEqual(["min(800px, 100%)", "min(500px, 100%)"]);
     // 取っ手のダブルクリックで、元の大きさに戻し、保存した大きさも消す。
     fireEvent.doubleClick(again.querySelector('[data-resize="s"]')!);
@@ -545,7 +545,7 @@ describe("ダイアログの大きさ（画面の状態として覚える）", (
       api.uiState.mockResolvedValue({ state: { dialogSizes: { "cell-view": { width: 900, height: "500" }, "cell-text": "640x480" } } });
     });
     fireEvent.doubleClick(cell(container, 1, ".k-computed", 0));
-    const view = await screen.findByRole("dialog", { name: "値を見比べる" });
+    const view = await screen.findByRole("dialog", { name: "値を比較" });
     expect([view.style.width, view.style.height]).toEqual(["min(900px, 100%)", ""]);
     fireEvent.click(within(view).getByRole("button", { name: "閉じる" }));
     await waitFor(() => expect(dialogs()).toHaveLength(0));
@@ -600,8 +600,8 @@ describe("本文の列の独自描画", () => {
   it("見比べる画面の値の欄も、列の独自描画で描く（surface は dialog）", async () => {
     const { container, seen } = await setup();
     fireEvent.contextMenu(cell(container, 0, ".k-text", 1));
-    fireEvent.click(await screen.findByRole("menuitem", { name: "値を見比べる…" }));
-    const dialog = await screen.findByRole("dialog", { name: "値を見比べる" });
+    fireEvent.click(await screen.findByRole("menuitem", { name: "値を比較…" }));
+    const dialog = await screen.findByRole("dialog", { name: "値を比較" });
     await waitFor(() => expect(dialog.querySelector("[data-view-value] [data-renderer]")?.textContent).toBe("【English 0】"));
     const inDialog = seen.filter((c) => c.surface === "dialog");
     expect(inDialog).toHaveLength(1);

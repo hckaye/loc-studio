@@ -80,7 +80,7 @@ export function BulkReviewDialog({ resourceId, column, targets, onClose, onPoste
       onClose();
       return;
     }
-    push(posted > 0 ? "warning" : "error", `レビューの投稿: ${posted} 件を投稿し、${failures.length} 件は投稿できませんでした`);
+    push(posted > 0 ? "warning" : "error", `レビュー一括投稿: ${posted} 件成功、${failures.length} 件失敗`);
     setResult({ posted, failures });
   };
 
@@ -89,7 +89,7 @@ export function BulkReviewDialog({ resourceId, column, targets, onClose, onPoste
   return (
     <Dialog
       sizeKey="bulk-review"
-      title={`レビューを一括で投稿: ${columnLabel(column)}`}
+      title={`レビューを一括投稿: ${columnLabel(column)}`}
       className="review-panel"
       onClose={onClose}
       footer={
@@ -99,13 +99,13 @@ export function BulkReviewDialog({ resourceId, column, targets, onClose, onPoste
             閉じる
           </button>
           <button type="button" className="btn primary" disabled={!canPost} onClick={() => void post()}>
-            {busy ? `投稿しています…（${progress.done} / ${progress.total}）` : `${targets.length} 件に投稿`}
+            {busy ? `投稿中…（${progress.done} / ${progress.total}）` : `${targets.length} 件に投稿`}
           </button>
         </>
       }
     >
       <p className="review-target" role="status">
-        選んだ <strong>{targets.length} 件</strong>のセルに、同じ判定とコメントを投稿します
+        選択した <strong>{targets.length} 件</strong>のセルに同じ判定とコメントを投稿します
         {languages.length > 0 && `（${languages.map((l) => langLabel(l)).join("、")}）`}。
       </p>
       <fieldset className="verdicts">
@@ -128,11 +128,11 @@ export function BulkReviewDialog({ resourceId, column, targets, onClose, onPoste
         <textarea className="review-comment" value={comment} disabled={busy} onChange={(e) => setComment(e.target.value)} rows={3} aria-required={commentRequired} />
       </label>
       {commentRequired && comment.trim() === "" && <p className="hint-error">「{option ? optionLabel(option) : ""}」にはコメントが必要です。</p>}
-      <p className="muted small">いまの判定から選べない判定や、担当でない言語のセルは、そのセルだけ投稿されません（終わったあとに、理由と一緒に出します）。</p>
+      <p className="muted small">現在の判定から遷移できないセルや担当外言語のセルはスキップされ、完了後に理由が表示されます。</p>
       {result && (
         <div role="alert" className="bulk-result">
           <p className="hint-error">
-            {result.posted} 件を投稿しました。{result.failures.length} 件は投稿できませんでした。
+            {result.posted} 件投稿しました（{result.failures.length} 件失敗）。
           </p>
           <ul className="plain-list small">
             {result.failures.slice(0, 20).map((f) => (

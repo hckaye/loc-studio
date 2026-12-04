@@ -66,7 +66,7 @@ export function referenceLanguageItems(info: ProjectInfo, language: LanguageDef,
     items.push({
       key: `base:${base.cellId}`,
       label: !base.custom ? base.language.label : base.column.scope === "language" ? `${base.language.label} / ${columnLabel(base.column)}` : columnLabel(base.column),
-      note: base.custom ? "（基になる列）" : "（基になる言語）",
+      note: base.custom ? "（基準列）" : "（基準言語）",
       language: base.language,
       text: detail ? (base.custom ? displayValue(cell?.value) : textValue(cell)) : undefined,
       base: true,

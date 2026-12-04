@@ -14,7 +14,7 @@ export async function POST(request: Request, ctx: { params: Promise<{ op: string
   // 認証とオリジンを、本文を読む前に確かめる
   const g = await guard(request, "state");
   if (!g.ok) return g.response;
-  if (!g.web || !g.user) return errorResponse({ code: "not-found", message: "利用者の管理は Web モードだけでできます。" });
+  if (!g.web || !g.user) return errorResponse({ code: "not-found", message: "利用者の管理は Web モードでのみ利用できます。" });
   const actor = g.user;
   const { op } = await ctx.params;
   const parsed = await readJsonBody(request, LIMITS.admin);

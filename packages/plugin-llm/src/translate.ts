@@ -163,7 +163,7 @@ export function createTranslateGenerator(settings: PluginSettingsReader): Genera
     params(options) {
       const r = resolve(options);
       return [
-        { key: "prompt", label: "プロンプト", description: "{to} は、訳し先の言語の名前に置き換わります。", type: "string", multiline: true, default: r.prompt },
+        { key: "prompt", label: "プロンプト", description: "{to} は翻訳先の言語名に置換されます。", type: "string", multiline: true, default: r.prompt },
         { key: "glossary", label: "用語集の訳語をプロンプトに渡す", type: "boolean", default: r.glossary },
         ...chatParams(options, settings),
       ];
@@ -202,7 +202,7 @@ export function createTranslateGenerator(settings: PluginSettingsReader): Genera
       return items.map((item, i): GeneratorOutput => {
         const translation = item["translation"];
         if (typeof translation !== "string" || translation.trim() === "") {
-          throw new Error(`${TRANSLATE_ID}: モデルの返事の id ${i + 1} に翻訳（translation）がありません（${inputs.length} 件をまとめて送りました）。`);
+          throw new Error(`${TRANSLATE_ID}: モデルの応答の id ${i + 1} に翻訳（translation）がありません（${inputs.length} 件をまとめて送信しました）。`);
         }
         return { value: translation.trim(), meta: { ...reply.meta, batch: inputs.length } };
       });

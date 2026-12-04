@@ -28,6 +28,26 @@ describe("条件に使える欄", () => {
     ]);
   });
 
+  it("設定の filters の絞り込みは、合うかどうかだけの欄として、列のあと、組み込みの欄の前に出る。言語ごとのものは、言語を付けられる", () => {
+    const withFilters = queryFields(
+      makeInfo({
+        filters: [
+          { id: "notBack", label: "逆翻訳がまだ", scope: "language" },
+          { id: "stale", label: "古い行", scope: "entry" },
+        ],
+      }),
+    );
+    expect(withFilters.slice(7).map((f) => [f.name, f.label, f.type, f.perLanguage, f.languages])).toEqual([
+      ["notBack", "逆翻訳がまだ", "flag", true, ["ja", "en"]],
+      ["stale", "古い行", "flag", false, []],
+      ["resource", "リソースパス", "text", false, []],
+      ["issues", "検証の問題", "severity", true, ["ja", "en"]],
+      ["issueCode", "問題の種類", "code", true, ["ja", "en"]],
+      // 絞り込みに "stale" があるので、組み込みの stale は出さない。
+      ["unsaved", "未保存", "flag", true, ["ja", "en"]],
+    ]);
+  });
+
   it("選択式の列は選択肢（値と表示名）を持ち、言語を限った列はその言語だけを持つ", () => {
     expect(field("status").options).toEqual([
       { value: "todo", label: "未着手" },
@@ -93,7 +113,7 @@ describe("組み立てた条件から式を作る", () => {
 
   it("条件を、列と選択肢の表示名で読める文にする", () => {
     expect(describeCondition({ field: "status", language: "en", op: "eq", value: "done" }, fields, info)).toBe("状態（英語）が次と同じ「完了」");
-    expect(describeCondition({ field: "text", language: "any", op: "empty", value: "" }, fields, info)).toBe("本文（どれかの言語）が空");
+    expect(describeCondition({ field: "text", language: "any", op: "empty", value: "" }, fields, info)).toBe("本文（いずれかの言語）が空");
   });
 });
 
@@ -117,7 +137,7 @@ describe("式の補完", () => {
     expect(items.map((i) => [i.label, i.detail])).toEqual([
       ["status@ja", "状態（日本語）"],
       ["status@en", "状態（英語）"],
-      ["status@any", "状態（どれかの言語）"],
+      ["status@any", "状態（いずれかの言語）"],
       ["status@all", "状態（すべての言語）"],
     ]);
     expect(labels("back@")).toEqual(["back@en", "back@any", "back@all"]);
@@ -196,8 +216,39 @@ describe("絞り込みをサービス層に送る形にする", () => {
   });
 
   it("表示していない言語の列の条件は送らない", () => {
-    const filters = { ...EMPTY_FILTERS, values: { "status@en": ["done"] }, contains: { "back@en": "x", note: "memo" } };
-    expect(toRowFilter(filters, ["ja"])).toEqual({ filters: [{ cellId: "note", contains: "memo" }] });
+    const filters = { ...EMPTY_FILTERS, values: { "status@en": ["done"] }, contains: { "back@en": "x", note: "memo" }, empty: { "text@en": false, "text@ja": true } };
+    expect(toRowFilter(filters, ["ja"])).toEqual({
+      filters: [
+        { cellId: "note", contains: "memo" },
+        { cellId: "text@ja", empty: true },
+      ],
+    });
+  });
+
+  it("「空 / 空でない」は、値と「含む」のあとに並べて送る。設定の filters の絞り込みは、オンにした ID を送る", () => {
+    const filters = { ...EMPTY_FILTERS, values: { "status@en": ["done"] }, contains: { note: "memo" }, empty: { "back@en": true, key: false }, named: ["notBack", "long"] };
+    expect(toRowFilter(filters, ["ja", "en"])).toEqual({
+      filters: [
+        { cellId: "status@en", values: ["done"] },
+        { cellId: "note", contains: "memo" },
+        { cellId: "back@en", empty: true },
+        { cellId: "key", empty: false },
+      ],
+      named: ["notBack", "long"],
+    });
+    expect(isFiltering({ ...EMPTY_FILTERS, named: ["notBack"] }, ["ja"])).toBe(true);
+    expect(isFiltering({ ...EMPTY_FILTERS, empty: { key: false } }, ["ja"])).toBe(true);
+  });
+
+  it("保存してあった絞り込みに、「空 / 空でない」と、設定の filters の絞り込みがなくても、形が違っても、読める", () => {
+    // この 2 つのなかった、古い版の形。
+    expect(normalizeFilters({ search: "a" })).toEqual({ ...EMPTY_FILTERS, search: "a" });
+    expect(normalizeFilters({ empty: { "text@en": false, key: true, bad: "yes" }, named: ["notBack", 3, "notBack", "long"] })).toEqual({
+      ...EMPTY_FILTERS,
+      empty: { "text@en": false, key: true },
+      named: ["notBack", "long"],
+    });
+    expect(normalizeFilters({ empty: "x", named: "notBack" })).toEqual(EMPTY_FILTERS);
   });
 
   it("保存してあった絞り込みの、欠けた項目や形の違う値は、既定に戻す", () => {

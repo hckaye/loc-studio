@@ -195,7 +195,7 @@ function AppInner() {
       // URL の ?project= では開かない（プロジェクトを開くのは利用者の操作だけ）。開けるのが 1 つだけなら、それを開く
       if (m.projects.length === 1) void openWeb(m.projects[0]!.id);
     } catch (err) {
-      if ((err as RpcError).code !== "unauthorized") reportError(err, "ログインの状態を確かめられませんでした");
+      if ((err as RpcError).code !== "unauthorized") reportError(err, "ログイン状態を確認できませんでした");
     }
   }, [openWeb, reportError]);
 
@@ -216,7 +216,7 @@ function AppInner() {
         // 自動で開くのは、サーバーを起動した人が決めた LOC_STUDIO_PROJECT だけ。URL の ?project= は入力欄に入れるだけ
         if (s.defaultProject) void openLocal(s.defaultProject);
       })
-      .catch((err: unknown) => reportError(err, "起動情報を読めませんでした"));
+      .catch((err: unknown) => reportError(err, "起動情報を読み込めませんでした"));
   }, [openLocal, loadMe, reportError]);
 
   // デスクトップ版: メニュー（新しいプロジェクト、プロジェクトを開く、最近使ったプロジェクト）と、2 つ目の起動からの操作。
@@ -271,7 +271,7 @@ function AppInner() {
           <main className="open-project">
             <div className="open-card">
               <h1 className="open-title">loc-studio</h1>
-              <p>このサーバーは社内の認証（リバースプロキシ）を通して使います。認証を通ったアドレスから開き直してください。</p>
+              <p>このサーバーはリバースプロキシ認証が必要です。認証済みの URL から開き直してください。</p>
             </div>
           </main>
         );
@@ -289,7 +289,7 @@ function AppInner() {
       return (
         <main className="open-project">
           <div className="open-card">
-            <p>このプロジェクトは、サーバーの管理者がコードの設定を確認するまで開けません。</p>
+            <p>このプロジェクトはサーバー管理者がコード設定を確認するまで開けません。</p>
             <button type="button" className="btn" onClick={() => (setProject(null), setInfo(null), setRestricted(false))}>
               プロジェクト一覧へ
             </button>
@@ -441,10 +441,10 @@ function RestrictedScreen({
         <h1 className="open-title">{info.name}</h1>
         {midSession ? (
           <p>
-            プロジェクトの設定かコードの設定が、アプリの外で変わりました。内容を確認して信頼すると、元の画面に戻ります。保存していない変更と、編集中の入力は残っています。
+            プロジェクト設定またはコード設定が外部で変更されました。内容を確認して信頼すると元の画面に戻ります。未保存の変更と編集中の入力は保持されます。
           </p>
         ) : (
-          <p>このプロジェクトは、設定を確認して信頼するまで開けません。</p>
+          <p>このプロジェクトは設定を確認して信頼するまで開けません。</p>
         )}
         <button type="button" className="btn" onClick={onClose}>
           プロジェクトを閉じる
@@ -468,8 +468,8 @@ function LocalTokenScreen() {
     <main className="open-project">
       <div className="open-card">
         <h1 className="open-title">loc-studio を開き直してください</h1>
-        <p>サーバーが起動し直されたため、この画面の接続は無効になりました。</p>
-        <p>起動したときに表示された URL（<code>?token=…</code> の付いたもの）から開き直してください。デスクトップ版では、アプリを開き直してください。</p>
+        <p>サーバーが再起動されたため、このセッションは無効になりました。</p>
+        <p>起動時に表示された URL（<code>?token=…</code> 付き）から開き直してください。デスクトップ版ではアプリを再起動してください。</p>
       </div>
     </main>
   );

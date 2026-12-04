@@ -23,7 +23,7 @@ export function UserMenu({ session }: { session: WebSession }) {
         {u.admin && <span className="badge">管理者</span>} ▾
       </button>
       {open && (
-        <div className="popover right menu-pop" role="menu" aria-label="利用者のメニュー">
+        <div className="popover right menu-pop" role="menu" aria-label="利用者メニュー">
           <div className="menu-head small">
             <div>{u.displayName || u.name}</div>
             <div className="muted mono">{u.name}</div>

@@ -38,16 +38,16 @@ describe("言語", () => {
 
   it("誤りがなければ空。重複、空の一覧、基にする言語の誤りを知らせる", () => {
     expect(languageProblems([ja, { id: "en", label: "英語", basedOn: "ja" }], ["ja"])).toEqual([]);
-    expect(languageProblems([], [])).toEqual(["言語を 1 つ以上残してください。"]);
-    expect(languageProblems([ja, { ...ja }], ["ja"])).toEqual(['言語の ID "ja" が重複しています。']);
-    expect(languageProblems([{ id: "ja", label: "日本語", basedOn: "ja" }], ["ja"])).toEqual(['言語 "ja" の基にする言語に、その言語自身は選べません。']);
+    expect(languageProblems([], [])).toEqual(["言語は 1 つ以上必要です。"]);
+    expect(languageProblems([ja, { ...ja }], ["ja"])).toEqual(['言語 ID "ja" が重複しています。']);
+    expect(languageProblems([{ id: "ja", label: "日本語", basedOn: "ja" }], ["ja"])).toEqual(['言語 "ja" の基準言語に自身は指定できません。']);
     // 基にしていた言語を消したとき。
-    expect(languageProblems([{ id: "en", label: "英語", basedOn: "ja" }], ["ja", "en"])).toEqual(['言語 "en" の基にする言語 "ja" がありません。基にする言語を選び直してください。']);
+    expect(languageProblems([{ id: "en", label: "英語", basedOn: "ja" }], ["ja", "en"])).toEqual(['言語 "en" の基準言語 "ja" が見つかりません。基準言語を選び直してください。']);
   });
 
   it("ID の文字の決まりは、新しく足した言語だけに当てる（すでにある言語の ID は、そのまま使える）", () => {
     expect(languageProblems([{ id: "ja jp", label: "x" }], [])).toHaveLength(1);
-    expect(languageProblems([{ id: "ja jp", label: "x" }], [])[0]).toContain('言語の ID "ja jp" は使えません。半角の英数字で始め');
+    expect(languageProblems([{ id: "ja jp", label: "x" }], [])[0]).toContain('言語 ID "ja jp" は使用できません。先頭は半角英数字とし');
     expect(languageProblems([{ id: "Any", label: "x" }], [])[0]).toContain("条件式で");
     expect(languageProblems([{ id: "ja jp", label: "x" }, { id: "all", label: "y" }], ["ja jp", "all"])).toEqual([]);
   });
@@ -87,10 +87,10 @@ describe("列", () => {
   it("誤り: ID の重複、対象のないレビュー列、キーや本文の列がない", () => {
     const base = defaultColumnEntries();
     expect(columnProblems([...base, { use: "builtin.reviewStatus", id: "review", of: "text" }], AVAILABLE)).toEqual([]);
-    expect(columnProblems([...base, { use: "builtin.textStatus", id: "text" }], AVAILABLE)).toEqual(['列の ID "text" が重複しています。']);
-    expect(columnProblems([...base, { use: "builtin.reviewStatus", id: "review", of: "nope" }], AVAILABLE)[0]).toContain('レビューの列 "review" の対象の列（of）がありません');
-    expect(columnProblems([base[0]!], AVAILABLE)).toEqual(["本文の列がありません。"]);
-    expect(columnProblems([base[1]!], AVAILABLE)).toEqual(["キーの列がありません。"]);
+    expect(columnProblems([...base, { use: "builtin.textStatus", id: "text" }], AVAILABLE)).toEqual(['列 ID "text" が重複しています。']);
+    expect(columnProblems([...base, { use: "builtin.reviewStatus", id: "review", of: "nope" }], AVAILABLE)[0]).toContain('レビュー列 "review" の対象列（of）が未設定または無効です');
+    expect(columnProblems([base[0]!], AVAILABLE)).toEqual(["本文列がありません。"]);
+    expect(columnProblems([base[1]!], AVAILABLE)).toEqual(["キー列がありません。"]);
   });
 });
 
@@ -115,9 +115,9 @@ describe("CSV / TSV の列の対応", () => {
 
   it("まとめて編集できない書き方は、理由を返す", () => {
     const differ = readMapping([{ use: "builtin.csv", options: { key: "ID" } }, { use: "builtin.tsv", options: { key: "Key" } }]);
-    expect(differ).toEqual({ reason: expect.stringContaining("フォーマットごとに違う列の対応") });
+    expect(differ).toEqual({ reason: expect.stringContaining("フォーマットごとに異なる列マッピング") });
     expect(readMapping([{ use: "studio.xml" }])).toEqual({ reason: expect.stringContaining("同梱の CSV / TSV（builtin.csv、builtin.tsv）がありません") });
-    expect(readMapping([{ use: "builtin.csv", options: { text: { ja: 1 } } }] as never)).toEqual({ reason: expect.stringContaining("フォーマットごとに違う") });
+    expect(readMapping([{ use: "builtin.csv", options: { text: { ja: 1 } } }] as never)).toEqual({ reason: expect.stringContaining("フォーマットごとに異なる") });
   });
 
   it("formats がないときは、対応を変えたら雛形と同じ 2 つの項目を書く。既定のままなら書かない", () => {
@@ -150,8 +150,8 @@ describe("CSV / TSV の列の対応", () => {
 
   it("誤り: 同じ見出しを、キーと本文や、2 つの言語に使っている", () => {
     expect(mappingProblems({ key: "ID", text: { ja: "JP", en: "EN" }, encoding: "auto" }, LANGS)).toEqual([]);
-    expect(mappingProblems({ key: "ID", text: { ja: "ID" }, encoding: "auto" }, LANGS)).toEqual(['列「ID」を、キーと言語 "ja" の本文の両方に使っています。別の列にしてください。']);
-    expect(mappingProblems({ key: "", text: { ja: "T", en: "T" }, encoding: "auto" }, LANGS)).toEqual(['列「T」を、言語 "ja" の本文と言語 "en" の本文の両方に使っています。別の列にしてください。']);
+    expect(mappingProblems({ key: "ID", text: { ja: "ID" }, encoding: "auto" }, LANGS)).toEqual(['列「ID」がキーと言語 "ja" の本文の両方に割り当てられています。別の列を指定してください。']);
+    expect(mappingProblems({ key: "", text: { ja: "T", en: "T" }, encoding: "auto" }, LANGS)).toEqual(['列「T」が言語 "ja" の本文と言語 "en" の本文の両方に割り当てられています。別の列を指定してください。']);
   });
 });
 
@@ -159,8 +159,8 @@ describe("詳細の JSON", () => {
   it("オブジェクトを読む。検証は名前の文字列でもよい。それ以外は理由を返す", () => {
     expect(parseEntryJson('{ "use": "a", "id": "b" }', false)).toEqual({ value: { use: "a", id: "b" } });
     expect(parseEntryJson('"builtin.whitespace"', true)).toEqual({ value: "builtin.whitespace" });
-    expect(parseEntryJson('"builtin.whitespace"', false)).toEqual({ error: "オブジェクト（{ … }）で書いてください。" });
-    expect(parseEntryJson("[1]", true)).toEqual({ error: "オブジェクト（{ … }）か、名前の文字列で書いてください。" });
-    expect(parseEntryJson("{ broken", false)).toEqual({ error: "JSON の形が正しくありません。" });
+    expect(parseEntryJson('"builtin.whitespace"', false)).toEqual({ error: "オブジェクト（{ … }）で指定してください。" });
+    expect(parseEntryJson("[1]", true)).toEqual({ error: "オブジェクト（{ … }）または文字列で指定してください。" });
+    expect(parseEntryJson("{ broken", false)).toEqual({ error: "JSON の形式が正しくありません。" });
   });
 });

@@ -66,7 +66,7 @@ export function SaveConflictsDialog({
           }),
         );
       })
-      .catch((err: unknown) => reportError(err, "競合したセルを読めませんでした"));
+      .catch((err: unknown) => reportError(err, "競合したセルを読み込めませんでした"));
     return () => {
       alive = false;
     };
@@ -86,7 +86,7 @@ export function SaveConflictsDialog({
         await api.setText({ resourceId: it.resourceId, key: it.key, language: it.language, value: it.draft ?? "" });
         const res = await api.save({ resourceId: it.resourceId });
         const still = res.conflicts.some((c) => c.key === it.key && c.language === it.language);
-        if (still) throw new Error("もう一度競合しました。リソースがまた変更された可能性があります。");
+        if (still) throw new Error("再度競合が発生しました。リソースがさらに変更された可能性があります。");
       } else {
         // 保存済みの値と同じにすると、そのセルのドラフトだけが消える（同じ行のほかの言語は残る）
         await api.setText({ resourceId: it.resourceId, key: it.key, language: it.language, value: it.current ?? "" });
@@ -113,14 +113,14 @@ export function SaveConflictsDialog({
       }}
       footer={
         <>
-          <span className="muted small footer-hint">{remaining > 0 ? `残り ${remaining} 件。閉じても未保存の変更は残ります。` : "すべて解決しました。"}</span>
+          <span className="muted small footer-hint">{remaining > 0 ? `残り ${remaining} 件（閉じても未保存の変更は保持されます）` : "すべて解決しました"}</span>
           <button type="button" className="btn primary" onClick={onClose}>
             閉じる
           </button>
         </>
       }
     >
-      <p className="small">ドラフトを作ったあとで、リソースのこれらの本文が外部で変更されました。セルごとにどちらを残すか選んでください。</p>
+      <p className="small">ドラフト作成後にこれらの本文が外部で変更されました。セルごとに残す値を選択してください。</p>
       <ul className="conflict-list">
         {items.map((it, i) => (
           <li key={`${it.resourceId}:${it.key}@${it.language}`} className={`conflict-item state-${it.state}`}>
@@ -141,7 +141,7 @@ export function SaveConflictsDialog({
                   <div className="ref-text">{it.draft || <span className="muted">（空）</span>}</div>
                 </div>
                 <div>
-                  <div className="muted small">いまのリソースの値</div>
+                  <div className="muted small">現在のリソースの値</div>
                   <div className="ref-text">{it.current || <span className="muted">（空）</span>}</div>
                 </div>
               </div>

@@ -902,8 +902,8 @@ describe("用語の印（options.term）", () => {
 
   it("書き方の誤りは、直し方の分かる例外にする", () => {
     expect(() => terms({ term: "IsTerm" })).toThrow('設定の term はオブジェクト（{ "column": "見出し", "keys": ["TERM_*"] }）で指定してください');
-    expect(() => terms({ term: { col: "IsTerm" } })).toThrow('設定の term に知らない項目 "col" があります');
-    expect(() => terms({ term: { keys: "TERM_*" } })).toThrow("設定の term.keys は、空でない文字列（glob）の配列で指定してください");
+    expect(() => terms({ term: { col: "IsTerm" } })).toThrow('設定の term に不明な項目 "col" があります');
+    expect(() => terms({ term: { keys: "TERM_*" } })).toThrow("設定の term.keys は空でない文字列（glob）の配列で指定してください");
   });
 
   it("新しいリソースには、印の列の見出しも入れる（ファイル内の列と同じ見出しなら重ねない）", () => {

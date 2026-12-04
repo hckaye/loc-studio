@@ -142,6 +142,8 @@ export interface ProjectInfo {
   /** 設定 review.targets のレビュー先（target: "review" のアクション）。 */
   reviewTargets: ActionInfo[];
   validators: { id: string; label: string }[];
+  /** 設定の filters で選んだ絞り込み（設定の順）。ツールバーのボタンと、条件式の欄になる。 */
+  filters: RowFilterInfo[];
   blockComplete: Severity | false;
   warnings: string[];
   pluginErrors: PluginLoadError[];
@@ -273,9 +275,15 @@ export interface RowFilter {
   search?: string;
   /**
    * 列の値での絞り込み。values: どれかの値と同じ（未設定は列の type.default とみなす）。
-   * contains: 値を文字にしたものに、この文字列を含む（大文字小文字を区別しない）。両方書いたら、両方に合う行。
+   * contains: 値を文字にしたものに、この文字列を含む（大文字小文字を区別しない）。
+   * empty: true は値が空のセル、false は値が空でないセル。複数書いたら、すべてに合う行。
    */
-  filters?: { cellId: string; values?: unknown[]; contains?: string }[];
+  filters?: { cellId: string; values?: unknown[]; contains?: string; empty?: boolean }[];
+  /**
+   * 設定の filters で選んだ絞り込み（プラグインの RowFilterDef）の ID。並べたものすべてに合う行。
+   * 言語ごとに確かめる絞り込みは、対象の言語のどれかが合う行（条件式に "ID" とだけ書くのと同じ）。
+   */
+  named?: string[];
   /**
    * 条件式。例: `textStatus@ja = done and (text@en is empty or issues@en >= warning)`。
    * 欄は、行に 1 つの列は "列 ID"、言語ごとの列は "列 ID@言語 ID"（"@any" は対象の言語のどれか、"@all" はすべて。省くと "@any"）。
@@ -291,6 +299,15 @@ export interface RowFilter {
   onlyStale?: boolean;
   /** どれかの言語に未保存の本文がある。 */
   onlyUnsaved?: boolean;
+}
+
+/** 設定の filters で選んだ絞り込み。id は、条件式の欄の名前と、RowFilter.named に書く ID。 */
+export interface RowFilterInfo {
+  id: string;
+  label: string;
+  description?: string;
+  /** language: 言語ごとに確かめる（"ID@言語" と書ける）。entry: 行に 1 回。 */
+  scope: "entry" | "language";
 }
 
 export interface RowsRequest extends RowFilter {

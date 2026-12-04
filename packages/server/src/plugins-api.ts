@@ -45,7 +45,7 @@ export async function info(ctx: WsContext): Promise<ProjectInfo> {
   }
   for (const c of ctx.columns()) {
     if (c.kind === "generated" && !ctx.generatorFor(c)) {
-      warnings.push(`生成列 "${c.id}" の生成器 "${c.generator ?? ""}" が見つかりません（設定の generators を確かめてください）。`);
+      warnings.push(`生成列 "${c.id}" の生成器 "${c.generator ?? ""}" が見つかりません（設定の generators を確認してください）。`);
     }
   }
   const ignored = Object.keys(config.localSettings?.enforce ?? {}).filter((k) => !isEnforceable(k));
@@ -60,7 +60,7 @@ export async function info(ctx: WsContext): Promise<ProjectInfo> {
   const listOf = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
   const referenceLanguages = listOf(editor.referenceLanguages).filter((id) => {
     if (project.language(id)) return true;
-    warnings.push(`設定の editor.referenceLanguages にある言語 "${id}" は、プロジェクトにありません。`);
+    warnings.push(`設定の editor.referenceLanguages にある言語 "${id}" はプロジェクトにありません。`);
     return false;
   });
   const referenceColumns =
@@ -68,14 +68,14 @@ export async function info(ctx: WsContext): Promise<ProjectInfo> {
       ? undefined
       : listOf(editor.referenceColumns).filter((id) => {
           if (ctx.column(id)) return true;
-          warnings.push(`設定の editor.referenceColumns にある列 "${id}" は、設定の columns にありません。`);
+          warnings.push(`設定の editor.referenceColumns にある列 "${id}" は設定の columns にありません。`);
           return false;
         });
   const UNITS = ["codepoints", "utf16", "bytes", "width"] as const;
   let unit: (typeof UNITS)[number] = "codepoints";
   if (editor.count?.unit !== undefined) {
     if ((UNITS as readonly string[]).includes(editor.count.unit)) unit = editor.count.unit;
-    else warnings.push(`設定の editor.count.unit は ${UNITS.join(" / ")} のどれかにしてください（"${String(editor.count.unit)}"）。コードポイントで数えます。`);
+    else warnings.push(`設定の editor.count.unit は ${UNITS.join(" / ")} のいずれかにしてください（"${String(editor.count.unit)}"）。コードポイントで数えます。`);
   }
   // ツリーに進捗を出す列。選択式でない列や、設定にない列は使わない。
   let progressColumn: string | undefined;
@@ -84,11 +84,11 @@ export async function info(ctx: WsContext): Promise<ProjectInfo> {
     const column = typeof wantedProgress === "string" ? ctx.column(wantedProgress) : undefined;
     const usable = column !== undefined && enumOf(column) !== undefined && (column.kind === "meta" || column.kind === "review");
     if (usable) progressColumn = column.id;
-    else warnings.push(`設定の grid.progressColumn "${String(wantedProgress)}" は、選択式の列（ステータスやレビュー）の ID にしてください。既定の列の進捗を出します。`);
+    else warnings.push(`設定の grid.progressColumn "${String(wantedProgress)}" は選択式の列（ステータスやレビュー）の ID にしてください。既定の列の進捗を表示します。`);
   }
   const wantedUnit: unknown = config.grid?.progressUnit;
   if (wantedUnit !== undefined && wantedUnit !== "rows" && wantedUnit !== "characters" && wantedUnit !== "words") {
-    warnings.push(`設定の grid.progressUnit は rows / characters / words のどれかにしてください（"${String(wantedUnit)}"）。行数で数えます。`);
+    warnings.push(`設定の grid.progressUnit は rows / characters / words のいずれかにしてください（"${String(wantedUnit)}"）。行数で集計します。`);
   }
   // 進捗の計算（設定の grid.progress）。登録されていないときの警告は、プロジェクトを開いたときに出ている。
   const calculator = project.progressCalculator()?.calculator;
@@ -113,6 +113,7 @@ export async function info(ctx: WsContext): Promise<ProjectInfo> {
     actions: ctx.configuredActions().map((a) => actionInfo(a.action)),
     reviewTargets: ctx.reviewTargets().filter((a) => a.action.target === "review").map((a) => actionInfo(a.action)),
     validators: [...validators.values()],
+    filters: project.rowFilters().map((f) => ({ id: f.id, label: f.label, ...(f.description !== undefined ? { description: f.description } : {}), scope: f.scope })),
     blockComplete: config.validation?.blockComplete ?? false,
     warnings,
     pluginErrors: project.pluginErrors,

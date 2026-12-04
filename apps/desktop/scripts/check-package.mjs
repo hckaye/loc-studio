@@ -373,14 +373,14 @@ try {
     const firstUser = path.join(tmp, "first-user");
     const fresh = path.join(tmp, "fresh-game");
     const second = path.join(tmp, "second-game");
-    const NEW_BUTTON = `[...document.querySelectorAll("button")].find((b) => b.textContent.trim() === "新しいプロジェクトを作る…")`;
-    const CREATE_BUTTON = `[...document.querySelectorAll("button")].find((b) => b.textContent.trim() === "プロジェクトを作る")`;
+    const NEW_BUTTON = `[...document.querySelectorAll("button")].find((b) => b.textContent.trim() === "新しいプロジェクトを作成…")`;
+    const CREATE_BUTTON = `[...document.querySelectorAll("button")].find((b) => b.textContent.trim() === "プロジェクトを作成")`;
     const PATH_FIELD = `document.querySelector("#new-project-path")`;
     const setInput = (finder, value) =>
       `(() => { const el = ${finder}; Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(el, ${JSON.stringify(value)}); el.dispatchEvent(new Event("input", { bubbles: true })); return true; })()`;
     const run = await launch({ userData: firstUser, project: null, inspectMain: true });
-    await run.until(`!!(${NEW_BUTTON}) && !(${NEW_BUTTON}).disabled`, "最初の画面に「新しいプロジェクトを作る…」が出る", 60_000);
-    check(true, "プロジェクトを渡さずに起動すると（別にサーバーを立てなくても）、最初の画面に「新しいプロジェクトを作る…」が出る");
+    await run.until(`!!(${NEW_BUTTON}) && !(${NEW_BUTTON}).disabled`, "最初の画面に「新しいプロジェクトを作成…」が出る", 60_000);
+    check(true, "プロジェクトを渡さずに起動すると（別にサーバーを立てなくても）、最初の画面に「新しいプロジェクトを作成…」が出る");
     check((await run.evaluate(`typeof window.locStudio?.pickFolder === "function" && typeof window.locStudio?.onCommand === "function"`)) === true, "画面から、フォルダを選ぶ窓とメニューの操作を使える");
     const menu = await run.fileMenu();
     check(menu.join("|") === "新しいプロジェクト…|プロジェクトを開く…|最近使ったプロジェクト|-|再読み込み|-|終了" || process.platform === "darwin", "「ファイル」メニューに「新しいプロジェクト…」がある", menu);

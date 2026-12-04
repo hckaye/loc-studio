@@ -81,7 +81,7 @@ async function fileRevision(file: string): Promise<string | undefined> {
     return `${st.mtimeNs.toString(36)}-${st.size.toString(36)}`;
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code === "ENOENT") return undefined;
-    throw new Error(`ファイルの版を確かめられませんでした: ${file}（${(e as Error).message}）`);
+    throw new Error(`ファイルの版を確認できませんでした: ${file}（${(e as Error).message}）`);
   }
 }
 
@@ -139,14 +139,14 @@ export const globTree: TreeProvider = {
 
   async create(resourcePath: string, data: Uint8Array, ctx: TreeContext): Promise<ResourceRef> {
     if (typeof resourcePath !== "string" || resourcePath === "" || resourcePath.includes("\\") || resourcePath.split("/").some((p) => p === "" || p === "." || p === "..")) {
-      throw new Error(`リソースの場所は、プロジェクトからの相対パス（区切りは "/"）で指定してください: ${JSON.stringify(resourcePath)}`);
+      throw new Error(`リソースのパスはプロジェクトからの相対パス（区切りは "/"）で指定してください: ${JSON.stringify(resourcePath)}`);
     }
     // ツリーに出ない場所には作らない（作っても一覧に出ず、開けないため）。
     const include = stringList(ctx.options["include"], DEFAULT_INCLUDE, "include");
     const exclude = stringList(ctx.options["exclude"], DEFAULT_EXCLUDE, "exclude");
     const opts = { dot: true };
     if (!picomatch(include, opts)(resourcePath) || (exclude.length > 0 && picomatch(exclude, opts)(resourcePath))) {
-      throw new Error(`${resourcePath} は、ツリーの対象（include: ${include.join(", ")}）に入らない場所です。`);
+      throw new Error(`${resourcePath} はツリーの対象（include: ${include.join(", ")}）に含まれないパスです。`);
     }
     const file = resolveInside(ctx.projectRoot, resourcePath);
     try {
@@ -155,7 +155,7 @@ export const globTree: TreeProvider = {
       await writeFile(file, data, { flag: "wx" });
     } catch (e) {
       if ((e as NodeJS.ErrnoException).code === "EEXIST") throw new Error(`${resourcePath} はすでにあります。`);
-      throw new Error(`ファイルを作れませんでした: ${file}（${(e as Error).message}）`);
+      throw new Error(`ファイルを作成できませんでした: ${file}（${(e as Error).message}）`);
     }
     return resourceRef(resourcePath, path.basename(file), glossaryMatcher(ctx.options));
   },
@@ -174,7 +174,7 @@ export const globTree: TreeProvider = {
         if (current !== opts.expectedRevision) {
           throw new RevisionConflictError(
             resource.id,
-            `ファイル ${file} は読み込んだあとで書き換えられています（読み込んだ版 ${opts.expectedRevision}、いまの版 ${current ?? "なし"}）。`,
+            `ファイル ${file} は読み込み後に変更されています（読み込み時の版 ${opts.expectedRevision}、現在の版 ${current ?? "なし"}）。`,
           );
         }
       }

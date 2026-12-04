@@ -38,12 +38,12 @@ export function securitySettings(env: Record<string, string | undefined> = proce
   if (mode === "web") {
     const file = serverConfigFile(env, undefined);
     // 起動の仕組み（launch.mjs）が、サービス層と同じ決め方で見つけたファイルを LOC_STUDIO_SERVER_CONFIG に入れて渡す
-    if (!file) throw new Error("Web モードのサーバーの設定ファイルが決まりません（launch.mjs で起動するか、LOC_STUDIO_SERVER_CONFIG を設定してください）。");
+    if (!file) throw new Error("Web モードのサーバー設定ファイルを特定できません（launch.mjs で起動するか、LOC_STUDIO_SERVER_CONFIG を設定してください）。");
     let raw: unknown;
     try {
       raw = JSON.parse(readFileSync(file, "utf8"));
     } catch (err) {
-      throw new Error(`Web モードのサーバーの設定ファイルを読めません: ${(err as Error).message.split("\n")[0]}`);
+      throw new Error(`Web モードのサーバー設定ファイルを読み込めません: ${(err as Error).message.split("\n")[0]}`);
     }
     const r = (raw ?? {}) as { allowedHosts?: unknown; auth?: { trustedProxyHops?: unknown } };
     if (Array.isArray(r.allowedHosts)) fromConfig = parseHostList(r.allowedHosts.filter((x) => typeof x === "string").join(","));
@@ -55,7 +55,7 @@ export function securitySettings(env: Record<string, string | undefined> = proce
   const g = globalThis as unknown as Record<symbol, boolean | undefined>;
   if (value.loopbackOnlyWeb && !g[WARNED]) {
     g[WARNED] = true;
-    console.warn("[loc-studio] Web モードですが allowedHosts（server.json）も LOC_STUDIO_ALLOWED_HOSTS も設定されていません。ループバック（localhost）からの要求だけを受け付けます。");
+    console.warn("[loc-studio] Web モードですが allowedHosts（server.json）も LOC_STUDIO_ALLOWED_HOSTS も設定されていません。ループバック（localhost）からのリクエストのみ受け付けます。");
   }
   cached = { key, value };
   return value;

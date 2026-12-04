@@ -558,7 +558,7 @@ export const Grid = forwardRef<GridHandle, GridProps>(function Grid(props, ref) 
           <button
             type="button"
             className="g-hlabel g-hsort"
-            aria-label={`${label} で並べ替え（いまは${sorted === "asc" ? "昇順" : sorted === "desc" ? "降順" : "リソースの中の順"}）`}
+            aria-label={`${label} で並べ替え（現在: ${sorted === "asc" ? "昇順" : sorted === "desc" ? "降順" : "リソース順"}）`}
             onClick={(e) => {
               e.stopPropagation();
               props.onSort!(gc);
@@ -578,8 +578,8 @@ export const Grid = forwardRef<GridHandle, GridProps>(function Grid(props, ref) 
           className="g-resize"
           role="separator"
           aria-orientation="vertical"
-          aria-label={`${label} の幅（ドラッグ、または左右の矢印キーで変える）`}
-          title="ドラッグで列の幅を変える"
+          aria-label={`${label} の幅（ドラッグまたは左右の矢印キーで変更）`}
+          title="ドラッグで列幅を変更"
           data-resize={gc.cellId}
           aria-valuenow={gc.width}
           aria-valuemin={MIN_COL_WIDTH}
@@ -602,7 +602,7 @@ export const Grid = forwardRef<GridHandle, GridProps>(function Grid(props, ref) 
     return (
     <div key={g.id} className={`g-group${frozen ? " frozen" : ""}${last ? " frozen-last" : ""}${g.kind === "common" ? " common" : ""}`} style={style}>
       {prevResizeHandle(prevGroup?.columns[prevGroup.columns.length - 1])}
-      {lastCol && <span className="g-resize" aria-hidden="true" title="ドラッグで列の幅を変える" data-resize={lastCol.cellId} onMouseDown={(e) => startResize(e, lastCol)} />}
+      {lastCol && <span className="g-resize" aria-hidden="true" title="ドラッグで列幅を変更" data-resize={lastCol.cellId} onMouseDown={(e) => startResize(e, lastCol)} />}
       <span className="g-group-label" title={g.language ? `${g.label}（${g.language.id}）` : g.label}>
         {g.label}
         {g.language && <span className="g-group-id">{g.language.id}</span>}
@@ -615,15 +615,15 @@ export const Grid = forwardRef<GridHandle, GridProps>(function Grid(props, ref) 
             className={`icon-btn small${g.pinned ? " on" : ""}${g.pinSuspended ? " suspended" : ""}${g.part === "rest" ? " partial" : ""}`}
             aria-pressed={g.pinned || g.pinSuspended === true}
             aria-label={
-              g.part === "rest" ? `${g.label} の全部の列を固定` : g.pinned || g.pinSuspended ? `${g.label} の固定を外す` : `${g.label} を左に固定`
+              g.part === "rest" ? `${g.label} のすべての列を固定` : g.pinned || g.pinSuspended ? `${g.label} の固定を解除` : `${g.label} を左に固定`
             }
             title={
               g.part === "rest"
-                ? "一部の列だけ固定しています。押すとこの言語の全部の列を固定します"
+                ? "一部の列のみ固定中（クリックですべての列を固定）"
                 : g.pinSuspended
-                  ? "固定（表の幅が足りないため一時的に解除中）。押すと固定を外します"
+                  ? "幅不足のため固定を一時解除中（クリックで固定を解除）"
                   : g.pinned
-                    ? "固定を外す"
+                    ? "固定を解除"
                     : "左に固定"
             }
             onClick={() => props.onTogglePin(g.language!.id, g.part)}
@@ -633,8 +633,8 @@ export const Grid = forwardRef<GridHandle, GridProps>(function Grid(props, ref) 
           <button
             type="button"
             className="icon-btn small"
-            aria-label={`${g.label} を隠す`}
-            title="この言語を隠す"
+            aria-label={`${g.label} を非表示`}
+            title="この言語を非表示"
             onClick={() => props.onHideLanguage(g.language!.id)}
           >
             ×
@@ -723,7 +723,7 @@ export const Grid = forwardRef<GridHandle, GridProps>(function Grid(props, ref) 
                 className="g-gutter frozen"
                 style={{ left: 0 }}
                 role="rowheader"
-                {...(allLines ? {} : { title: isExpanded ? "ダブルクリックで、この行を元の高さに戻す" : "ダブルクリックで、この行を広げて、中身をすべて表示する" })}
+                {...(allLines ? {} : { title: isExpanded ? "ダブルクリックで行を元の高さに戻す" : "ダブルクリックで行を展開して全文を表示" })}
                 onMouseDown={(e) => onCellMouseDown(e, vr.index, selection.col)}
                 onDoubleClick={() => toggleExpand(vr.index, undefined, true)}
                 onContextMenu={(e) => onCellContextMenu(e, vr.index, selection.col, true)}
@@ -837,8 +837,8 @@ function ColumnMenu({
         className="icon-btn small col-menu-btn"
         aria-haspopup="menu"
         aria-expanded={open}
-        aria-label={`${label} の列のアクション`}
-        title="列のアクション"
+        aria-label={`${label} の列アクション`}
+        title="列アクション"
         onMouseDown={(e) => e.stopPropagation()}
         onClick={() => {
           const r = btn.current!.getBoundingClientRect();
@@ -855,7 +855,7 @@ function ColumnMenu({
             ref={menu}
             className="menu"
             role="menu"
-            aria-label={`${label} の列のアクション`}
+            aria-label={`${label} の列アクション`}
             style={{ left: pos.left, top: pos.top }}
             onKeyDown={(e) => {
               if (e.key === "Escape") {

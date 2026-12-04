@@ -36,19 +36,19 @@ describe("設定の宣言の形", () => {
     expect(validateSettingDefs(["x"])).toEqual(["settings[0] はオブジェクトにしてください。"]);
     expect(validateSettingDefs([{ label: "A", type: "string" }])).toEqual(["settings[0] の key は空でない文字列にしてください。"]);
     expect(validateSettingDefs([{ key: "a", type: "string" }])).toEqual(['settings[0]（"a"） の label は空でない文字列にしてください。']);
-    expect(validateSettingDefs([{ key: "a", label: "A", type: "date" }])).toEqual(['settings[0]（"a"） の type は string / number / boolean / enum のどれかにしてください。']);
+    expect(validateSettingDefs([{ key: "a", label: "A", type: "date" }])).toEqual(['settings[0]（"a"） の type は string / number / boolean / enum のいずれかにしてください。']);
     expect(validateSettingDefs([{ key: "a", label: "A", type: "string", description: 1 }])).toEqual(['settings[0]（"a"） の description は文字列にしてください。']);
     expect(validateSettingDefs([{ key: "a", label: "A", type: "string" }, { key: "a", label: "B", type: "number" }])).toEqual(['settings[1]（"a"） の key が重複しています。']);
     // 選択式: 選択肢が要る。値は空でない文字列で、重複しない。
-    expect(validateSettingDefs([{ key: "a", label: "A", type: "enum" }])).toEqual(['settings[0]（"a"） は type が enum なので、options に選択肢を 1 つ以上書いてください。']);
+    expect(validateSettingDefs([{ key: "a", label: "A", type: "enum" }])).toEqual(['settings[0]（"a"） は type が enum なので、options に選択肢を 1 つ以上指定してください。']);
     expect(validateSettingDefs([{ key: "a", label: "A", type: "enum", options: [{ value: 1 }] }])).toEqual(['settings[0]（"a"） の options は { value: 空でない文字列, label?: 文字列 } の配列にしてください。']);
     expect(validateSettingDefs([{ key: "a", label: "A", type: "enum", options: [{ value: "x" }, { value: "x" }] }])).toEqual(['settings[0]（"a"） の options の値 "x" が重複しています。']);
-    expect(validateSettingDefs([{ key: "a", label: "A", type: "number", options: [{ value: "x" }] }])).toEqual(['settings[0]（"a"） の options は、type が enum のときだけ書けます。']);
+    expect(validateSettingDefs([{ key: "a", label: "A", type: "number", options: [{ value: "x" }] }])).toEqual(['settings[0]（"a"） の options は type が enum のときだけ指定できます。']);
     // 既定の値も、種類に合っていること。
     expect(validateSettingDefs([{ key: "a", label: "A", type: "boolean", default: "yes" }])).toEqual(['settings[0]（"a"） の default は使えません: true か false ではありません。']);
     // multiline（複数行の入力欄）は、文字の項目だけに書ける。
     expect(validateSettingDefs([{ key: "a", label: "A", type: "string", multiline: true, default: "1 行目\n2 行目" }])).toEqual([]);
-    expect(validateSettingDefs([{ key: "a", label: "A", type: "number", multiline: true }])).toEqual(['settings[0]（"a"） の multiline は、type が string のときだけ書けます。']);
+    expect(validateSettingDefs([{ key: "a", label: "A", type: "number", multiline: true }])).toEqual(['settings[0]（"a"） の multiline は type が string のときだけ指定できます。']);
     expect(validateSettingDefs([{ key: "a", label: "A", type: "string", multiline: "yes" }])).toEqual(['settings[0]（"a"） の multiline は true か false にしてください。']);
     expect(validateSettingDefs([{ key: "a", label: "A", type: "enum", options: [{ value: "x" }], default: "y" }])).toEqual(['settings[0]（"a"） の default は使えません: 選択肢（x）にありません。']);
   });
@@ -172,8 +172,8 @@ describe("設定ファイルの読み込み", () => {
     expect(states[0]!.local).toEqual({});
     expect(states[0]!.values).toEqual({ max: 4, mode: "strict" });
     expect(warnings).toEqual([
-      `プラグイン "with" の設定「上限」の上書き（${localFile} の pluginSettings の "with" の "max"）は数値ではありません。 上書きせずに、設定ファイルの値で動かします。${localFile} を直してください。`,
-      `プラグイン "with" の設定「やり方」の上書き（${localFile} の pluginSettings の "with" の "mode"）は選択肢（strict / loose）にありません。 上書きせずに、既定の値（"strict"）で動かします。${localFile} を直してください。`,
+      `プラグイン "with" の設定「上限」の上書き（${localFile} の pluginSettings の "with" の "max"）は数値ではありません。 上書きせずに設定ファイルの値で動作します。${localFile} を修正してください。`,
+      `プラグイン "with" の設定「やり方」の上書き（${localFile} の pluginSettings の "with" の "mode"）は選択肢（strict / loose）にありません。 上書きせずに既定値（"strict"）で動作します。${localFile} を修正してください。`,
       `${localFile} の pluginSettings の "with" の "typo" は、プラグインが宣言していない設定なので使いません（宣言している設定: max, mode, enabled, note）。`,
       `${localFile} の pluginSettings の "none", "unknown" は使いません。その名前のプラグインは読み込まれていないか、設定（settings）を宣言していません（設定を宣言しているプラグイン: with）。`,
     ]);
@@ -192,7 +192,7 @@ describe("設定ファイルの読み込み", () => {
     const { states, warnings } = await loadPluginSettings(root, [plugin("list", DEFS)]);
     expect(states[0]!.values).toEqual({ max: 10, mode: "strict" });
     expect(warnings).toHaveLength(1);
-    expect(warnings[0]).toContain('はJSON のオブジェクト（{ "キー": 値 }）ではありません。 既定の値で動かします。');
+    expect(warnings[0]).toContain('はJSON のオブジェクト（{ "キー": 値 }）ではありません。 既定値で動作します。');
   });
 
   it("信頼の確認に使う中身は、フォルダの .json だけを、名前の順に返す（フォルダがなければ空）", async () => {
@@ -251,7 +251,7 @@ describe("信頼の確認（設定ファイルのハッシュと要約）", () =
     const withSettings = settingsCandidate(FILE, json, text, { "width.json": '{"max":5,"mode":"strict"}' })!;
     expect(withSettings.hash).not.toBe(before.hash);
     expect(withSettings.files).toEqual([FILE, path.join(path.resolve("/proj"), "loc-studio-plugin-settings", "width.json")]);
-    expect(withSettings.summary!.at(-1)).toEqual({ label: "プラグインの設定（loc-studio-plugin-settings/width.json）", value: 'max = 5、mode = "strict"', note: "プラグインは、この値を読んで動きを変えます" });
+    expect(withSettings.summary!.at(-1)).toEqual({ label: "プラグイン設定（loc-studio-plugin-settings/width.json）", value: 'max = 5、mode = "strict"', note: "プラグインはこの値を読み取って動作を変えます" });
     expect(settingsCandidate(FILE, json, text, { "width.json": '{"max":6,"mode":"strict"}' })!.hash).not.toBe(withSettings.hash);
     // ファイルの並びにはよらない。
     const two = { "a.json": "{}", "b.json": '{"x":1}' };
@@ -264,6 +264,6 @@ describe("信頼の確認（設定ファイルのハッシュと要約）", () =
     const c = settingsCandidate(FILE, plain, JSON.stringify(plain), { "width.json": "こわれた" })!;
     expect(c.kind).toBe("settings");
     // JSON として読めない中身は、そのまま出す。
-    expect(c.summary).toEqual([{ label: "プラグインの設定（loc-studio-plugin-settings/width.json）", value: "こわれた", note: "プラグインは、この値を読んで動きを変えます" }]);
+    expect(c.summary).toEqual([{ label: "プラグイン設定（loc-studio-plugin-settings/width.json）", value: "こわれた", note: "プラグインはこの値を読み取って動作を変えます" }]);
   });
 });

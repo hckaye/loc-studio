@@ -157,7 +157,7 @@ describe("機械翻訳の列（llm.translation）", () => {
     expect(llm.requests.at(-1)!.system).toContain("ユーザーが送る文章を日本語に翻訳してください。");
     expect(llm.calls.at(-1)).toEqual({ model: "test-model", effort: undefined });
     // 設定にないモデルは、その実行だけの値としても、指定できない。
-    await expect(ws.generate({ ...one, overrides: { model: "other-model" } })).rejects.toMatchObject({ code: "invalid", message: expect.stringContaining('実行のたびに変えられる値 "model" がありません') });
+    await expect(ws.generate({ ...one, overrides: { model: "other-model" } })).rejects.toMatchObject({ code: "invalid", message: expect.stringContaining('実行時に変更できる値 "model" がありません') });
     // 設定に候補を並べると、その中から選べる。候補にないモデルは、選べない。
     await tp.patchConfig({ generators: { mt: { use: "llm.translate", options: { endpoint: llm.url, model: "test-model", models: ["big-model"] } }, check: { use: "llm.evaluate", options: { endpoint: llm.url, model: "test-model" } } } });
     await ws.reloadPlugins();
@@ -305,10 +305,10 @@ describe("条件に合う行だけを生成する（filter）", () => {
     const ws = await tp.open();
     await expect(
       ws.generate({ columnId: "mt", scope: "selection", resourceId: UI, keys: ["UI_OK"], languages: ["ko"], filter: { where: "key = UI_OK", languages: ["ko"] } }),
-    ).rejects.toMatchObject({ code: "invalid", message: expect.stringContaining("filter（条件に合う行）は、scope が resource か project のときに指定できます") });
+    ).rejects.toMatchObject({ code: "invalid", message: expect.stringContaining("filter（条件に一致する行）は、scope が resource か project のときに指定できます") });
     await expect(ws.generate({ columnId: "mt", scope: "resource", resourceId: UI, languages: ["ko"], filter: { where: "noSuchColumn = 1", languages: ["ko"] } })).rejects.toMatchObject({
       code: "invalid",
-      message: expect.stringContaining('条件式の "noSuchColumn" に当たる列がありません'),
+      message: expect.stringContaining('条件式の "noSuchColumn" に対応する列がありません'),
     });
     await expect(ws.generate({ columnId: "mt", scope: "resource", resourceId: UI, languages: ["ko"], filter: { where: "key = UI_OK" } as never })).rejects.toMatchObject({
       code: "invalid",

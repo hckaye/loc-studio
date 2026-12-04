@@ -195,7 +195,7 @@ async function loadGenerated(
     try {
       glossary = await ctx.glossary({ unrestricted: true });
     } catch (err) {
-      ctx.warn(`生成器 "${generator.id}" に渡す用語集を作れませんでした: ${errorText(err)}`);
+      ctx.warn(`生成器 "${generator.id}" に渡す用語集を作成できませんでした: ${errorText(err)}`);
       return out;
     }
   }

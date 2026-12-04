@@ -216,7 +216,7 @@ describe("プラグインのリソースと列での、基になる言語の値"
   it("使えない basedOnColumn は、警告にして、本文を基の値にする", async () => {
     const lang = (basedOnColumn: unknown, basedOn: string | null = "ja") => ({ id: "en", label: "英語", ...(basedOn !== null ? { basedOn } : {}), basedOnColumn });
     for (const [language, message] of [
-      [lang("nothing"), '言語 "en" の basedOnColumn "nothing" という列は、設定の columns にありません'],
+      [lang("nothing"), '言語 "en" の basedOnColumn "nothing" という列は設定の columns にありません'],
       [lang("plain", null), '言語 "en" には basedOn がないため、basedOnColumn "plain" は使いません'],
     ] as const) {
       seen = [];

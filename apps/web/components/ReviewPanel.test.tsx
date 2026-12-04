@@ -105,7 +105,7 @@ describe("レビューの投稿パネル", () => {
       const { api } = setup({ columns }, []);
       const ok = (await screen.findByRole("radio", { name: /承認/ })) as HTMLInputElement;
       await waitFor(() => expect(ok.disabled).toBe(true));
-      expect(ok.closest("label")!.title).toBe("「承認」には、差し戻し からだけ変えられます");
+      expect(ok.closest("label")!.title).toBe("「承認」には 差し戻し からのみ変更できます");
       expect((screen.getByRole("radio", { name: /差し戻し/ }) as HTMLInputElement).disabled).toBe(false);
       fireEvent.click(ok);
       expect((screen.getByRole("button", { name: "投稿" }) as HTMLButtonElement).disabled).toBe(true);

@@ -17,7 +17,7 @@ import { isRpcError, type ClientApi } from "@/lib/client/api";
  */
 
 const LAYER_LABEL: Record<string, string> = { builtin: "同梱", app: "アプリ", project: "プロジェクト", local: "この PC" };
-const KIND_LABEL: Record<string, string> = { settings: "設定ファイル", config: "コードの設定", plugin: "プラグイン" };
+const KIND_LABEL: Record<string, string> = { settings: "設定ファイル", config: "コード設定", plugin: "プラグイン" };
 const FILES_COLLAPSE = 6;
 
 export interface PluginTrustDialogProps {
@@ -57,7 +57,7 @@ export function PluginTrustDialog(props: PluginTrustDialogProps) {
         // 制限された状態なのに確認するものがない（ファイルが信頼済みの中身に戻った、など）: 読み直して先へ進む
         if (restrictedRef.current && p.untrusted.length === 0) onTrustedLatest.current(await api.reloadPlugins());
       })
-      .catch((err: unknown) => reportError(err, "プラグインの一覧を読めませんでした"));
+      .catch((err: unknown) => reportError(err, "プラグイン一覧を読み込めませんでした"));
   }, [api, reportError]);
   useEffect(load, [load]);
 
@@ -67,7 +67,7 @@ export function PluginTrustDialog(props: PluginTrustDialogProps) {
     try {
       // 画面に出したものと同じ path と hash を返す（そのあいだに書き換えられていたら conflict）
       const next = await api.trustPlugins({ items: list.map((p) => ({ path: p.path, hash: p.hash })) });
-      if (next.pluginErrors.length > 0) push("warning", `読み込みました（エラー ${next.pluginErrors.length} 件。プラグインの画面で確認できます）`);
+      if (next.pluginErrors.length > 0) push("warning", `読み込みました（エラー ${next.pluginErrors.length} 件。プラグイン一覧で確認してください）`);
       else push("success", `${list.length} 件を信頼して読み込みました`);
       setChanged(false);
       if (next.restricted) {
@@ -87,7 +87,7 @@ export function PluginTrustDialog(props: PluginTrustDialogProps) {
             return;
           }
         } catch (reloadErr) {
-          if (!isRpcError(reloadErr, "untrusted")) reportError(reloadErr, "読み直せませんでした");
+          if (!isRpcError(reloadErr, "untrusted")) reportError(reloadErr, "再読み込みできませんでした");
         }
         setChanged(true);
         load();
@@ -129,58 +129,56 @@ export function PluginTrustDialog(props: PluginTrustDialogProps) {
     >
       {changed && (
         <p className="hint-error" role="alert">
-          確認しているあいだにファイルが変わりました。一覧を読み直したので、内容をもう一度確かめてください。
+          確認中にファイルが変更されました。一覧を再読み込みしたため、内容を再度確認してください。
         </p>
       )}
       {props.midSession && (
         <p className="trust-continued small" role="status">
-          プロジェクトの設定かコードの設定が、アプリの外で変わりました。内容を確認して信頼すると、元の画面に戻ります。保存していない変更と、編集中の入力は残っています。
+          プロジェクト設定またはコード設定が外部で変更されました。内容を確認して信頼すると元の画面に戻ります（未保存の変更と編集中の入力は保持されます）。
         </p>
       )}
       {continued && !props.midSession && list !== null && list.length > 0 && (
         <p className="trust-continued small" role="status">
-          設定を信頼しました。続けて、このプロジェクトのコードを確認します。
+          設定を信頼しました。続けてこのプロジェクトのコードを確認してください。
         </p>
       )}
       <div className="trust-warning" role="note">
         {hasSettings && (
           <>
             <p>
-              「{name}」の<strong>設定ファイル</strong>を確認してください。設定ファイルは、データの保存先、読み込むプラグインのフォルダ、接続する外部のサービス、使う環境変数を決めます。
+              「{name}」の<strong>設定ファイル</strong>を確認してください。設定ファイルではデータ保存先、プラグインフォルダ、外部接続先、参照する環境変数が指定されます。
             </p>
             <p>
-              書かれた接続先には、この PC からあなたの権限で接続します。下の内容に心当たりがある、信頼できる人のプロジェクトだけ開いてください。
+              記載された接続先へはこの PC から現在のユーザー権限で接続します。内容を確認し、信頼できるプロジェクトのみ開いてください。
             </p>
           </>
         )}
         {codeCount > 0 && (
           <>
             <p>
-              「{name}」には、実行されるコードが <strong>{codeCount} 件</strong>あります。
+              「{name}」には実行対象のコードが <strong>{codeCount} 件</strong>含まれています。
             </p>
             <p>
-              コードは、この PC の上で<strong>あなたと同じ権限</strong>で動き、ファイルの読み書きやネットワークへの接続ができます。
-              内容を知っている、信頼できる人のプロジェクトだけ読み込んでください。
+              コードはこの PC 上で<strong>現在のユーザーと同じ権限</strong>で実行され、ファイルの読み書きやネットワーク接続が可能です。信頼できるプロジェクトのみ読み込んでください。
             </p>
           </>
         )}
-        {list !== null && list.length === 0 && <p>確認が必要なものはありません。</p>}
+        {list !== null && list.length === 0 && <p>確認が必要な項目はありません。</p>}
         {props.restricted ? (
           <p className="small">
             {hasSettings ? (
               <>
-                プロジェクトは設定がないと動かないため、<strong>設定ファイルを信頼するまで開けません</strong>（読み込まずに開くことはできません）。信頼しない場合はプロジェクトを閉じます。
-                保存先などの項目が変わると、もう一度確認します。言語や列などの変更では確認しません。
+                <strong>設定ファイルを信頼するまでプロジェクトを開けません</strong>（信頼しない場合はプロジェクトを閉じます）。保存先などの基盤設定が変更されると再確認されます。言語や列の変更では再確認されません。
               </>
             ) : (
               <>
-                このプロジェクトは<strong>コードの設定（loc-studio.config.*）</strong>を使っているため、信頼するまで開けません。信頼しない場合はプロジェクトを閉じます。
+                このプロジェクトは<strong>コード設定（loc-studio.config.*）</strong>を使用しているため、信頼するまで開けません。信頼しない場合はプロジェクトを閉じます。
               </>
             )}
           </p>
         ) : (
           <p className="muted small">
-            読み込まずに開いても、本文の編集と保存はできます。プラグインが提供するバリデータ、列、アクションなどは使えません。ファイルが変わると、もう一度確認します。
+            読み込まずに開いても本文の編集・保存は可能です。プラグインが提供するバリデータ、列、アクションなどは無効になります。ファイルが変更された場合は再度確認されます。
           </p>
         )}
       </div>
@@ -195,10 +193,10 @@ export function PluginTrustDialog(props: PluginTrustDialogProps) {
                 <span className="badge">{LAYER_LABEL[p.layer] ?? p.layer}</span>
                 <span className="mono break">{p.path}</span>
               </div>
-              {p.kind === "config" && <p className="small trust-config-note">プロジェクトのコードの設定（loc-studio.config.*）です。開くたびにこのファイルのコードが実行されます。</p>}
+              {p.kind === "config" && <p className="small trust-config-note">プロジェクトのコード設定（loc-studio.config.*）です。プロジェクトを開くたびに実行されます。</p>}
               {p.kind === "settings" && (
                 <>
-                  <p className="small trust-config-note">プロジェクトの設定ファイルです。次の内容で開きます（値は書かれたままの形で、パスワードは伏せてあります）。</p>
+                  <p className="small trust-config-note">プロジェクトの設定ファイルです。以下の内容で開きます（パスワードはマスク表示）。</p>
                   <SummaryList summary={p.summary ?? []} />
                 </>
               )}
@@ -224,7 +222,7 @@ function SummaryList({ summary }: { summary: SummaryRow[] }) {
     <>
       {hosts.length > 0 && (
         <p className="trust-hosts small" role="note">
-          この設定で接続する先:{" "}
+          接続先ホスト:{" "}
           {hosts.map((h) => (
             <span key={h} className="badge warn mono">
               <bdi>{h}</bdi>
@@ -278,14 +276,14 @@ function FileList({ files, hash }: { files: string[]; hash: string }) {
   if (files.length <= FILES_COLLAPSE) {
     return (
       <div className="trust-files">
-        <div className="small muted">確認の対象のファイル（{files.length}）</div>
+        <div className="small muted">対象ファイル（{files.length}）</div>
         {body}
       </div>
     );
   }
   return (
     <details className="trust-files">
-      <summary className="small">確認の対象のファイル（{files.length}）</summary>
+      <summary className="small">対象ファイル（{files.length}）</summary>
       {body}
     </details>
   );

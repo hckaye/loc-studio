@@ -30,7 +30,7 @@ export function useJobs(onFinished: (job: JobInfo) => void) {
       return list;
     } catch (err) {
       if (isRpcError(err, "network")) console.warn(err);
-      else reportError(err, "ジョブの一覧");
+      else reportError(err, "ジョブ一覧");
       return [];
     }
   }, [api, reportError]);
@@ -90,7 +90,7 @@ export function JobsIndicator({ jobs, active, onCancel, onOpenChange }: { jobs: 
         {active ? <span className="spinner" aria-hidden="true" /> : "⚙"} ジョブ{running.length > 0 ? ` ${running.length}` : ""}
       </button>
       {open && (
-        <div className="popover right jobs-popover" role="region" aria-label="ジョブの一覧">
+        <div className="popover right jobs-popover" role="region" aria-label="ジョブ一覧">
           {jobs.length === 0 && <p className="muted small">ジョブはありません。</p>}
           <ul className="plain-list">
             {[...jobs].reverse().map((j) => {
@@ -106,7 +106,7 @@ export function JobsIndicator({ jobs, active, onCancel, onOpenChange }: { jobs: 
                       </button>
                     )}
                   </div>
-                  <div className="bar" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label={`${j.label} の進み具合`}>
+                  <div className="bar" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label={`${j.label} の進捗`}>
                     <span className="fill" style={{ width: `${pct}%` }} />
                   </div>
                   <div className="muted small">

@@ -55,11 +55,11 @@ describe("表", () => {
     const gen = cell(container, 0, ".k-generated");
     expect(gen.textContent).toContain("back 0");
     // 生成のあとで本文が変わった結果には、レビューと同じ「変更あり」の印を出す（理由は、ツールチップに出す）。
-    expect(within(gen).getByText("変更あり").getAttribute("title")).toBe("生成結果: 変更あり（生成のあとで、元の本文や設定が変わりました。生成し直すと、最新になります）");
-    expect(within(cell(container, 1, ".k-generated")).getByText("最新").getAttribute("title")).toBe("生成結果: 最新（いまの本文から生成した結果です）");
+    expect(within(gen).getByText("変更あり").getAttribute("title")).toBe("生成結果: 変更あり（生成後に本文や設定が変更されました。再生成で最新になります）");
+    expect(within(cell(container, 1, ".k-generated")).getByText("最新").getAttribute("title")).toBe("生成結果: 最新（現在の本文から生成済み）");
     expect(within(cell(container, 0, ".k-actions")).getByRole("button", { name: "チケット" })).toBeTruthy();
     // 言語グループの見出し
-    expect(screen.getByRole("button", { name: "日本語 の固定を外す" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "日本語 の固定を解除" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "英語 を左に固定" })).toBeTruthy();
   });
 
@@ -121,7 +121,7 @@ describe("表", () => {
   it("行の構成を変えられない役割では、キーのセルをダブルクリックしても窓を開かず、理由を知らせる", async () => {
     const { container } = await renderStudio({ permissions: { role: "translator", can: { edit: true, review: false, run: false, structure: false, manage: false } } });
     fireEvent.doubleClick(cell(container, 1, ".k-key"));
-    expect(await screen.findByText("行の追加・削除とリソースの作成は、あなたの役割ではできません")).toBeTruthy();
+    expect(await screen.findByText("行の追加・削除とリソース作成は現在の役割では実行できません")).toBeTruthy();
     expect(screen.queryByRole("dialog", { name: "キーを変更" })).toBeNull();
   });
 
@@ -151,19 +151,97 @@ describe("絞り込み", () => {
 
   it("「問題あり」は、数える重さを選べる（既定は警告以上）", async () => {
     const { api } = await renderStudio();
-    expect(screen.queryByRole("combobox", { name: "問題の重さ" })).toBeNull();
+    expect(screen.queryByRole("combobox", { name: "問題の重要度" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "問題あり" }));
     await waitFor(() => expect(lastRows(api).onlyIssues).toBe("warning"));
-    fireEvent.change(screen.getByRole("combobox", { name: "問題の重さ" }), { target: { value: "error" } });
+    fireEvent.change(screen.getByRole("combobox", { name: "問題の重要度" }), { target: { value: "error" } });
     await waitFor(() => expect(lastRows(api).onlyIssues).toBe("error"));
     fireEvent.click(screen.getByRole("button", { name: "問題あり" }));
     await waitFor(() => expect(lastRows(api).onlyIssues).toBeUndefined());
   });
 
+  /** 「ほかの列」から列を選ぶ（その列の絞り込みが、開いた状態で出る）。 */
+  const pickOther = (name: string) => {
+    const toolbar = within(screen.getByRole("toolbar", { name: "表の操作" }));
+    fireEvent.click(toolbar.getByRole("button", { name: /^ほかの列/ }));
+    fireEvent.click(within(screen.getByRole("menu", { name: "絞り込む列を選択" })).getByRole("menuitem", { name }));
+  };
+
+  it("「ほかの列」に、ボタンで出ていない、値を持つ列がすべて並ぶ（アクション列は並ばない）。選ぶと、その列の絞り込みが開く", async () => {
+    await renderStudio();
+    const toolbar = within(screen.getByRole("toolbar", { name: "表の操作" }));
+    fireEvent.click(toolbar.getByRole("button", { name: /^ほかの列/ }));
+    const menu = screen.getByRole("menu", { name: "絞り込む列を選択" });
+    expect(within(menu).getAllByRole("menuitem").map((b) => b.textContent)).toEqual(["キー", "メモ", "本文", "上限", "逆翻訳"]);
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "本文" }));
+    // メニューは閉じ、本文の絞り込みが、言語ごとの欄を開いた状態で出る。
+    expect(screen.queryByRole("menu", { name: "絞り込む列を選択" })).toBeNull();
+    const group = within(screen.getByRole("group", { name: "本文 で絞り込む" }));
+    expect(group.getAllByRole("combobox").map((s) => s.getAttribute("aria-label"))).toEqual(["本文（日本語） の値の有無", "本文（英語） の値の有無"]);
+    expect(group.getAllByRole("searchbox").map((s) => s.getAttribute("aria-label"))).toEqual(["本文（日本語） に含む文字", "本文（英語） に含む文字"]);
+    // 選んだ列は、ボタンで出て、「ほかの列」からは外れる。
+    expect(toolbar.getByRole("button", { name: /^本文/ }).getAttribute("title")).toBe("「本文」列の値（空かどうか、含む文字）で行を絞り込む");
+    fireEvent.click(toolbar.getByRole("button", { name: /^ほかの列/ }));
+    expect(within(screen.getByRole("menu", { name: "絞り込む列を選択" })).getAllByRole("menuitem").map((b) => b.textContent)).toEqual(["キー", "メモ", "上限", "逆翻訳"]);
+  });
+
+  it("本文や生成列も、空かどうかで絞り込める（訳文があって、逆翻訳が空の行）。絞り込んでいる列は、ボタンで残り、「解除」で外せる", async () => {
+    const { api } = await renderStudio();
+    const toolbar = within(screen.getByRole("toolbar", { name: "表の操作" }));
+    pickOther("本文");
+    fireEvent.change(screen.getByRole("combobox", { name: "本文（英語） の値の有無" }), { target: { value: "filled" } });
+    await waitFor(() => expect(lastRows(api).filters).toEqual([{ cellId: "text@en", empty: false }]));
+    pickOther("逆翻訳");
+    // 逆翻訳の列は英語だけにあるので、英語の欄だけが出る。
+    fireEvent.change(screen.getByRole("combobox", { name: "逆翻訳（英語） の値の有無" }), { target: { value: "empty" } });
+    await waitFor(() =>
+      expect(lastRows(api).filters).toEqual([
+        { cellId: "text@en", empty: false },
+        { cellId: "back@en", empty: true },
+      ]),
+    );
+    // 別の列を選んだあとも、絞り込んでいる本文の列はボタンで残り、効いている数が出る。
+    expect(toolbar.getByRole("button", { name: /^本文/ }).textContent).toContain("1");
+    expect(screen.getByRole("button", { name: /^絞り込みを解除/ }).textContent).toBe("絞り込みを解除（2）");
+    // 「指定なし」に戻すと、その条件だけを外す。
+    fireEvent.change(screen.getByRole("combobox", { name: "逆翻訳（英語） の値の有無" }), { target: { value: "" } });
+    await waitFor(() => expect(lastRows(api).filters).toEqual([{ cellId: "text@en", empty: false }]));
+    // 列の「解除」で、その列の条件をすべて外す（本文の絞り込みは、開いたまま）。
+    fireEvent.click(within(screen.getByRole("group", { name: "本文 で絞り込む" })).getByRole("button", { name: "解除" }));
+    await waitFor(() => expect(lastRows(api).filters).toBeUndefined());
+  });
+
+  it("設定の filters の絞り込みは、「状態で絞り込む」にボタンで並び、押すとその ID を送る。「絞り込みを解除」で外れる", async () => {
+    const { api } = await renderStudio({
+      filters: [
+        { id: "notBack", label: "逆翻訳がまだ", description: "訳文が入っていて、まだ逆翻訳していない行だけを表示します。", scope: "language" },
+        { id: "long", label: "長い行", scope: "entry" },
+      ],
+    });
+    const group = within(within(screen.getByRole("toolbar", { name: "表の操作" })).getByRole("group", { name: "行の状態で絞り込む" }));
+    expect(group.getAllByRole("button").map((b) => b.textContent)).toEqual(["未翻訳のみ", "問題あり", "要確認", "未保存", "逆翻訳がまだ", "長い行"]);
+    const button = group.getByRole("button", { name: "逆翻訳がまだ" });
+    expect(button.getAttribute("title")).toBe("訳文が入っていて、まだ逆翻訳していない行だけを表示します。");
+    expect(group.getByRole("button", { name: "長い行" }).getAttribute("title")).toBe("「長い行」に該当する行のみ表示");
+    expect(button.getAttribute("aria-pressed")).toBe("false");
+    expect(lastRows(api).named).toBeUndefined();
+    fireEvent.click(button);
+    await waitFor(() => expect(lastRows(api).named).toEqual(["notBack"]));
+    expect(button.getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(group.getByRole("button", { name: "長い行" }));
+    await waitFor(() => expect(lastRows(api).named).toEqual(["notBack", "long"]));
+    fireEvent.click(button);
+    await waitFor(() => expect(lastRows(api).named).toEqual(["long"]));
+    expect(screen.getByRole("button", { name: /^絞り込みを解除/ }).textContent).toBe("絞り込みを解除（1）");
+    fireEvent.click(screen.getByRole("button", { name: /^絞り込みを解除/ }));
+    await waitFor(() => expect(lastRows(api).named).toBeUndefined());
+    expect(group.getByRole("button", { name: "長い行" }).getAttribute("aria-pressed")).toBe("false");
+  });
+
   it("文字の列は「含む」で絞り込み、選択式の列は値で絞り込む。空に戻すと条件を外す", async () => {
     const { api } = await renderStudio();
     const toolbar = within(screen.getByRole("toolbar", { name: "表の操作" }));
-    fireEvent.click(toolbar.getByRole("button", { name: /^メモ/ }));
+    pickOther("メモ");
     const input = await screen.findByRole("searchbox", { name: "メモ に含む文字" });
     fireEvent.change(input, { target: { value: "  memo1 " } });
     await waitFor(() => expect(lastRows(api).filters).toEqual([{ cellId: "note", contains: "memo1" }]));
@@ -185,31 +263,32 @@ describe("ツールバーのまとまり", () => {
     expect(groupOf("検索と条件").getByRole("searchbox", { name: "検索" })).toBeTruthy();
     expect(names("検索と条件")).toEqual(["このファイル", "全体", "条件 ▾", "★ お気に入り ▾"]);
     // 列の名前だけのボタンは、「列の値で絞り込む」の見出しの下に並ぶ。
-    expect(names("列の値で絞り込む")).toEqual(["状態 ▾", "レビュー ▾", "メモ ▾", "上限 ▾"]);
+    // 選択式の列は、ボタンで出る。ほかの列は、「ほかの列」から選ぶ。
+    expect(names("列の値で絞り込む")).toEqual(["状態 ▾", "レビュー ▾", "ほかの列 ▾"]);
     expect(names("行の状態で絞り込む")).toEqual(["未翻訳のみ", "問題あり", "要確認", "未保存"]);
     expect(names("行とリソースの操作")).toEqual(["＋ 行を追加", "行を削除", "一括アクション ▾", "元に戻す", "やり直す", "再読み込み"]);
-    expect(names("表示")).toEqual(["列 7 / 7 ▾", "言語 2 / 2", "全行", "1 行", "3 行", "5 行", "印", "列", "詳細"]);
+    expect(names("表示")).toEqual(["列 7 / 7 ▾", "言語 2 / 2", "全行", "1 行", "3 行", "5 行", "アイコン", "列", "詳細"]);
     expect(names("保存")).toEqual(["取り消す", "保存"]);
     // 見出しは、画面に文字として出ている。
     const toolbar = screen.getByRole("toolbar", { name: "表の操作" });
-    expect([...toolbar.querySelectorAll(".tb-caption")].map((c) => c.textContent)).toEqual(["検索", "列の値で絞り込む", "行の状態で絞り込む", "操作", "表示"]);
-    expect([...toolbar.querySelectorAll(".tb-label")].map((l) => l.textContent)).toEqual(["行の高さ", "検証の結果"]);
+    expect([...toolbar.querySelectorAll(".tb-caption")].map((c) => c.textContent)).toEqual(["検索", "列で絞り込む", "状態で絞り込む", "操作", "表示"]);
+    expect([...toolbar.querySelectorAll(".tb-label")].map((l) => l.textContent)).toEqual(["行の高さ", "検証表示"]);
   });
 
   it("ボタンのツールチップは、何をするボタンかを文で説明する", async () => {
     await renderStudio();
     const title = (group: string, name: RegExp | string) => groupOf(group).getByRole("button", { name }).getAttribute("title");
-    expect(title("列の値で絞り込む", /^状態/)).toBe("「状態」の列の値を選んで、行を絞り込む");
-    expect(title("列の値で絞り込む", /^メモ/)).toBe("「メモ」の列に含む文字で、行を絞り込む");
-    expect(title("行の状態で絞り込む", "未翻訳のみ")).toBe("表示中の言語のどれかの本文が空の行だけを表示する");
-    expect(title("行の状態で絞り込む", "問題あり")).toBe("検証で、警告以上の問題が見つかった行だけを表示する");
-    expect(title("行の状態で絞り込む", "要確認")).toBe("レビューのあとで対象の値が変わった行と、基の言語の本文が変わった行だけを表示する");
-    expect(title("行の状態で絞り込む", "未保存")).toBe("まだ保存していない本文の変更がある行だけを表示する");
-    expect(title("行とリソースの操作", "＋ 行を追加")).toBe("選んでいる行の後ろに、新しい行を追加する（行を選んでいなければ、末尾に追加する）");
-    expect(title("行とリソースの操作", "行を削除")).toBe("選んでいる 1 行を削除する（確かめてから消します。Ctrl / Shift を押しながら選ぶと、複数の行を選べます）");
-    expect(title("表示", "全行表示")).toBe("行の高さを中身に合わせ、本文とほかの列の値を、切らずにすべて表示する");
-    expect(title("表示", "3 行表示")).toBe("1 つの行に、本文を 3 行まで表示する（切れた行は、セルのダブルクリックで広げられます）");
-    expect(title("表示", "詳細")).toBe("選択した行の、全言語の本文、検証結果、レビューの投稿、変更履歴を右に表示する");
+    expect(title("列の値で絞り込む", /^状態/)).toBe("「状態」列の値で行を絞り込む");
+    expect(title("列の値で絞り込む", /^ほかの列/)).toBe("ほかの列の値で行を絞り込む");
+    expect(title("行の状態で絞り込む", "未翻訳のみ")).toBe("表示中の言語のいずれかが未入力の行のみ表示");
+    expect(title("行の状態で絞り込む", "問題あり")).toBe("検証で 警告 以上の問題がある行のみ表示");
+    expect(title("行の状態で絞り込む", "要確認")).toBe("レビュー後に値が変更された行、または基準言語の本文が更新された行のみ表示");
+    expect(title("行の状態で絞り込む", "未保存")).toBe("未保存の本文変更がある行のみ表示");
+    expect(title("行とリソースの操作", "＋ 行を追加")).toBe("選択行の直後に新しい行を追加（未選択時は末尾に追加）");
+    expect(title("行とリソースの操作", "行を削除")).toBe("選択中の 1 行を削除（Ctrl / Shift で複数選択可）");
+    expect(title("表示", "全行表示")).toBe("内容に合わせて行の高さを自動調整し、全文を表示");
+    expect(title("表示", "3 行表示")).toBe("本文を最大 3 行まで表示（省略された行はダブルクリックで展開）");
+    expect(title("表示", "詳細")).toBe("選択行の全言語本文・検証結果・レビュー・変更履歴を右パネルに表示");
   });
 
   it("絞り込んでいる間だけ「絞り込みを解除」が出て、効いている数を示す。押すと、検索と条件と状態をまとめて外す", async () => {
@@ -219,7 +298,7 @@ describe("ツールバーのまとまり", () => {
     expect(clear()).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "未翻訳のみ" }));
     fireEvent.click(screen.getByRole("button", { name: "問題あり" }));
-    fireEvent.change(screen.getByRole("combobox", { name: "問題の重さ" }), { target: { value: "error" } });
+    fireEvent.change(screen.getByRole("combobox", { name: "問題の重要度" }), { target: { value: "error" } });
     fireEvent.change(screen.getByRole("searchbox", { name: "検索" }), { target: { value: "save" } });
     await waitFor(() => expect(lastRows()).toMatchObject({ search: "save", onlyUntranslated: true, onlyIssues: "error" }));
     expect(clear()!.textContent).toBe("絞り込みを解除（3）");
@@ -292,7 +371,7 @@ describe("列の幅のドラッグ", () => {
   it("列を本文だけにした言語でも、言語の見出しの境目と、列の見出しの境目の両方で、本文の幅を変えられる", async () => {
     const { container } = await renderStudio();
     // 列の表示で、日本語にある列を本文だけにする（英語には、英語だけの「逆翻訳」が残る）。
-    fireEvent.click(screen.getByRole("button", { name: /^表示する列を選ぶ/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^表示する列を選択/ }));
     for (const name of [/^状態/, /^レビュー/, /^操作/]) fireEvent.click(within(screen.getByRole("dialog", { name: "表示する列" })).getByRole("checkbox", { name }));
     await waitFor(() => expect(groupHeader(container, "日本語").style.width).toBe("300px"));
     drag(groupHeader(container, "日本語").querySelector(".g-resize:not(.g-resize-prev)"), 50);
@@ -366,10 +445,10 @@ describe("選択式のセル", () => {
     );
     fireEvent.click(within(cell(container, 0, ".k-enum", 0)).getByRole("button"));
     fireEvent.click(within(await screen.findByRole("listbox")).getByText("完了"));
-    const dialog = await screen.findByRole("dialog", { name: "ほかの人が先に変更しました" });
+    const dialog = await screen.findByRole("dialog", { name: "他のユーザーが先に変更しました" });
     expect(within(dialog).getByText("alice", { exact: false })).toBeTruthy();
-    expect(within(dialog).getByText("いまの値")).toBeTruthy();
-    expect(within(dialog).getByText("あなたの値")).toBeTruthy();
+    expect(within(dialog).getByText("現在の値")).toBeTruthy();
+    expect(within(dialog).getByText("自分の値")).toBeTruthy();
     await act(async () => {
       fireEvent.click(within(dialog).getByRole("button", { name: "自分の値で上書き" }));
     });
@@ -533,7 +612,7 @@ describe("生成列とアクション列", () => {
     });
     fireEvent.click(within(cell(container, 0, ".k-generated")).getByRole("button", { name: /を生成/ }));
     const dialog = await screen.findByRole("dialog", { name: "生成: 逆翻訳" });
-    const batch = (await within(dialog).findByLabelText("まとめて送る件数（バッチサイズ）")) as HTMLInputElement;
+    const batch = (await within(dialog).findByLabelText("バッチサイズ（1 回のリクエスト件数）")) as HTMLInputElement;
     // 件数を数えたときに返る、生成器の既定。
     await waitFor(() => expect(batch.value).toBe("4"));
     // 誤った値では、理由を出して、始められない。
@@ -614,7 +693,7 @@ describe("保存の競合と取り消し", () => {
     fireEvent.click(within(items[1]!).getByRole("button", { name: "リソースの値を使う" }));
     await waitFor(() => expect(api.setText).toHaveBeenLastCalledWith({ resourceId: "res.csv", key: "KEY_0", language: "ja", value: "日本語0" }));
     await within(items[1]!).findByText("リソースの値に戻しました");
-    expect(within(dialog).getByText("すべて解決しました。")).toBeTruthy();
+    expect(within(dialog).getByText("すべて解決しました")).toBeTruthy();
   });
 
   it("未保存の変更をすべて取り消す（確認つき）", async () => {
@@ -632,7 +711,7 @@ describe("保存の競合と取り消し", () => {
 });
 
 describe("検索の範囲（このファイル / 全体）", () => {
-  const scope = () => within(screen.getByRole("group", { name: "探す範囲" }));
+  const scope = () => within(screen.getByRole("group", { name: "検索範囲" }));
   const pressed = () => [scope().getByRole("button", { name: "このファイル" }), scope().getByRole("button", { name: "全体" })].map((b) => b.getAttribute("aria-pressed"));
   const searchbox = () => screen.getByRole("searchbox", { name: "検索" }) as HTMLInputElement;
 
@@ -645,8 +724,8 @@ describe("検索の範囲（このファイル / 全体）", () => {
     expect(screen.getByRole("grid")).toBeTruthy();
 
     fireEvent.click(scope().getByRole("button", { name: "全体" }));
-    const view = await screen.findByRole("region", { name: "検索結果の表示" });
-    expect(within(view).getByText("検索結果の表示（プロジェクト全体）")).toBeTruthy();
+    const view = await screen.findByRole("region", { name: "検索結果" });
+    expect(within(view).getByText("検索結果（プロジェクト全体）")).toBeTruthy();
     expect(screen.queryByRole("grid")).toBeNull();
     expect(pressed()).toEqual(["false", "true"]);
     expect(searchbox().placeholder).toBe("キーと本文を検索（プロジェクト全体）");
@@ -655,7 +734,7 @@ describe("検索の範囲（このファイル / 全体）", () => {
     await waitFor(() => expect(api.query).toHaveBeenCalledWith(expect.objectContaining({ search: "English", offset: 0, limit: 200 })));
 
     fireEvent.click(scope().getByRole("button", { name: "このファイル" }));
-    await waitFor(() => expect(screen.queryByRole("region", { name: "検索結果の表示" })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("region", { name: "検索結果" })).toBeNull());
     expect(screen.getByRole("grid")).toBeTruthy();
     expect(pressed()).toEqual(["true", "false"]);
     // 表に戻っても、同じ検索の文字で絞り込まれている。
@@ -668,12 +747,12 @@ describe("検索の範囲（このファイル / 全体）", () => {
   it("Ctrl+Shift+F で、範囲を「全体」にして検索欄に入る（窓は開かない）。結果の「表に戻る」で、このファイルの表に戻る", async () => {
     await renderStudio();
     fireEvent.keyDown(window, { key: "F", ctrlKey: true, shiftKey: true });
-    const view = await screen.findByRole("region", { name: "検索結果の表示" });
+    const view = await screen.findByRole("region", { name: "検索結果" });
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(pressed()).toEqual(["false", "true"]);
     expect(document.activeElement).toBe(searchbox());
     fireEvent.click(within(view).getByRole("button", { name: "表に戻る" }));
-    await waitFor(() => expect(screen.queryByRole("region", { name: "検索結果の表示" })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("region", { name: "検索結果" })).toBeNull());
     expect(pressed()).toEqual(["true", "false"]);
     // Ctrl+F は、範囲を変えずに検索欄に入る。
     searchbox().blur();
@@ -732,8 +811,8 @@ describe("ファイルと列のアクション", () => {
 
   it("列見出しのメニューから列のアクションを実行する（対象の列だけに出る）", async () => {
     const { api } = await renderStudio({ actions });
-    expect(screen.queryByRole("button", { name: "本文 の列のアクション" })).toBeNull();
-    const menuBtn = screen.getAllByRole("button", { name: "状態 の列のアクション" })[0]!;
+    expect(screen.queryByRole("button", { name: "本文 の列アクション" })).toBeNull();
+    const menuBtn = screen.getAllByRole("button", { name: "状態 の列アクション" })[0]!;
     fireEvent.click(menuBtn);
     fireEvent.click(await screen.findByRole("menuitem", { name: "一括入力" }));
     await waitFor(() => expect(api.runAction).toHaveBeenCalledWith({ actionId: "fill", resourceId: "res.csv", cellId: "status@ja", language: "ja" }));
@@ -752,13 +831,13 @@ describe("プラグインの信頼", () => {
   it("信頼していないプラグインがあれば最初に確認し、「信頼して読み込む」で信頼する", async () => {
     const { api } = await renderStudio({ untrustedPlugins: 2 }, prepare);
     const dialog = await screen.findByRole("dialog", { name: "このプロジェクトのプラグインを実行しますか" });
-    expect(within(dialog).getByText(/あなたと同じ権限/)).toBeTruthy();
+    expect(within(dialog).getByText(/現在のユーザーと同じ権限/)).toBeTruthy();
     expect(within(dialog).getByText("/tmp/test/loc-studio-plugins/line-width.ts", { selector: ".trust-head .mono" })).toBeTruthy();
     expect(within(dialog).getByText("/tmp/test/loc-studio-plugins/pack/index.mjs")).toBeTruthy();
     fireEvent.click(within(dialog).getByRole("button", { name: "信頼して読み込む" }));
     await waitFor(() => expect(api.trustPlugins).toHaveBeenCalledWith({ items: untrusted.map((u) => ({ path: u.path, hash: u.hash })) }));
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "このプロジェクトのプラグインを実行しますか" })).toBeNull());
-    expect(screen.queryByText(/個のプラグインを読み込んでいません/)).toBeNull();
+    expect(screen.queryByText(/未信頼のプラグインが/)).toBeNull();
     await waitFor(() => expect(api.rows.mock.calls.length).toBeGreaterThan(1)); // 表を読み直す
   });
 
@@ -766,7 +845,7 @@ describe("プラグインの信頼", () => {
     const { api } = await renderStudio({ untrustedPlugins: 2 }, prepare);
     const dialog = await screen.findByRole("dialog", { name: "このプロジェクトのプラグインを実行しますか" });
     fireEvent.click(within(dialog).getByRole("button", { name: "読み込まずに開く" }));
-    const banner = await screen.findByText(/2 個のプラグインを読み込んでいません/);
+    const banner = await screen.findByText(/未信頼のプラグインが 2 件あります/);
     expect(api.trustPlugins).not.toHaveBeenCalled();
     fireEvent.click(within(banner.closest(".trust-banner") as HTMLElement).getByRole("button", { name: "確認する" }));
     expect(await screen.findByRole("dialog", { name: "このプロジェクトのプラグインを実行しますか" })).toBeTruthy();
@@ -775,7 +854,7 @@ describe("プラグインの信頼", () => {
   it("信頼していないプラグインがなければ確認を出さない", async () => {
     await renderStudio();
     expect(screen.queryByRole("dialog")).toBeNull();
-    expect(screen.queryByText(/プラグインを読み込んでいません/)).toBeNull();
+    expect(screen.queryByText(/未信頼のプラグインが/)).toBeNull();
   });
 
   it("プラグインの画面: 信頼を取り消す / 信頼する、再読み込みで未信頼になったら確認を出す", async () => {
@@ -814,7 +893,7 @@ describe("計算列とすべて保存の競合", () => {
     fireEvent.doubleClick(ja);
     expect(within(ja).queryByRole("textbox")).toBeNull();
     const en = cell(container, 0, ".k-computed", 1);
-    expect(tipText(within(en).getByLabelText(/計算できませんでした/))).toBe("本文を数えられませんでした");
+    expect(tipText(within(en).getByLabelText(/計算エラー/))).toBe("本文を数えられませんでした");
   });
 
   it("すべて保存の競合はリソースごとにまとめて一覧にする", async () => {

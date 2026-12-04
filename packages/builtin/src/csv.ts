@@ -155,7 +155,7 @@ function scan(text: string, delim: string): ScanResult {
           value += text.slice(segStart, p);
           diagnostics.push({
             severity: "warning",
-            message: "引用符が閉じられていないまま、ファイルの終わりに達しました。",
+            message: "引用符が閉じられないままファイルの末尾に達しました。",
             line: recLine,
           });
         }
@@ -264,14 +264,14 @@ function readTermOption(value: unknown, resource: ResourceRef): ResolvedOptions[
   }
   const o = value as Record<string, unknown>;
   for (const k of Object.keys(o)) {
-    if (k !== "column" && k !== "keys") throw new Error(`設定の term に知らない項目 "${k}" があります（使えるのは column と keys）（${resource.path}）。`);
+    if (k !== "column" && k !== "keys") throw new Error(`設定の term に不明な項目 "${k}" があります（指定できるのは column と keys）（${resource.path}）。`);
   }
   const term: NonNullable<ResolvedOptions["term"]> = {};
   const column = readOptionalString(o.column, "term.column", resource);
   if (column !== undefined) term.column = column;
   if (o.keys !== undefined) {
     if (!Array.isArray(o.keys) || o.keys.some((k) => typeof k !== "string" || k === "")) {
-      throw new Error(`設定の term.keys は、空でない文字列（glob）の配列で指定してください（${resource.path}）。`);
+      throw new Error(`設定の term.keys は空でない文字列（glob）の配列で指定してください（${resource.path}）。`);
     }
     if (o.keys.length > 0) term.keys = picomatch(o.keys as string[], { dot: true });
   }
@@ -644,7 +644,7 @@ class Editor {
     if (item.unclosed) {
       // 閉じていない引用符の後ろに区切りを足すと、区切りが値の一部になってしまう。
       throw new Error(
-        `引用符が閉じていないレコード（${item.rec?.line ?? "?"} 行目）にはフィールドを足せません（${this.ctx.resource.path}）。`,
+        `引用符が閉じていないレコード（${item.rec?.line ?? "?"} 行目）にはフィールドを追加できません（${this.ctx.resource.path}）。`,
       );
     }
     while (cells.length < width) cells.push(emptyCell());
@@ -666,7 +666,7 @@ class Editor {
     const existing = this.created.get(header);
     if (existing !== undefined) return existing;
     if (this.opts.addColumns === "never") {
-      throw new Error(`列「${header}」が見出しにありません（${path}）。設定 addColumns が "never" のため列は足しません。`);
+      throw new Error(`列「${header}」が見出しにありません（${path}）。設定 addColumns が "never" のため列は追加しません。`);
     }
     if (this.layout.headers.includes(header)) {
       // 対応の設定と見出しが食い違っている（同じ見出しが別の用途で使われている）。足すと読み戻しが曖昧になる。
@@ -675,7 +675,7 @@ class Editor {
     this.baseWidth ??= this.computeBaseWidth();
     const index = this.baseWidth + this.created.size;
     const headerItem = this.headerItem;
-    if (!headerItem) throw new Error(`見出しの行がないため列を足せません: ${path}`);
+    if (!headerItem) throw new Error(`見出しの行がないため列を追加できません: ${path}`);
     this.extend(headerItem, index);
     this.cellsOf(headerItem).push({ raw: toRaw(header, this.delim, false), quoted: needsQuote(header, this.delim) });
     this.created.set(header, index);

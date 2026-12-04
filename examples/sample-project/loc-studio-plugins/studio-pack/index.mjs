@@ -4,7 +4,7 @@ export default {
   validators: [
     {
       id: "mystudio.forbiddenChars",
-      label: "使えない文字",
+      label: "使用できない文字",
       version: "1",
       severity: "error",
       validate({ value, options }) {
@@ -15,7 +15,7 @@ export default {
           if (forbidden.has(ch)) {
             issues.push({
               code: "forbidden-char",
-              message: `使えない文字「${ch}」があります`,
+              message: `使用できない文字「${ch}」があります`,
               range: { start: index, end: index + ch.length },
             });
           }

@@ -240,7 +240,7 @@ describe("用語ソース", () => {
     await ws.glossary();
     provider.fail = true;
     expect((await ws.glossary()).terms.at(-1)?.key).toBe("EXT_CAPITAL");
-    expect((await ws.info()).warnings.join("\n")).toContain('用語ソース "test.terms" の terms が失敗しました: API が 503 を返しました（前に読めた用語を使います）');
+    expect((await ws.info()).warnings.join("\n")).toContain('用語ソース "test.terms" の terms が失敗しました: API が 503 を返しました（前回読み込んだ用語を使います）');
   });
 
   it("初めから失敗したら、その用語ソースの用語なしで用語集を作る", async () => {
@@ -328,7 +328,7 @@ describe("読めないリソース", () => {
     await setup({ formats: [{ use: "test.broken", match: "**/broken.csv" }, ...config.formats] });
     expect(await issuesOf(CHAPTER, "CH01_INTRO_003", "text@ja")).toEqual(["用語 王都（EXT_CAPITAL）", "用語 診療所（TERM_CLINIC）"]);
     expect((await ws.glossary()).terms.map((t) => t.key)).toEqual(["TERM_HERB", "TERM_CLINIC", "EXT_CAPITAL"]);
-    expect((await ws.info()).warnings.join("\n")).toContain(`用語集を作るときに、リソース "${BROKEN}" を読めなかったため、その用語は使いません: このファイルは壊れています`);
+    expect((await ws.info()).warnings.join("\n")).toContain(`用語集の作成中にリソース "${BROKEN}" を読めなかったため、その用語は使いません: このファイルは壊れています`);
     // 読めないリソースそのものは、これまでどおり失敗として伝える。
     await expect(ws.rows({ resourceId: BROKEN, languages: ["ja"], offset: 0, limit: 10 })).rejects.toMatchObject({ code: "failed", message: expect.stringContaining("このファイルは壊れています") });
   });

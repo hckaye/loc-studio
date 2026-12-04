@@ -60,9 +60,14 @@ export function queryFields(info: ProjectInfo): QueryFieldInfo[] {
       builtin: false,
     });
   }
+  // 設定の filters で選んだ絞り込み（合うかどうかだけの欄）。
+  for (const f of info.filters ?? []) {
+    if (fields.some((x) => x.name === f.id)) continue;
+    fields.push({ name: f.id, label: f.label, type: "flag", perLanguage: f.scope === "language", languages: f.scope === "language" ? langIds : [], builtin: false });
+  }
   const builtins: QueryFieldInfo[] = [
     { name: "key", label: "キー", type: "text", perLanguage: false, languages: [], builtin: true },
-    { name: "resource", label: "リソースのパス", type: "text", perLanguage: false, languages: [], builtin: true },
+    { name: "resource", label: "リソースパス", type: "text", perLanguage: false, languages: [], builtin: true },
     { name: "issues", label: "検証の問題", type: "severity", perLanguage: true, languages: langIds, options: SEVERITY_OPTIONS, builtin: true },
     { name: "issueCode", label: "問題の種類", type: "code", perLanguage: true, languages: langIds, builtin: true },
     { name: "stale", label: "要確認", type: "flag", perLanguage: true, languages: langIds, builtin: true },
@@ -83,7 +88,7 @@ export interface QueryOp {
 
 const OP = {
   eq: { id: "eq", label: "が次と同じ", needsValue: true, template: "{f} = {v}" },
-  ne: { id: "ne", label: "が次と違う", needsValue: true, template: "{f} != {v}" },
+  ne: { id: "ne", label: "が次と異なる", needsValue: true, template: "{f} != {v}" },
   contains: { id: "contains", label: "が次を含む", needsValue: true, template: "{f} ~ {v}" },
   notContains: { id: "notContains", label: "が次を含まない", needsValue: true, template: "{f} !~ {v}" },
   gt: { id: "gt", label: "が次より大きい", needsValue: true, template: "{f} > {v}" },
@@ -167,7 +172,7 @@ export function describeCondition(cond: BuilderCondition, fields: QueryFieldInfo
   const field = fields.find((f) => f.name === cond.field);
   const op = field ? opsFor(field).find((o) => o.id === cond.op) : undefined;
   if (!field || !op) return "";
-  const lang = !field.perLanguage ? "" : cond.language === "any" || cond.language === "" ? "（どれかの言語）" : cond.language === "all" ? "（すべての言語）" : `（${info.languages.find((l) => l.id === cond.language)?.label ?? cond.language}）`;
+  const lang = !field.perLanguage ? "" : cond.language === "any" || cond.language === "" ? "（いずれかの言語）" : cond.language === "all" ? "（すべての言語）" : `（${info.languages.find((l) => l.id === cond.language)?.label ?? cond.language}）`;
   const value = op.needsValue ? `「${field.options?.find((o) => o.value === cond.value)?.label ?? cond.value}」` : "";
   return `${field.label}${lang}${op.label}${value}`;
 }
@@ -236,7 +241,7 @@ function findField(raw: string, fields: QueryFieldInfo[]): QueryFieldInfo | unde
 
 const OPERATOR_ITEMS: Record<FieldType, Suggestion[]> = (() => {
   const eq = { label: "=", detail: "同じ", insert: "= " };
-  const ne = { label: "!=", detail: "違う", insert: "!= " };
+  const ne = { label: "!=", detail: "異なる", insert: "!= " };
   const contains = { label: "~", detail: "含む", insert: "~ " };
   const notContains = { label: "!~", detail: "含まない", insert: "!~ " };
   const order = [
@@ -249,7 +254,7 @@ const OPERATOR_ITEMS: Record<FieldType, Suggestion[]> = (() => {
     { label: "is empty", detail: "空", insert: "is empty " },
     { label: "is not empty", detail: "空でない", insert: "is not empty " },
   ];
-  const inList = { label: "in (…)", detail: "どれかと同じ", insert: "in (" };
+  const inList = { label: "in (…)", detail: "いずれかに一致", insert: "in (" };
   return {
     enum: [eq, ne, inList, ...order],
     text: [contains, notContains, eq, ne, ...empty, inList],
@@ -334,7 +339,7 @@ export function suggest(text: string, caret: number, fields: QueryFieldInfo[], i
     if (owner) {
       const langs: Suggestion[] = [
         ...owner.languages.map((l) => ({ label: `${owner.name}@${l}`, detail: `${owner.label}（${langLabel(l)}）`, insert: `${owner.name}@${l} ` })),
-        { label: `${owner.name}@any`, detail: `${owner.label}（どれかの言語）`, insert: `${owner.name}@any ` },
+        { label: `${owner.name}@any`, detail: `${owner.label}（いずれかの言語）`, insert: `${owner.name}@any ` },
         { label: `${owner.name}@all`, detail: `${owner.label}（すべての言語）`, insert: `${owner.name}@all ` },
       ];
       return result(match(langs, partial));
@@ -342,7 +347,7 @@ export function suggest(text: string, caret: number, fields: QueryFieldInfo[], i
     const items: Suggestion[] = fields.map((f) =>
       f.perLanguage ? { label: `${f.name}@`, detail: `${f.label}（言語ごと）`, insert: `${f.name}@` } : { label: f.name, detail: f.label, insert: `${f.name} ` },
     );
-    items.push({ label: "not", detail: "否定", insert: "not " }, { label: "(", detail: "かっこ", insert: "(" });
+    items.push({ label: "not", detail: "否定", insert: "not " }, { label: "(", detail: "括弧", insert: "(" });
     return result(match(items, partial));
   }
   if (state === "afterField") {

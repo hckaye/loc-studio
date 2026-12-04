@@ -14,5 +14,5 @@ export class ModeError extends Error {
 export function parseMode(value: string | undefined): Mode {
   if (value === undefined || value === "" || value === "local") return "local";
   if (value === "web") return "web";
-  throw new ModeError(`LOC_STUDIO_MODE は "local" か "web" にしてください（いまの値: "${value.slice(0, 40)}"）。サーバーは動きません。`);
+  throw new ModeError(`LOC_STUDIO_MODE には "local" か "web" を指定してください（現在の値: "${value.slice(0, 40)}"）。サーバーは動作しません。`);
 }

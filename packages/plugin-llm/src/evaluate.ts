@@ -44,7 +44,7 @@ function toOutput(item: unknown, meta: Record<string, unknown>, where: string): 
   const obj = typeof item === "object" && item !== null ? (item as Record<string, unknown>) : {};
   const verdict = String(obj["verdict"] ?? "").trim().toUpperCase();
   if (!(VERDICTS as readonly string[]).includes(verdict)) {
-    throw new Error(`${EVALUATE_ID}: モデルの返事${where}の判定（verdict）が ${VERDICTS.join(" / ")} のどれでもありません: ${JSON.stringify(obj["verdict"] ?? null)}`);
+    throw new Error(`${EVALUATE_ID}: モデルの応答${where}の判定（verdict）が ${VERDICTS.join(" / ")} のどれでもありません: ${JSON.stringify(obj["verdict"] ?? null)}`);
   }
   const out: GeneratorOutput = { value: verdict, meta };
   const reason = obj["reason"];
@@ -97,7 +97,7 @@ export function createEvaluateGenerator(settings: PluginSettingsReader): Generat
      */
     params(options) {
       return [
-        { key: "prompt", label: "プロンプト", description: "判定の基準の指示です。返事の形の指示は、この後ろに自動で足します。", type: "string", multiline: true, default: resolve(options).prompt },
+        { key: "prompt", label: "プロンプト", description: "判定基準の指示文。応答形式の指示は末尾に自動付与されます。", type: "string", multiline: true, default: resolve(options).prompt },
         ...chatParams(options, settings),
       ];
     },

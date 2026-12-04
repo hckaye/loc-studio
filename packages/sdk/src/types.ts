@@ -1046,6 +1046,60 @@ export interface ProgressCalculator {
 }
 
 // ---------------------------------------------------------------------------
+// 行の絞り込み
+// ---------------------------------------------------------------------------
+
+/** 絞り込みが読む、同じ行のセル。 */
+export interface RowFilterCell {
+  /** セルの値（本文は、未保存の編集があればその値）。 */
+  value: unknown;
+  /** 値を付けたあとで、対象の本文が変わった（レビュー列、basis: "text" の列、生成列）。 */
+  stale?: boolean;
+  /** 生成列のみ。fresh: 最新。stale: 入力や設定が変わった。missing: まだ生成していない。 */
+  generated?: "fresh" | "stale" | "missing";
+}
+
+export interface RowFilterContext {
+  entry: Entry;
+  /** scope: "language" の絞り込みでは、確かめている言語。 */
+  language?: LanguageDef;
+  row: {
+    /**
+     * 同じ行のセル。columns で知らせた列だけ読める（知らせていない列、その言語にない列は undefined）。
+     * 言語ごとの列は、確かめている言語のセルだけを読める（scope: "entry" の絞り込みでは、行に 1 つの列だけを読める）。
+     */
+    cell(columnId: string): RowFilterCell | undefined;
+  };
+  /** 設定の filters で渡された値。 */
+  options: Options;
+}
+
+/**
+ * 名前の付いた、行の絞り込み。設定の filters で選ぶと、ツールバーの「状態で絞り込む」にボタンが出て、
+ * 条件式（where）でも、設定の id を欄として書ける（例: `notBackTranslated@ko`、`not notBackTranslated`）。
+ * 列の値の比べ方だけでは書けない条件（同じ言語の 2 つの列を見比べる、生成列がまだない、など）に使う。
+ */
+export interface RowFilterDef {
+  id: string;
+  /** ボタンの名前（設定の label で上書きできる）。 */
+  label: string;
+  /** ボタンの説明（設定の description で上書きできる）。 */
+  description?: string;
+  /**
+   * language: 言語ごとに確かめる（ボタンと、言語を付けない欄は、対象の言語のどれかが合う行）。
+   * entry: 行に 1 回だけ確かめる。
+   */
+  scope: "entry" | "language";
+  /** test が読む列の ID。ここで知らせた列だけを読み込む。 */
+  columns(options: Options): string[];
+  /** その行（scope: "language" では、その行のその言語）が、条件に合うか。 */
+  test(ctx: RowFilterContext): boolean;
+}
+
+/** 設定の filters の 1 つ。id を省くと、絞り込みの id（use）がそのまま欄の名前になる。 */
+export type RowFilterUse = string | { use: string; id?: string; label?: string; description?: string; options?: Options };
+
+// ---------------------------------------------------------------------------
 // プラグイン
 // ---------------------------------------------------------------------------
 
@@ -1070,6 +1124,7 @@ export interface Plugin {
   renderers?: CellRenderer[];
   glossaries?: GlossaryProvider[];
   progress?: ProgressCalculator[];
+  filters?: RowFilterDef[];
   /**
    * このプラグインの設定の宣言。宣言すると、設定の画面の「プラグインの設定」に入力欄が出て、
    * 値はプロジェクトの `loc-studio-plugin-settings/<プラグインの名前>.json` に保存される。
@@ -1267,6 +1322,8 @@ export interface ProjectConfig {
   hooks?: UseRef[];
   /** 用語ソース（リソースとは別の場所から用語を読む実装）。書いた順に、リソースの用語のあとに足す。 */
   glossaries?: UseRef[];
+  /** 名前の付いた行の絞り込み（プラグインが登録した RowFilterDef）。書いた順に、ツールバーに並ぶ。 */
+  filters?: RowFilterUse[];
   validators?: (string | ValidatorUse)[];
   validation?: {
     blockComplete?: Severity | false;

@@ -20,7 +20,7 @@ export async function glossary(ctx: WsContext, params: GlossaryRequest = {}): Pr
   if (p.text !== undefined && typeof p.text !== "string") throw new ApiError("invalid", "text は文字列で指定してください。");
   if (p.text !== undefined && p.text.length > MAX_TEXT_CHARS) throw new ApiError("invalid", `text は ${MAX_TEXT_CHARS} 文字までにしてください。`);
   if (p.text !== undefined && p.language === undefined) throw new ApiError("invalid", "text を指定するときは、その本文の言語（language）も指定してください。");
-  if (p.language !== undefined && p.text === undefined) throw new ApiError("invalid", "language は、text と一緒に指定してください。");
+  if (p.language !== undefined && p.text === undefined) throw new ApiError("invalid", "language は text と一緒に指定してください。");
   const textLanguage = p.language !== undefined ? ctx.requireLanguage(p.language).id : undefined;
 
   const g = await ctx.glossary();

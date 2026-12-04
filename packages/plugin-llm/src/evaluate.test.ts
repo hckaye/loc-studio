@@ -118,7 +118,7 @@ describe("llm.evaluate: run（1 件）", () => {
     const cases: [string, string][] = [
       ['{"verdict": "GOOD", "reason": "x"}', '判定（verdict）が OK / WARNING / NG のどれでもありません: "GOOD"'],
       ['{"reason": "x"}', "判定（verdict）が OK / WARNING / NG のどれでもありません: null"],
-      ["問題ありません", "モデルの返事を JSON として読めませんでした: 問題ありません"],
+      ["問題ありません", "モデルの応答を JSON として読めませんでした: 問題ありません"],
     ];
     for (const [content, message] of cases) {
       const { ctx } = makeCtx(reply(content), baseOptions);

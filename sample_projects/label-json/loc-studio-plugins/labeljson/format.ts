@@ -45,7 +45,7 @@ function rootOf(src: string, where: string): JArray {
   } catch (err) {
     throw new Error(`${where}: ${err instanceof Error ? err.message : String(err)}`);
   }
-  if (root.kind !== "array") throw new Error(`${where}: いちばん外側が配列（[ { "label": …, "languages": [ … ] } ]）ではありません。`);
+  if (root.kind !== "array") throw new Error(`${where}: 最上位が配列（[ { "label": …, "languages": [ … ] } ]）ではありません。`);
   return root;
 }
 
@@ -62,7 +62,7 @@ function scalars(obj: JObject, skip: string[]): Record<string, unknown> | undefi
 /** ラベルの要素（label が文字列のオブジェクト）を、位置つきで探す。 */
 function findEntry(root: JArray, key: string, where: string): { obj: JObject; index: number } {
   const index = root.items.findIndex((item) => item.kind === "object" && stringOf(member(item, "label")) === key);
-  if (index < 0) throw new Error(`${where} に、ラベル「${key}」がありません。`);
+  if (index < 0) throw new Error(`${where} にラベル「${key}」がありません。`);
   return { obj: root.items[index] as JObject, index };
 }
 
@@ -111,7 +111,7 @@ function applyOne(src: string, change: Change, where: string): string {
     }
     case "add": {
       if (root.items.some((item) => item.kind === "object" && stringOf(member(item, "label")) === change.entry.key)) {
-        throw new Error(`${where} には、ラベル「${change.entry.key}」がすでにあります。`);
+        throw new Error(`${where} にはラベル「${change.entry.key}」がすでにあります。`);
       }
       const after = change.after !== undefined ? findEntry(root, change.after, where).index : undefined;
       const first = root.items[0];
@@ -122,7 +122,7 @@ function applyOne(src: string, change: Change, where: string): string {
       return removeItem(src, root, findEntry(root, change.key, where).index);
     case "rename": {
       if (root.items.some((item) => item.kind === "object" && stringOf(member(item, "label")) === change.newKey)) {
-        throw new Error(`${where} には、ラベル「${change.newKey}」がすでにあります。`);
+        throw new Error(`${where} にはラベル「${change.newKey}」がすでにあります。`);
       }
       return replaceValue(src, member(findEntry(root, change.key, where).obj, "label")!, change.newKey);
     }
@@ -155,11 +155,11 @@ export const labelJsonFormat: Format = {
       const line = lineOf(item.start);
       const label = item.kind === "object" ? stringOf(member(item, "label")) : undefined;
       if (item.kind !== "object" || label === undefined || label === "") {
-        diagnostics.push({ severity: "warning", line, message: `${i + 1} 番目の要素に、label（空でない文字列）がありません。この要素は読みません。` });
+        diagnostics.push({ severity: "warning", line, message: `${i + 1} 番目の要素に label（空でない文字列）がありません。この要素は読み飛ばします。` });
         return;
       }
       if (seen.has(label)) {
-        diagnostics.push({ severity: "error", line, message: `ラベル「${label}」が重複しています。あとの要素は読みません。` });
+        diagnostics.push({ severity: "error", line, message: `ラベル「${label}」が重複しています。後の要素は読み飛ばします。` });
         return;
       }
       seen.add(label);
@@ -168,17 +168,17 @@ export const labelJsonFormat: Format = {
       if (meta) entry.meta = meta;
       const list = member(item, "languages");
       if (list !== undefined && list.kind !== "array") {
-        diagnostics.push({ severity: "warning", line, message: `ラベル「${label}」の languages が配列ではありません。本文は読みません。` });
+        diagnostics.push({ severity: "warning", line, message: `ラベル「${label}」の languages が配列ではありません。本文は読み込みません。` });
       }
       for (const lang of list?.kind === "array" ? list.items : []) {
         const kind = lang.kind === "object" ? stringOf(member(lang, "kind")) : undefined;
         if (lang.kind !== "object" || kind === undefined) {
-          diagnostics.push({ severity: "warning", line: lineOf(lang.start), message: `ラベル「${label}」の languages に、kind（文字列）のない要素があります。この要素は読みません。` });
+          diagnostics.push({ severity: "warning", line: lineOf(lang.start), message: `ラベル「${label}」の languages に kind（文字列）のない要素があります。この要素は読み飛ばします。` });
           continue;
         }
         if (!known.has(kind)) continue; // 設定にない言語は、読まない（ファイルには残る）。
         if (kind in entry.text) {
-          diagnostics.push({ severity: "warning", line: lineOf(lang.start), message: `ラベル「${label}」に、言語「${kind}」の要素が 2 つあります。あとの要素は読みません。` });
+          diagnostics.push({ severity: "warning", line: lineOf(lang.start), message: `ラベル「${label}」に言語「${kind}」の要素が 2 つあります。後の要素は読み飛ばします。` });
           continue;
         }
         entry.text[kind] = stringOf(member(lang, "text")) ?? "";

@@ -46,6 +46,7 @@ export function makeInfo(over: Partial<ProjectInfo> = {}): ProjectInfo {
     actions: [{ id: "ticket", label: "チケット", target: "cell" }],
     reviewTargets: [],
     validators: [],
+    filters: [],
     blockComplete: false,
     warnings: [],
     pluginErrors: [],

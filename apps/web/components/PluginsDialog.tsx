@@ -23,7 +23,8 @@ const KIND_LABEL: Record<string, string> = {
   hook: "フック",
   renderer: "独自描画",
   glossary: "用語ソース",
-  progress: "進捗の計算",
+  progress: "進捗計算",
+  filter: "絞り込み",
 };
 
 export function PluginsDialog({ onClose, onUntrusted }: { onClose(): void; onUntrusted(): void }) {
@@ -36,7 +37,7 @@ export function PluginsDialog({ onClose, onUntrusted }: { onClose(): void; onUnt
     api
       .plugins()
       .then(setData)
-      .catch((err: unknown) => reportError(err, "プラグインの一覧の読み込み"));
+      .catch((err: unknown) => reportError(err, "プラグイン一覧の読み込み"));
   }, [api, reportError]);
   useEffect(load, [load]);
 
@@ -80,7 +81,7 @@ export function PluginsDialog({ onClose, onUntrusted }: { onClose(): void; onUnt
       load();
     } catch (err) {
       if (isRpcError(err, "conflict")) {
-        push("warning", "確認しているあいだにファイルが変わりました。一覧を読み直したので、内容をもう一度確かめてください。");
+        push("warning", "確認中にファイルが変更されました。一覧を再読み込みしたため、内容を再度確認してください。");
         load();
       } else reportError(err, "信頼できませんでした");
     } finally {
@@ -131,11 +132,11 @@ export function PluginsDialog({ onClose, onUntrusted }: { onClose(): void; onUnt
           )}
           {mode !== "web" && data.untrusted.length > 0 && (
             <section>
-              <h3 className="section-title">信頼していないため読み込んでいないプラグイン（{data.untrusted.length}）</h3>
+              <h3 className="section-title">未信頼のプラグイン（{data.untrusted.length}）</h3>
               <ul className="plain-list">
                 {data.untrusted.map((u) => (
                   <li key={u.path} className="trust-row">
-                    <span className="badge warn">未信頼</span> <span className="badge">{u.kind === "config" ? "コードの設定" : "プラグイン"}</span>{" "}
+                    <span className="badge warn">未信頼</span> <span className="badge">{u.kind === "config" ? "コード設定" : "プラグイン"}</span>{" "}
                     <span className="badge">{LAYER_LABEL[u.layer] ?? u.layer}</span> <span className="mono small break">{u.path}</span>
                     <span className="muted small">（{u.files.length} ファイル）</span>
                     <button type="button" className="btn small" disabled={busy} onClick={() => void trust({ path: u.path, hash: u.hash })}>
@@ -147,13 +148,13 @@ export function PluginsDialog({ onClose, onUntrusted }: { onClose(): void; onUnt
             </section>
           )}
           <section>
-            <h3 className="section-title">読み込んだプラグイン（{data.plugins.length}）</h3>
+            <h3 className="section-title">読み込み済みプラグイン（{data.plugins.length}）</h3>
             <table className="table small">
               <thead>
                 <tr>
                   <th>名前</th>
                   <th>層</th>
-                  <th>提供するもの</th>
+                  <th>提供機能</th>
                 </tr>
               </thead>
               <tbody>
@@ -191,7 +192,7 @@ export function PluginsDialog({ onClose, onUntrusted }: { onClose(): void; onUnt
             </table>
           </section>
           <section>
-            <h3 className="section-title">探したフォルダ（後ろほど優先）</h3>
+            <h3 className="section-title">検索フォルダ（下ほど優先）</h3>
             <ul className="plain-list small">
               {data.dirs.map((d) => (
                 <li key={`${d.layer}:${d.dir}`}>
