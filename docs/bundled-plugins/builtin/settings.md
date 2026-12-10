@@ -14,6 +14,7 @@
 | `builtin.db`、`builtin.reviews` | 列の `source`、`sources` | 列の `source` は `manage` 権限を持つ役割。`sources` はサーバーの管理者 |
 | バリデータ 5 つ | `validators` | `manage` 権限を持つ役割 |
 | 列 5 つ | `columns` | `manage` 権限を持つ役割 |
+| ツールバーの部品 23 個 | `toolbar` | `manage` 権限を持つ役割 |
 
 `tree`、`formats`、`syntaxes`、`sources` は、ファイルや DB の場所とコードの動作を決める基盤項目です。画面のローカルモードでは、これらを含む設定ファイルを初めて開いたときに信頼の確認が表示されます（[CONFIG.md の設定ファイルの確認](../../CONFIG.md#設定ファイルの確認画面のローカルモード)）。
 
@@ -246,3 +247,38 @@
 - 選択肢の `from`、`roles`、`complete`、`requireComment` の意味は、[CONFIG.md の列挙の選択肢](../../CONFIG.md#列挙enumの選択肢)を参照してください。
 
 設定で `columns` を省略したプロジェクトに表示される「キー」と「本文」の 2 列は、コアが持つ既定の列です（ID は `key` と `text`）。`builtin.key`、`builtin.text` と同じ種類の列ですが、`use` を経由せずに使われます。
+
+## ツールバーの部品
+
+標準のツールバーの部品です。設定に何も書かなくても、この表の順にすべて並びます。消す部品は設定の `toolbar` の `hide` に、別のまとまりに移す部品は `show` に、ID を書きます（[CONFIG.md の toolbar](../../CONFIG.md#toolbar)）。部品に options はありません。
+
+| 登録 ID | 部品 | 既定のまとまり（`group`） |
+| --- | --- | --- |
+| `builtin.toolbar.search` | 検索欄 | `find`（検索） |
+| `builtin.toolbar.scope` | 検索範囲の切り替え（このファイル / 全体） | `find` |
+| `builtin.toolbar.query` | 「条件」（条件式での絞り込み） | `find` |
+| `builtin.toolbar.summary` | 「集計」 | `find` |
+| `builtin.toolbar.favorites` | 「お気に入り」のメニュー | `find` |
+| `builtin.toolbar.shortcuts` | ツールバーに表示したお気に入りのボタン | `shortcuts`（ショートカット） |
+| `builtin.toolbar.columnFilters` | 「列で絞り込む」 | `columnFilters`（列で絞り込む） |
+| `builtin.toolbar.rowStates.untranslated` | 「未翻訳のみ」 | `rowStates`（状態で絞り込む） |
+| `builtin.toolbar.rowStates.issues` | 「問題あり」と、数える重要度の選択欄 | `rowStates` |
+| `builtin.toolbar.rowStates.stale` | 「要確認」 | `rowStates` |
+| `builtin.toolbar.rowStates.unsaved` | 「未保存」 | `rowStates` |
+| `builtin.toolbar.namedFilters` | 設定の `filters` の絞り込みのボタン | `rowStates` |
+| `builtin.toolbar.rows` | 「行を追加」「行を削除」 | `operations`（操作） |
+| `builtin.toolbar.bulkActions` | 「一括アクション」 | `operations` |
+| `builtin.toolbar.fileActions` | 「アクション」（リソース全体が対象のアクション） | `operations` |
+| `builtin.toolbar.undo` | 「元に戻す」「やり直す」 | `operations` |
+| `builtin.toolbar.reload` | 「再読み込み」 | `operations` |
+| `builtin.toolbar.columns` | 「列」（列の表示） | `view`（表示） |
+| `builtin.toolbar.languages` | 「言語」（表示する言語） | `view` |
+| `builtin.toolbar.density` | 「行の高さ」 | `view` |
+| `builtin.toolbar.issueDisplay` | 「検証表示」 | `view` |
+| `builtin.toolbar.detail` | 「詳細」（詳細パネル） | `view` |
+| `builtin.toolbar.discard` | 「取り消す」（未保存の変更の取り消し） | `save`（右端） |
+
+- 「保存」と「絞り込みを解除」は部品ではありません。`toolbar` に何を書いても表示されます。
+- 「状態で絞り込む」の同梱のボタン 4 つは、ID が `builtin.toolbar.rowStates.` で始まります。`hide` に `"builtin.toolbar.rowStates"` と書くと、4 つをまとめて消せます。
+- 「元に戻す」と「やり直す」、「行を追加」と「行を削除」は、2 つのボタンで 1 つの部品です。別々には並べられません。
+- 部品を消しても、その機能が使えなくなるわけではありません（キーボードの操作、右クリックのメニュー、コマンドラインからは使えます）。操作を禁止する場合は `roles` を使います。

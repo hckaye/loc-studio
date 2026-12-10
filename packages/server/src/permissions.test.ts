@@ -51,6 +51,8 @@ const PARAMS: Record<keyof WorkspaceApi, unknown> = {
   search: { query: "OK" },
   query: { languages: ["ja"], where: "key = UI_OK" },
   exportQuery: { languages: ["ja"], format: "csv" },
+  summary: { languages: ["ja"] },
+  exportSummary: { languages: ["ja"], format: "csv" },
   tokens: { resourceId: UI, texts: ["{a}"] },
   glossary: {},
   settings: {},
@@ -295,6 +297,8 @@ describe("設定の roles で決めた役割", () => {
       ["generate", { columnId: "echo", scope: "resource", resourceId: CHAPTER, dryRun: true }],
       ["query", { languages: ["ja"], resourceIds: [CHAPTER] }],
       ["exportQuery", { languages: ["ja"], format: "csv", resourceIds: [CHAPTER] }],
+      ["summary", { languages: ["ja"], resourceIds: [CHAPTER] }],
+      ["exportSummary", { languages: ["ja"], format: "csv", resourceIds: [CHAPTER] }],
     ];
     for (const [method, params] of hidden) {
       // 存在しないリソースと同じ答え（あることを知らせない）。
@@ -318,6 +322,13 @@ describe("設定の roles で決めた役割", () => {
     expect(exported.rows).toBe(4);
     expect(exported.text).not.toContain("CH01");
     expect(resultOf<{ totalRows: number }>(await dispatch(ws, "query", { languages: ["ja"] }, manager)).totalRows).toBe(12);
+    // 集計も、見えるリソースだけを数える（ui.csv の 4 行。リソースで区切っても、見えないリソースの名前は出ない）。
+    const summarized = resultOf<{ rows: { values: unknown[] }[]; resources: number }>(await dispatch(ws, "summary", { languages: ["ja"], groupBy: ["resource"] }, vendor));
+    expect(summarized.rows.map((x) => x.values.slice(0, 2))).toEqual([[UI, 4]]);
+    expect(summarized.resources).toBe(1);
+    const summaryText = resultOf<{ text: string }>(await dispatch(ws, "exportSummary", { languages: ["ja"], groupBy: ["resource"], format: "csv" }, vendor));
+    expect(summaryText.text.split("\r\n").slice(0, 2)).toEqual(["resource,rows,characters,words", `${UI},4,27,5`]);
+    expect(resultOf<{ total: { values: unknown[] } }>(await dispatch(ws, "summary", { languages: ["ja"] }, manager)).total.values[0]).toBe(12);
     const validated = resultOf<{ resources: { resourceId: string }[] }>(await dispatch(ws, "validate", {}, vendor));
     expect(validated.resources.map((x) => x.resourceId)).toEqual([UI]);
     expect(resultOf(await dispatch(ws, "generate", { columnId: "echo", scope: "project", dryRun: true }, vendor))).toMatchObject({ total: 16 });

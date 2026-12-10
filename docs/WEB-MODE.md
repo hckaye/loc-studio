@@ -293,7 +293,7 @@ CLI の `user` / `member` / `server check` は、サーバー DB を直接開き
 | `POST /api/auth/password` | `{ oldPassword, newPassword }`。本人のパスワードを変更し、新しいセッションクッキーを返す |
 | `POST /api/admin/<op>` | 管理操作。`op` は `projects`、`listUsers`、`createUser`、`updateUser`、`setPassword`、`deleteUser`、`listMemberships`、`setMembership`、`removeMembership`。管理者以外は 403 |
 | `POST /api/rpc/<method>` | リクエストボディは `{ project?, params? }`。Web モードでは `project` にサーバー設定の `id` を渡す。未知のメソッドはボディを読まずに 404 |
-| `GET /api/renderer/<id>?project=…&h=…` | 独自描画のモジュール。このプロセスですでに開いているプロジェクトのものだけを返す。`h` が現在のハッシュと一致すれば `Cache-Control: private, max-age=31536000, immutable`、一致しなければ `no-store`。開く権限のない利用者、開いていないプロジェクト、未知の id は 404 |
+| `GET /api/renderer/<id>?project=…&h=…` | 独自描画のモジュール。`kind=toolbar` を付けると、プラグインが登録したツールバーの部品のモジュール。このプロセスですでに開いているプロジェクトのものだけを返す。`h` が現在のハッシュと一致すれば `Cache-Control: private, max-age=31536000, immutable`、一致しなければ `no-store`。開く権限のない利用者、開いていないプロジェクト、未知の id は 404 |
 | `POST /api/session/open` | ローカルモード専用。Web モードでは 403 |
 
 GET でプロジェクトを開くエンドポイントはありません。ローカルモードでプロジェクトを開けるのは、`POST /api/session/open` と RPC（`project` にフォルダのパスを指定）のみです。
@@ -419,7 +419,7 @@ Web 層の処理の流れは次のとおりです。まず、クッキーのト�
 
 | 権限 | viewer | translator | reviewer | manager | メソッド |
 | --- | --- | --- | --- | --- | --- |
-| view | ○ | ○ | ○ | ○ | info, tree, stats, rows, rowDetail, history, reviews, textVersion, validateText, search, query, exportQuery, tokens, settings, plugins, jobs, job, changes, uiState, validate, reloadResource |
+| view | ○ | ○ | ○ | ○ | info, tree, stats, rows, rowDetail, history, reviews, textVersion, validateText, search, query, exportQuery, summary, exportSummary, tokens, settings, plugins, jobs, job, changes, uiState, validate, reloadResource |
 | self | ○ | ○ | ○ | ○ | setLocalSetting（`user.name` と `secrets.*` は forbidden）、setUiState（自分の画面の状態） |
 | edit | － | ○ | － | ○ | setText, discardDrafts, save, saveAll, setCell, setCells |
 | review | － | － | ○ | ○ | postReview, forwardReview |

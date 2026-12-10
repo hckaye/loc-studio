@@ -131,6 +131,10 @@ npm run check:desktop
 
 - 2026-12-03 に Windows 11（x64）で、CLI（`loc-studio-cli.cmd`）を含めた配布物を `npm run build:web` と `npm run dist:desktop` で作成し、`npm run check:desktop`（55 項目）を実行して、すべて通りました。追加した 13 項目は、リポジトリ外にコピーした配布物の `loc-studio-cli.cmd` で `--help`、`plugins --json`、`validate --json`、`status --json` を実行できること、独自の JSON と言語コードのプロジェクト（`sample_projects/label-json`）で `generate` が逆翻訳を生成して DB に残し、2 回目は生成器を呼ばないこと、`query` でその結果を読み取れること、LLM の判定の列も `generate` で生成でき、判定が NG の行を `query` で取り出せることです。この配布物は版を上げておらず、公開もしていません。
 
+- 2026-12-10 に Windows 11（x64）で、開発時の起動（`npm run build:web` と `npm run build:desktop` のあと、`electron apps/desktop` にプロジェクトのフォルダを渡す）を確認しました。`sample_projects/label-json` のコピーが Electron のウィンドウで開き、設定の `toolbar`（`show` と `hide`）のとおりにツールバーの部品が並び、設定を書き換えて読み直すと並びが変わり、ウィンドウを閉じるとアプリが終了します（[docs/plugins/toolbar.md の「確認した範囲」](../../docs/plugins/toolbar.md#確認した範囲)）。この時点では、配布物は作り直しておらず、`npm run check:desktop` は実行していません。
+
+- 2026-12-10 に Windows 11（x64）で、版を 0.11.0 に上げた配布物（`loc-studio Setup 0.11.0.exe`、`loc-studio-0.11.0-win.zip`）を `npm run build:web` と `npm run dist:desktop` で作成し、`npm run check:desktop`（56 項目）を実行して、すべて通りました。前の版から追加した 1 項目は、リポジトリ外にコピーした配布物の `loc-studio-cli.cmd` で、`sample_projects/label-json` の言語ごとの集計に計算列（`--percent "翻訳率=(rows - 未翻訳) / rows"`）を足し、CSV で出力できることです（見出しと計算式に日本語とかっこを書いた引数が、そのまま渡ること）。この版で追加した画面の操作（集計の画面と計算列、プロジェクトのお気に入り、設定の `toolbar` によるツールバーの構成）は、配布物では操作していません（`npm run check:browser` で確認しています）。インストーラーの実行は、この版でも確認していません。
+
 コードを読んで確認しただけのことは次のとおりです。
 
 - `launch.mjs` が `server.js` を同じプロセスに読み込むこと。

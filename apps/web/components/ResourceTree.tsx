@@ -4,6 +4,7 @@ import type { QueryRequest, ResourceStats, TreeNodeInfo } from "@loc-studio/serv
 import { useStudio } from "@/components/context";
 import { progressColumn } from "@/lib/client/model";
 import type { TreeViewState } from "@/lib/client/prefs";
+import { uiHidden } from "@/lib/client/ui-parts";
 
 /*
  * 左のリソースのツリー。フォルダは折りたためる。未保存の印と、進捗（裏で少しずつ stats を読む）。
@@ -54,18 +55,27 @@ function filterTree(nodes: TreeNodeInfo[], q: string): TreeNodeInfo[] {
   return out;
 }
 
-export function ResourceTree({ nodes, selected, onSelect, statsToken, onError, onCreate, createDisabledReason, match, initialView, onViewChange }: ResourceTreeProps) {
+export function ResourceTree({ nodes, selected, onSelect, statsToken, onError, onCreate, createDisabledReason, match: matchProp, initialView, onViewChange }: ResourceTreeProps) {
   const { api, info } = useStudio();
-  const [query, setQuery] = useState(() => (typeof initialView?.query === "string" ? initialView.query : ""));
+  // 件数を出さないプロジェクトでは、件数を数えない（「該当のみ」も出さない）。
+  const match = uiHidden(info, "tree.matchCounts") ? undefined : matchProp;
+  // 名前の絞り込みの欄を出さないプロジェクトでは、前回の絞り込みも使わない（外せなくなるため）。
+  const [query, setQuery] = useState(() => (typeof initialView?.query === "string" && !uiHidden(info, "tree.search") ? initialView.query : ""));
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>(() =>
     Object.fromEntries((Array.isArray(initialView?.collapsed) ? initialView.collapsed : []).filter((id) => typeof id === "string").map((id) => [id, true])),
   );
   const [stats, setStats] = useState<Record<string, ResourceStats>>({});
-  const col = progressColumn(info);
+  // プロジェクトの設定（ui.hide）で隠した部品は出さない。進捗もエラーの数も出さないなら、そのための集計（stats）も読まない。
+  const showProgress = !uiHidden(info, "tree.progress");
+  const showIssues = !uiHidden(info, "tree.issues");
+  const showSearch = !uiHidden(info, "tree.search");
+  const needStats = showProgress || showIssues;
+  const col = showProgress ? progressColumn(info) : undefined;
   const ids = useMemo(() => collectResources(nodes), [nodes]);
 
   // 重いので少しずつ順番に読む
   useEffect(() => {
+    if (!needStats) return;
     let cancelled = false;
     (async () => {
       for (let i = 0; i < ids.length && !cancelled; i += 4) {
@@ -88,7 +98,7 @@ export function ResourceTree({ nodes, selected, onSelect, statsToken, onError, o
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [api, ids, statsToken]);
+  }, [api, ids, statsToken, needStats]);
 
   // 条件に合う行の数（リソースの ID → 数）。条件が変わったら捨てて、少しずつ数え直す。
   const [matches, setMatches] = useState<Record<string, number>>({});
@@ -149,7 +159,7 @@ export function ResourceTree({ nodes, selected, onSelect, statsToken, onError, o
   const counted = ids.filter((id) => matches[id] !== undefined).length;
 
   // 進捗の出どころ: 設定の grid.progress で選んだ進捗の計算（プラグイン）があれば、その結果。なければ、進捗の列の選択肢から数えたもの。
-  const custom = info.grid.progress;
+  const custom = showProgress ? info.grid.progress : undefined;
   const progressUnit = custom ? custom.unit : UNIT_LABEL[info.grid.progressUnit];
   const progressOf = (resourceIds: string[]): ProgressSummary | undefined => {
     if (!custom && !col) return undefined;
@@ -239,7 +249,7 @@ export function ResourceTree({ nodes, selected, onSelect, statsToken, onError, o
                 ●{n.unsaved}
               </span>
             ) : null}
-            {st && st.issues.error > 0 && (
+            {showIssues && st && st.issues.error > 0 && (
               <span className="tree-err" title={`エラー ${st.issues.error} 件`}>
                 !{st.issues.error}
               </span>
@@ -253,15 +263,22 @@ export function ResourceTree({ nodes, selected, onSelect, statsToken, onError, o
 
   return (
     <nav className="tree" aria-label="リソース">
+      {(showSearch || onCreate || col || match) && (
       <div className="tree-head">
+        {(showSearch || onCreate) && (
         <div className="row">
-          <input type="search" className="input grow" placeholder="名前で絞り込む" aria-label="リソースを名前で絞り込む" value={query} onChange={(e) => setQuery(e.target.value)} />
+          {showSearch ? (
+            <input type="search" className="input grow" placeholder="名前で絞り込む" aria-label="リソースを名前で絞り込む" value={query} onChange={(e) => setQuery(e.target.value)} />
+          ) : (
+            <span className="grow" />
+          )}
           {onCreate && (
             <button type="button" className="btn small" aria-label="リソースを作成" title={createDisabledReason ?? "リソースを作成"} disabled={createDisabledReason !== undefined} onClick={onCreate}>
               ＋
             </button>
           )}
         </div>
+        )}
         {col && <div className="muted small tree-legend">進捗: {col.label ?? col.id}</div>}
         {match && (
           <div className="tree-match-head" role="status">
@@ -284,6 +301,7 @@ export function ResourceTree({ nodes, selected, onSelect, statsToken, onError, o
           </div>
         )}
       </div>
+      )}
       <ul className="tree-list root" role="tree" aria-label="リソースツリー">
         {render(shown, 0)}
       </ul>

@@ -1,3 +1,4 @@
+import type { SummaryDef } from "@loc-studio/sdk";
 import type { ToolbarFilters } from "@/lib/client/filters";
 
 /*
@@ -18,10 +19,14 @@ export interface Favorite {
   name: string;
   filters: ToolbarFilters;
   sort: SortState | null;
-  /** 保存したときに開いていた画面（表か、プロジェクト全体の検索結果の表示）。 */
-  view: "grid" | "search";
+  /** 保存したときに開いていた画面（表、プロジェクト全体の検索結果の表示、集計）。 */
+  view: "grid" | "search" | "summary";
   /** 検索結果の表示の集計の区切り。 */
   groupBy: string[];
+  /** 集計の画面の定義（view が "summary" のとき）。 */
+  summary?: SummaryDef;
+  /** ツールバーにも、ボタンで出す。 */
+  toolbar?: boolean;
   columns?: { hidden: string[]; languages: string[] };
 }
 
@@ -42,8 +47,10 @@ export interface LastState {
   sort?: SortState | null;
   /** スクロールの位置と、選んでいたセル。resourceId が、開くリソースと同じときだけ戻す。 */
   scroll?: { resourceId: string; top: number; left: number; row: number; col: number };
-  view?: "grid" | "search";
+  view?: "grid" | "search" | "summary";
   groupBy?: string[];
+  /** 集計の画面の定義。 */
+  summary?: SummaryDef;
   tree?: TreeViewState;
 }
 
@@ -84,6 +91,8 @@ export interface GridPrefs {
   /** 列の表示のプリセット（名前 → 隠す列の ID）。 */
   columnSets?: Record<string, string[]>;
   favorites?: Favorite[];
+  /** お気に入りのパネル（ツリーの上）を出すか。覚えていないときは、出す。 */
+  showFavorites?: boolean;
   last?: LastState;
   /** 利用者が変えたダイアログの大きさ（ダイアログの種類 → 幅と高さ）。 */
   dialogSizes?: Record<string, { width?: number; height?: number }>;

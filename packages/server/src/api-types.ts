@@ -15,7 +15,12 @@ import type {
   LanguageId,
   Plugin,
   ProjectConfig,
+  ProjectFavorite,
+  SummaryDef,
   TextToken,
+  ToolbarComponentId,
+  ToolbarGroupId,
+  UiPartId,
   ResourceRef,
   ReviewPost,
   RoleDef,
@@ -144,6 +149,10 @@ export interface ProjectInfo {
   validators: { id: string; label: string }[];
   /** 設定の filters で選んだ絞り込み（設定の順）。ツールバーのボタンと、条件式の欄になる。 */
   filters: RowFilterInfo[];
+  /** 設定の ui を解決したもの。hidden は、出さない画面の部品の ID（知らない ID は除いてある）。 */
+  ui: { hidden: UiPartId[] };
+  /** 設定の favorites（プロジェクトのお気に入り）のうち、使えるもの（設定の順）。条件式の誤ったものは、警告を出して除いてある。 */
+  favorites: ProjectFavorite[];
   blockComplete: Severity | false;
   warnings: string[];
   pluginErrors: PluginLoadError[];
@@ -163,6 +172,24 @@ export interface ProjectInfo {
   roles: { id: string; label: string }[];
   /** 読み込んだ（信頼された）プラグインの独自描画。hash はモジュールのファイルの SHA-256（キャッシュの区別に使う）。 */
   renderers: { id: string; pluginName: string; hash: string }[];
+  /** ツールバーに並べる部品（設定の toolbar の順。設定にないときは、同梱のプラグインの部品）。 */
+  toolbarItems: ToolbarItemInfo[];
+}
+
+/**
+ * ツールバーに並べる部品。描き方は、component（アプリに組み込みの部品の名前）か、hash（プラグインのブラウザ用モジュール）の
+ * どちらか一方で決まる。hash はモジュールのファイルの SHA-256（キャッシュの区別に使う）。
+ */
+export interface ToolbarItemInfo {
+  id: string;
+  label: string;
+  pluginName: string;
+  /** 並べるまとまり。 */
+  group: ToolbarGroupId;
+  component?: ToolbarComponentId;
+  hash?: string;
+  /** 設定の toolbar の options（部品のモジュールに、そのまま渡す）。 */
+  options: Record<string, unknown>;
 }
 
 export interface TreeNodeInfo {
@@ -383,6 +410,57 @@ export interface ExportQueryResponse {
   rows: number;
   /** true: 行数の上限で打ち切った。 */
   truncated: boolean;
+}
+
+/** 条件に合う行を、区切りの欄の値ごとに数え、条件ごとの数も出す（summary）。 */
+export interface SummaryRequest extends RowFilter, SummaryDef {
+  /** 対象のリソース。省略時は、見えるすべてのリソース。 */
+  resourceIds?: string[];
+  /**
+   * 対象の言語。perLanguage が true なら、この言語を 1 つずつ見て、言語ごとの行を出す。
+   * そうでなければ、絞り込みと条件式の "@any" / "@all" の対象になる。
+   */
+  languages: LanguageId[];
+}
+
+/** 集計の表の列。 */
+export interface SummaryTableColumn {
+  /**
+   * language: 言語（perLanguage のとき）。group: 区切りの欄。rows: 行数。characters / words: 原文の量。count: 条件に合う行の数。
+   * calc: 計算列（値は計算の結果。0 で割ったときなど、値がなければ null）。
+   */
+  kind: "language" | "group" | "rows" | "characters" | "words" | "count" | "calc";
+  /** 書き出しの見出し（区切りの欄は欄の書き方そのまま、条件と計算列は見出し）。 */
+  id: string;
+  /** 画面に出す見出し。 */
+  label: string;
+  /** 計算列の表示の形（kind が "calc" のとき）。 */
+  format?: "number" | "percent";
+}
+
+/**
+ * 集計の表の 1 行。values と labels は、列と同じ順（labels は、選択式の列の表示名など、画面に出す文字）。
+ * 計算列の values は丸める前の値、labels は桁をそろえた文字（百分率は "50.0%"、値なしは "-"）。
+ */
+export interface SummaryTableRow {
+  values: unknown[];
+  labels: string[];
+}
+
+export interface SummaryResponse {
+  columns: SummaryTableColumn[];
+  rows: SummaryTableRow[];
+  /** 合計の行（言語と区切りの欄のところは null）。 */
+  total: SummaryTableRow;
+  /** 対象のリソースの数。 */
+  resources: number;
+  /** 読めなかったリソース（ほかのリソースは続ける）。 */
+  unreadable: { resourceId: string; path: string; error: string }[];
+}
+
+/** 集計の表を、CSV / TSV の文字列にする（exportSummary）。 */
+export interface ExportSummaryRequest extends SummaryRequest {
+  format: "csv" | "tsv";
 }
 
 export interface RowsResponse {
@@ -688,6 +766,10 @@ export interface WorkspaceApi {
   query(req: QueryRequest): Promise<QueryResponse>;
   /** query の結果を CSV / TSV の文字列にする。 */
   exportQuery(req: ExportQueryRequest): Promise<ExportQueryResponse>;
+  /** 条件に合う行を、言語ごと・区切りの欄の値ごとに数え、条件ごとの数も出す。集計の画面と、コマンドラインの query --count が使う。 */
+  summary(req: SummaryRequest): Promise<SummaryResponse>;
+  /** summary の表を CSV / TSV の文字列にする。 */
+  exportSummary(req: ExportSummaryRequest): Promise<ExportQueryResponse>;
   /**
    * 本文を、そのリソースの記法（TextSyntax）でトークンに分ける。texts と同じ順・同じ数で返す。
    * 画面が変数やタグを色分けしたり、原文の変数を訳文に差し込んだりするのに使う。
@@ -812,8 +894,8 @@ export interface Workspace extends WorkspaceApi {
   readonly project: Project;
   /** ジョブが終わるまで待つ（コマンドライン用。RPC では公開しない）。 */
   waitForJob(id: string): Promise<JobInfo>;
-  /** 独自描画のモジュール（.js / .mjs）の中身。読み込んだプラグインに登録されたものだけ。RPC では公開しない。 */
-  rendererModule(id: string): Promise<{ source: string; hash: string; contentType: "text/javascript" } | undefined>;
+  /** 独自描画（kind が "toolbar" なら、ツールバーの部品）のモジュール（.js / .mjs）の中身。読み込んだプラグインに登録されたものだけ。RPC では公開しない。 */
+  rendererModule(id: string, kind?: "renderer" | "toolbar"): Promise<{ source: string; hash: string; contentType: "text/javascript" } | undefined>;
   /** fn を利用者 call の呼び出しとして実行する（利用者ごとの設定と、プロジェクトの役割の定義を読み込む）。dispatch が使う。 */
   withCall<T>(call: CallContext, fn: () => Promise<T>): Promise<T>;
   /** 役割の定義（権限の確認に使う）。制限された状態では同梱の役割。 */
@@ -839,6 +921,8 @@ export const WORKSPACE_METHODS = [
   "search",
   "query",
   "exportQuery",
+  "summary",
+  "exportSummary",
   "tokens",
   "glossary",
   "settings",

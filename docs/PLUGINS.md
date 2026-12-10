@@ -24,6 +24,7 @@
 | [plugins/glossary.md](plugins/glossary.md) | 用語ソース（用語集の用語をリソースとは別の場所から読み込む） |
 | [plugins/progress.md](plugins/progress.md) | 進捗の計算（ツリーに表示するリソースの進捗率を、スタジオのルールで計算する） |
 | [plugins/filter.md](plugins/filter.md) | 絞り込み（列の値の比較では表現できない条件で行を選ぶ） |
+| [plugins/toolbar.md](plugins/toolbar.md) | ツールバーの部品（ツールバーに部品を追加するブラウザ用モジュール） |
 | [plugins/host.md](plugins/host.md) | ホストの機能（`ctx.host`。DB、秘密情報、`fetch` など） |
 | [plugins/settings.md](plugins/settings.md) | プラグインの設定（項目の宣言、プラグインごとの設定ファイル、設定画面での編集） |
 | [plugins/loading.md](plugins/loading.md) | 読み込みのルール（プラグインフォルダと層、`plugin.json`、TypeScript、SDK の import） |
@@ -50,6 +51,7 @@
 | 用語集の用語を、リソースとは別の場所（外部の API、ほかの形式のファイル）から読み込む | glossary | [glossary.md](plugins/glossary.md) |
 | ツリーに表示するリソースの進捗率を、スタジオのルール（何をもって完了とするか、重み）で計算する | progress | [progress.md](plugins/progress.md) |
 | 列の値の比較では表現できない条件（同じ言語の 2 つの列を比較する、生成列がまだない）で行を絞り込む | filter | [filter.md](plugins/filter.md) |
+| ツールバーに、スタジオのワークフローに合わせた選択欄やボタンを追加する | toolbar | [toolbar.md](plugins/toolbar.md) |
 
 1 つのプラグインに、複数の種類の実装を含められます。種類ごとの `Plugin` のプロパティと、設定での指定場所は次のとおりです。
 
@@ -68,6 +70,7 @@
 | glossary | `glossaries` | `GlossaryProvider` | `glossaries: [{ "use": "<id>", "options": {} }]` |
 | progress | `progress` | `ProgressCalculator` | `grid: { "progress": "<id>" }`、または `grid: { "progress": { "use": "<id>", "options": {} } }` |
 | filter | `filters` | `RowFilterDef` | `filters: ["<id>"]`、または `filters: [{ "use": "<id>", "id": "<欄の名前>", "label": "<ボタンの名前>", "options": {} }]` |
+| toolbar | `toolbarItems` | `ToolbarItem` | `toolbar: { "show": ["<id>"] }`、または `toolbar: { "show": [{ "use": "<id>", "group": "<まとまり>", "options": {} }] }`（標準の部品 `builtin.toolbar.*` は書かなくても並ぶ。消すときは `hide`） |
 
 設定の `options` は、実装の関数が呼ばれるたびに `ctx.options` として渡されます。設定の書き方の詳細は [CONFIG.md](CONFIG.md#use-と-options) を参照してください。
 
@@ -228,7 +231,7 @@ node apps/cli/dist/index.js validate --project <プロジェクト> --resources 
 8. 接続キーなどの秘密情報は、設定ファイルやコードに書かず、`ctx.host.secrets.get("<名前>")` で取得します。プラグインの `secrets` に名前を宣言すると、設定画面の「秘密情報」に入力欄が表示されます（[plugins/host.md](plugins/host.md#秘密情報を宣言する設定の画面に欄を出す)）。ログやエラーメッセージにも出力しません（[host.md](plugins/host.md)）。
 9. 1 つのプラグインを複数のファイルに分ける場合は、フォルダ形式（`loc-studio-plugins/<名前>/index.ts`）にするか、補助ファイルの名前を `_` で始めます（`_shared.ts` など）。プラグインフォルダの直下にあるコードのファイルは、名前が `_` か `.` で始まるものを除いて、それぞれが 1 つのプラグインとして読み込まれるためです。補助ファイルをそのまま置くと、「既定のエクスポート（export default）がありません。」という読み込みエラーになります。
 10. import できるのは、プラグインフォルダ内のファイル（相対 import）、Node の組み込みモジュール、`@loc-studio/sdk`、プラグイン自身の `node_modules` にあるパッケージです。画面のローカルモードは、これ以外の import を含むプラグインを読み込みません（[trust.md](plugins/trust.md)）。
-11. 独自描画のブラウザ用モジュールは、JavaScript（`.js` / `.mjs`）で書き、フォルダ形式のプラグインの中に置きます（[renderer.md](plugins/renderer.md)）。
+11. 独自描画とツールバーの部品のブラウザ用モジュールは、JavaScript（`.js` / `.mjs`）で書き、フォルダ形式のプラグインの中に置きます（[renderer.md](plugins/renderer.md)、[toolbar.md](plugins/toolbar.md)）。
 
 種類ごとの必須項目は次のとおりです。どの種類でも、このほかに `id`（空でない文字列）が必要です。
 
@@ -247,6 +250,7 @@ node apps/cli/dist/index.js validate --project <プロジェクト> --resources 
 | glossary | `terms` | |
 | progress | `calculate` | |
 | filter | `columns` `test` | `label` `scope`（`entry` か `language`） |
+| toolbar | | `label` と、`module`（プラグインフォルダからの相対パス）か `component`（アプリに組み込みの部品の名前）のどちらか一方 |
 
 ## ID と名前
 
@@ -323,6 +327,7 @@ CLI の `plugins` の「警告」に表示されるのは、`tree`、`formats`�
 | アクション（セル） | [action.md](plugins/action.md) | CLI: `run`、`save` | 同じ |
 | アクション（レビューの転載先） | [action.md](plugins/action.md) | サービス層: `postReview`（`forward: true`） | 同じ |
 | 独自描画 | [renderer.md](plugins/renderer.md) | 本番ビルドのサーバー: `trustPlugins`、`info`、`GET /api/renderer/<id>`。jsdom で `render`。headless の Chrome で表示 | 信頼のあとに `info().renderers` に含まれることと、列の値の保存だけ |
+| ツールバーの部品 | [toolbar.md](plugins/toolbar.md) | 2026-12-09 に追加。文書からコードを取り出して配置し、CLI: `plugins`。サービス層: `info().toolbarItems`、`rendererModule(id, "toolbar")`。同じモジュールを登録した `sample_projects/label-json` を、本番ビルドのサーバーと headless の Chrome で操作（言語を選んで絞り込む、解除する）。同日、標準の部品を同梱のプラグインの部品にし、設定の `toolbar` を並べる部品の一覧に変えて、同じ確認をやり直した | 同じ（追加時に Windows で確認） |
 | フォルダ形式での npm パッケージの import | [loading.md](plugins/loading.md) | CLI: `plugins`、`validate`。サービス層: 信頼の確認付きの読み込み | Windows で初めて確認した |
 | npm パッケージのバンドルと、ES モジュールだけを配布するパッケージ（string-width 9.0.0）の import | [llm-authoring.md](plugins/llm-authoring.md) | CLI: `plugins`、`validate`。コア: 信頼の確認付きの読み込み（`loadPluginDirs`） | 2026-11-30 に Windows で初めて確認した |
 

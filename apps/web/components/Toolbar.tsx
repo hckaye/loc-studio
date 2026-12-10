@@ -1,12 +1,32 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
-import type { ActionInfo, RowFilterInfo } from "@loc-studio/server";
+import { Fragment, useEffect, useRef, useState } from "react";
+import type { ToolbarComponentId, ToolbarGroupId } from "@loc-studio/sdk";
+import type { ActionInfo, RowFilterInfo, ToolbarItemInfo } from "@loc-studio/server";
 import { Chip } from "@/components/EnumSelect";
 import type { ToolbarFilters } from "@/lib/client/filters";
 import { DENSITIES, type Density, type IssueDisplay } from "@/lib/client/prefs";
 import { cellIdOf, columnAppliesTo, columnLabel, enumOptions, gridKind, SEVERITY_LABEL, type ColumnDef, type LanguageDef, type Severity } from "@/lib/client/model";
 
-/* ツールバー: 上の段に検索と絞り込み、下の段に行とリソースの操作、表示、保存。役目ごとのまとまりに見出しを付ける。 */
+/*
+ * ツールバー: 上の段に検索と絞り込み、下の段に行とリソースの操作、表示、保存。役目ごとのまとまりに見出しを付ける。
+ * 並べる部品は、プラグインが登録したツールバーの部品（ToolbarItem）で、どれをどの順で並べるかは、プロジェクトの設定（toolbar）が決める。
+ * 標準の部品（検索欄、「列で絞り込む」など）も、同梱のプラグインが登録した部品で、ここには、その中身（component）の実装を置く。
+ * まとまりの中身が 1 つもなければ、見出しごと出さない。
+ */
+
+/** まとまりの見出し。label は読み上げ用の名前、caption は画面に出す見出し、title は見出しの説明。 */
+const GROUPS: Record<Exclude<ToolbarGroupId, "save">, { label: string; caption: string; title?: string }> = {
+  find: { label: "検索と条件", caption: "検索" },
+  shortcuts: { label: "お気に入りのショートカット", caption: "ショートカット", title: "ツールバーに表示するよう設定したお気に入り（クリックで適用、再クリックで解除）" },
+  columnFilters: { label: "列の値で絞り込む", caption: "列で絞り込む", title: "列の値で行を絞り込む" },
+  rowStates: { label: "行の状態で絞り込む", caption: "状態で絞り込む", title: "選択した状態に該当する行のみ表示（再クリックで解除）" },
+  operations: { label: "行とリソースの操作", caption: "操作" },
+  view: { label: "表示", caption: "表示" },
+  plugins: { label: "プラグインの部品", caption: "プラグイン", title: "プロジェクトの設定（toolbar）で選んだ、プラグインの部品" },
+};
+/** まとまりの並び。上の段と、下の段（「保存」のまとまりは、下の段の右端に、いつも出す）。 */
+const FIRST_ROW = ["find", "shortcuts", "columnFilters", "rowStates"] as const;
+const SECOND_ROW = ["operations", "view", "plugins"] as const;
 
 export { EMPTY_FILTERS, type ToolbarFilters } from "@/lib/client/filters";
 
@@ -35,8 +55,6 @@ export interface ToolbarProps {
   /** target: "file" のアクション（このリソースが対象）。 */
   fileActions: ActionInfo[];
   onFileAction(a: ActionInfo): void;
-  /** 絞り込みに合う行すべてにアクションを実行する操作（「一括アクション」）。 */
-  matchActions?: React.ReactNode;
   onReload(): void;
   /** 元に戻す・やり直す。label は、戻す（やり直す）変更の説明。ないときは、ボタンを押せない。 */
   undo?: { undoLabel?: string; redoLabel?: string; onUndo(): void; onRedo(): void };
@@ -50,10 +68,15 @@ export interface ToolbarProps {
   /** 編集できないときの理由（読み取り専用など）。 */
   editDisabledReason?: string | undefined;
   runDisabledReason?: string | undefined;
-  /** 検索欄のとなりに置く操作（条件、お気に入り）。 */
-  findControls?: React.ReactNode;
-  /** 言語のボタンのとなりに置く操作（列の表示）。 */
-  viewControls?: React.ReactNode;
+  /** ツールバーに並べる部品（標準の並びに、設定の toolbar の show と hide を当てたもの。info の toolbarItems）。 */
+  items: ToolbarItemInfo[];
+  /**
+   * アプリに組み込みの部品のうち、中身を呼び出し側が作るもの（条件、集計、お気に入り、ショートカット、一括アクション、列の表示）。
+   * 出せないとき（リソースを開いていない、など）は、渡さない。
+   */
+  slots?: Partial<Record<ToolbarComponentId, React.ReactNode>>;
+  /** プラグインのモジュールで描く部品の中身を作る。index は、items の中の位置。 */
+  renderPluginItem?(item: ToolbarItemInfo, index: number): React.ReactNode;
 }
 
 function ActionsMenu({ actions, onRun, disabledReason }: { actions: ActionInfo[]; onRun(a: ActionInfo): void; disabledReason?: string | undefined }) {
@@ -336,121 +359,123 @@ export function Toolbar(props: ToolbarProps) {
     setSearch("");
     onFilters({ ...filters, search: "", where: "", builder: null, values: {}, contains: {}, empty: {}, named: [], onlyUntranslated: false, onlyIssues: false, onlyStale: false, onlyUnsaved: false });
   };
-  const hasColumnFilters = filterable.length > 0;
 
   /*
-   * 上の段は「行を探す・絞り込む」、下の段は「行と表への操作」。それぞれ、役目ごとのまとまりに見出しを付ける。
-   * ボタンの名前だけでは役目が分からないもの（列の名前、行の状態）は、見出しとツールチップで何をするボタンかを示す。
+   * アプリに組み込みの部品（ToolbarItem の component）。名前ごとに、その部品の中身を返す。出すものがないとき
+   * （対象のアクションがない、リソースを開いていない、など）は、null を返す。
+   * どの部品を、どのまとまりに、どの順で並べるかは、ここでは決めない（props.items = 設定の toolbar が決める）。
    */
-  return (
-    <div className="toolbar" role="toolbar" aria-label="表の操作">
-      <div className="tb-row">
-        <div className="tb-group" role="group" aria-label="検索と条件">
-          <span className="tb-caption" aria-hidden="true">
-            検索
-          </span>
-          <input
-            ref={props.searchRef}
-            type="search"
-            className="input search"
-            placeholder={props.scope === "project" ? "キーと本文を検索（プロジェクト全体）" : "キーと本文を検索（このファイル）"}
-            aria-label="検索"
-            title="キーと表示中言語の本文を検索（Ctrl+F / プロジェクト全体は Ctrl+Shift+F）"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") onFilters({ ...filters, search });
-            }}
-          />
-          <div className="seg" role="group" aria-label="検索範囲">
-            <button
-              type="button"
-              className={`seg-btn${props.scope === "resource" ? " on" : ""}`}
-              aria-pressed={props.scope === "resource"}
-              title="開いているファイル内を検索（Ctrl+F）"
-              onClick={() => props.onScope("resource")}
-            >
-              このファイル
-            </button>
-            <button
-              type="button"
-              className={`seg-btn${props.scope === "project" ? " on" : ""}`}
-              aria-pressed={props.scope === "project"}
-              title="プロジェクト全体から検索（Ctrl+Shift+F。集計・CSV エクスポートも利用可）"
-              onClick={() => props.onScope("project")}
-            >
-              全体
-            </button>
-          </div>
-          {props.findControls}
-        </div>
-        {hasColumnFilters && (
-          <div className="tb-group" role="group" aria-label="列の値で絞り込む">
-            <span className="tb-caption" aria-hidden="true" title="列の値で行を絞り込む">
-              列で絞り込む
-            </span>
-            {enumCols.map((c) => (
-              <FilterPopover
-                key={c.id}
-                col={c}
-                languages={visibleLangs}
-                values={filters.values}
-                onChange={(cellId, vals) => {
-                  const values = { ...filters.values };
-                  if (vals.length) values[cellId] = vals;
-                  else delete values[cellId];
-                  onFilters({ ...filters, values });
-                }}
-              />
+  const slot = (c: ToolbarComponentId): React.ReactNode => props.slots?.[c] ?? null;
+  const components: Record<ToolbarComponentId, () => React.ReactNode> = {
+    search: () => (
+      <input
+        ref={props.searchRef}
+        type="search"
+        className="input search"
+        placeholder={props.scope === "project" ? "キーと本文を検索（プロジェクト全体）" : "キーと本文を検索（このファイル）"}
+        aria-label="検索"
+        title="キーと表示中言語の本文を検索（Ctrl+F / プロジェクト全体は Ctrl+Shift+F）"
+        value={search}
+        onChange={(e) => setSearch(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") onFilters({ ...filters, search });
+        }}
+      />
+    ),
+    scope: () => (
+      <div className="seg" role="group" aria-label="検索範囲">
+        <button
+          type="button"
+          className={`seg-btn${props.scope === "resource" ? " on" : ""}`}
+          aria-pressed={props.scope === "resource"}
+          title="開いているファイル内を検索（Ctrl+F）"
+          onClick={() => props.onScope("resource")}
+        >
+          このファイル
+        </button>
+        <button
+          type="button"
+          className={`seg-btn${props.scope === "project" ? " on" : ""}`}
+          aria-pressed={props.scope === "project"}
+          title="プロジェクト全体から検索（Ctrl+Shift+F。集計・CSV エクスポートも利用可）"
+          onClick={() => props.onScope("project")}
+        >
+          全体
+        </button>
+      </div>
+    ),
+    query: () => slot("query"),
+    summary: () => slot("summary"),
+    favorites: () => slot("favorites"),
+    shortcuts: () => slot("shortcuts"),
+    columnFilters: () =>
+      filterable.length === 0 ? null : (
+        <>
+          {enumCols.map((c) => (
+            <FilterPopover
+              key={c.id}
+              col={c}
+              languages={visibleLangs}
+              values={filters.values}
+              onChange={(cellId, vals) => {
+                const values = { ...filters.values };
+                if (vals.length) values[cellId] = vals;
+                else delete values[cellId];
+                onFilters({ ...filters, values });
+              }}
+            />
+          ))}
+          {textCols.map((c) => (
+            <ValuePopover
+              key={c.id}
+              col={c}
+              languages={visibleLangs}
+              contains={filters.contains}
+              empty={filters.empty}
+              startOpen={c.id === picked}
+              onChange={(cellId, text) => {
+                const contains = { ...filtersRef.current.contains };
+                if (text.trim() !== "") contains[cellId] = text.trim();
+                else delete contains[cellId];
+                onFilters({ ...filtersRef.current, contains });
+              }}
+              onEmpty={(cellId, value) => {
+                const empty = { ...filtersRef.current.empty };
+                if (value === undefined) delete empty[cellId];
+                else empty[cellId] = value;
+                onFilters({ ...filtersRef.current, empty });
+              }}
+            />
+          ))}
+          {otherCols.length > 0 && <OtherColumnsMenu columns={otherCols} onPick={(c) => setPicked(c.id)} />}
+        </>
+      ),
+    "rowStates.untranslated": () => toggle("onlyUntranslated", "未翻訳のみ", "表示中の言語のいずれかが未入力の行のみ表示"),
+    "rowStates.issues": () => (
+      <>
+        {toggle("onlyIssues", "問題あり", `検証で ${SEVERITY_LABEL[filters.issueLevel]} 以上の問題がある行のみ表示`)}
+        {filters.onlyIssues && (
+          <select
+            className="input small"
+            aria-label="問題の重要度"
+            title="「問題あり」に含める最小重要度"
+            value={filters.issueLevel}
+            onChange={(e) => onFilters({ ...filters, issueLevel: e.target.value as Severity })}
+          >
+            {ISSUE_LEVELS.map((s) => (
+              <option key={s} value={s}>
+                {SEVERITY_LABEL[s]}以上
+              </option>
             ))}
-            {textCols.map((c) => (
-              <ValuePopover
-                key={c.id}
-                col={c}
-                languages={visibleLangs}
-                contains={filters.contains}
-                empty={filters.empty}
-                startOpen={c.id === picked}
-                onChange={(cellId, text) => {
-                  const contains = { ...filtersRef.current.contains };
-                  if (text.trim() !== "") contains[cellId] = text.trim();
-                  else delete contains[cellId];
-                  onFilters({ ...filtersRef.current, contains });
-                }}
-                onEmpty={(cellId, value) => {
-                  const empty = { ...filtersRef.current.empty };
-                  if (value === undefined) delete empty[cellId];
-                  else empty[cellId] = value;
-                  onFilters({ ...filtersRef.current, empty });
-                }}
-              />
-            ))}
-            {otherCols.length > 0 && <OtherColumnsMenu columns={otherCols} onPick={(c) => setPicked(c.id)} />}
-          </div>
+          </select>
         )}
-        <div className="tb-group" role="group" aria-label="行の状態で絞り込む">
-          <span className="tb-caption" aria-hidden="true" title="選択した状態に該当する行のみ表示（再クリックで解除）">
-            状態で絞り込む
-          </span>
-          {toggle("onlyUntranslated", "未翻訳のみ", "表示中の言語のいずれかが未入力の行のみ表示")}
-          {toggle("onlyIssues", "問題あり", `検証で ${SEVERITY_LABEL[filters.issueLevel]} 以上の問題がある行のみ表示`)}
-          {filters.onlyIssues && (
-            <select
-              className="input small"
-              aria-label="問題の重要度"
-              title="「問題あり」に含める最小重要度"
-              value={filters.issueLevel}
-              onChange={(e) => onFilters({ ...filters, issueLevel: e.target.value as Severity })}
-            >
-              {ISSUE_LEVELS.map((s) => (
-                <option key={s} value={s}>
-                  {SEVERITY_LABEL[s]}以上
-                </option>
-              ))}
-            </select>
-          )}
-          {toggle("onlyStale", "要確認", "レビュー後に値が変更された行、または基準言語の本文が更新された行のみ表示")}
-          {toggle("onlyUnsaved", "未保存", "未保存の本文変更がある行のみ表示")}
+      </>
+    ),
+    "rowStates.stale": () => toggle("onlyStale", "要確認", "レビュー後に値が変更された行、または基準言語の本文が更新された行のみ表示"),
+    "rowStates.unsaved": () => toggle("onlyUnsaved", "未保存", "未保存の本文変更がある行のみ表示"),
+    namedFilters: () =>
+      named.length === 0 ? null : (
+        <>
           {named.map((f) => {
             const on = filters.named.includes(f.id);
             return (
@@ -466,150 +491,192 @@ export function Toolbar(props: ToolbarProps) {
               </button>
             );
           })}
-        </div>
-        {activeCount > 0 && (
-          <button type="button" className="btn small tb-clear" title="検索・条件・列・状態の絞り込みをすべて解除" onClick={clearAll}>
-            絞り込みを解除（{activeCount}）
-          </button>
-        )}
-      </div>
-      <div className="tb-row">
-        <div className="tb-group" role="group" aria-label="行とリソースの操作">
-          <span className="tb-caption" aria-hidden="true">
-            操作
-          </span>
-          {props.onStructure && (
-            <>
-              <button
-                type="button"
-                className="btn small"
-                disabled={props.structureDisabledReason !== undefined}
-                title={props.structureDisabledReason ?? "選択行の直後に新しい行を追加（未選択時は末尾に追加）"}
-                onClick={() => props.onStructure!("add")}
-              >
-                ＋ 行を追加
-              </button>
-              <button
-                type="button"
-                className="btn small"
-                disabled={props.structureDisabledReason !== undefined || (props.selectedRows ?? 0) === 0}
-                title={props.structureDisabledReason ?? ((props.selectedRows ?? 0) === 0 ? "削除する行を選択してください" : `選択中の ${props.selectedRows} 行を削除（Ctrl / Shift で複数選択可）`)}
-                onClick={() => props.onStructure!("remove")}
-              >
-                行を削除{(props.selectedRows ?? 0) > 1 ? `（${props.selectedRows}）` : ""}
-              </button>
-            </>
-          )}
-          {props.matchActions}
-          {props.fileActions.length > 0 && <ActionsMenu actions={props.fileActions} onRun={props.onFileAction} disabledReason={props.runDisabledReason} />}
-          {props.undo && (
-            <>
-              <button
-                type="button"
-                className="btn small"
-                disabled={props.undo.undoLabel === undefined}
-                title={props.undo.undoLabel !== undefined ? `元に戻す（Ctrl+Z）: ${props.undo.undoLabel}` : "元に戻せる変更はありません"}
-                onClick={props.undo.onUndo}
-              >
-                元に戻す
-              </button>
-              <button
-                type="button"
-                className="btn small"
-                disabled={props.undo.redoLabel === undefined}
-                title={props.undo.redoLabel !== undefined ? `やり直す（Ctrl+Y）: ${props.undo.redoLabel}` : "やり直せる変更はありません"}
-                onClick={props.undo.onRedo}
-              >
-                やり直す
-              </button>
-            </>
-          )}
-          <button type="button" className="btn small" onClick={props.onReload} title="ファイルから再読み込み（外部変更を反映）">
-            再読み込み
-          </button>
-        </div>
-        <div className="tb-group" role="group" aria-label="表示">
-          <span className="tb-caption" aria-hidden="true">
-            表示
-          </span>
-          {props.viewControls}
+        </>
+      ),
+    rows: () =>
+      props.onStructure === undefined ? null : (
+        <>
           <button
             type="button"
             className="btn small"
-            onClick={props.onOpenLanguages}
-            aria-label={`表示する言語を選択（${props.visibleLanguages.length} / ${props.languages.length}）`}
-            title="表示する言語を選択（表示中 / 全体）"
+            disabled={props.structureDisabledReason !== undefined}
+            title={props.structureDisabledReason ?? "選択行の直後に新しい行を追加（未選択時は末尾に追加）"}
+            onClick={() => props.onStructure!("add")}
           >
-            言語 {props.visibleLanguages.length} / {props.languages.length}
+            ＋ 行を追加
           </button>
-          <span className="tb-label" aria-hidden="true">
-            行の高さ
-          </span>
-          <div className="seg" role="group" aria-label="表示密度">
-            {DENSITIES.map((d) => (
-              <button
-                key={d}
-                type="button"
-                className={`seg-btn${props.density === d ? " on" : ""}`}
-                aria-pressed={props.density === d}
-                aria-label={d === "all" ? "全行表示" : `${d} 行表示`}
-                title={
-                  d === "all"
-                    ? "内容に合わせて行の高さを自動調整し、全文を表示"
-                    : `本文を最大 ${d} 行まで表示（省略された行はダブルクリックで展開）`
-                }
-                onClick={() => props.onDensity(d)}
-              >
-                {d === "all" ? "全行" : `${d} 行`}
-              </button>
-            ))}
-          </div>
-          <span className="tb-label" aria-hidden="true">
-            検証表示
-          </span>
-          <div className="seg" role="group" aria-label="検証結果の表示形式">
-            <button
-              type="button"
-              className={`seg-btn${props.issueDisplay === "mark" ? " on" : ""}`}
-              aria-pressed={props.issueDisplay === "mark"}
-              aria-label="検証結果をアイコンで表示"
-              title="問題のあるセルにアイコンを表示（ホバーで詳細表示）"
-              onClick={() => props.onIssueDisplay("mark")}
-            >
-              アイコン
-            </button>
-            <button
-              type="button"
-              className={`seg-btn${props.issueDisplay === "column" ? " on" : ""}`}
-              aria-pressed={props.issueDisplay === "column"}
-              aria-label="検証結果を列で表示"
-              title="アイコンに加え、各言語の本文右隣に「検証」列を表示"
-              onClick={() => props.onIssueDisplay("column")}
-            >
-              列
-            </button>
-          </div>
           <button
             type="button"
-            className={`btn small${props.showDetail ? " on" : ""}`}
-            aria-pressed={props.showDetail}
-            title="選択行の全言語本文・検証結果・レビュー・変更履歴を右パネルに表示"
-            onClick={props.onToggleDetail}
+            className="btn small"
+            disabled={props.structureDisabledReason !== undefined || (props.selectedRows ?? 0) === 0}
+            title={props.structureDisabledReason ?? ((props.selectedRows ?? 0) === 0 ? "削除する行を選択してください" : `選択中の ${props.selectedRows} 行を削除（Ctrl / Shift で複数選択可）`)}
+            onClick={() => props.onStructure!("remove")}
           >
-            詳細
+            行を削除{(props.selectedRows ?? 0) > 1 ? `（${props.selectedRows}）` : ""}
+          </button>
+        </>
+      ),
+    bulkActions: () => slot("bulkActions"),
+    fileActions: () => (props.fileActions.length === 0 ? null : <ActionsMenu actions={props.fileActions} onRun={props.onFileAction} disabledReason={props.runDisabledReason} />),
+    undo: () =>
+      props.undo === undefined ? null : (
+        <>
+          <button
+            type="button"
+            className="btn small"
+            disabled={props.undo.undoLabel === undefined}
+            title={props.undo.undoLabel !== undefined ? `元に戻す（Ctrl+Z）: ${props.undo.undoLabel}` : "元に戻せる変更はありません"}
+            onClick={props.undo.onUndo}
+          >
+            元に戻す
+          </button>
+          <button
+            type="button"
+            className="btn small"
+            disabled={props.undo.redoLabel === undefined}
+            title={props.undo.redoLabel !== undefined ? `やり直す（Ctrl+Y）: ${props.undo.redoLabel}` : "やり直せる変更はありません"}
+            onClick={props.undo.onRedo}
+          >
+            やり直す
+          </button>
+        </>
+      ),
+    reload: () => (
+      <button type="button" className="btn small" onClick={props.onReload} title="ファイルから再読み込み（外部変更を反映）">
+        再読み込み
+      </button>
+    ),
+    columns: () => slot("columns"),
+    languages: () => (
+      <button
+        type="button"
+        className="btn small"
+        onClick={props.onOpenLanguages}
+        aria-label={`表示する言語を選択（${props.visibleLanguages.length} / ${props.languages.length}）`}
+        title="表示する言語を選択（表示中 / 全体）"
+      >
+        言語 {props.visibleLanguages.length} / {props.languages.length}
+      </button>
+    ),
+    density: () => (
+      <>
+        <span className="tb-label" aria-hidden="true">
+          行の高さ
+        </span>
+        <div className="seg" role="group" aria-label="表示密度">
+          {DENSITIES.map((d) => (
+            <button
+              key={d}
+              type="button"
+              className={`seg-btn${props.density === d ? " on" : ""}`}
+              aria-pressed={props.density === d}
+              aria-label={d === "all" ? "全行表示" : `${d} 行表示`}
+              title={d === "all" ? "内容に合わせて行の高さを自動調整し、全文を表示" : `本文を最大 ${d} 行まで表示（省略された行はダブルクリックで展開）`}
+              onClick={() => props.onDensity(d)}
+            >
+              {d === "all" ? "全行" : `${d} 行`}
+            </button>
+          ))}
+        </div>
+      </>
+    ),
+    issueDisplay: () => (
+      <>
+        <span className="tb-label" aria-hidden="true">
+          検証表示
+        </span>
+        <div className="seg" role="group" aria-label="検証結果の表示形式">
+          <button
+            type="button"
+            className={`seg-btn${props.issueDisplay === "mark" ? " on" : ""}`}
+            aria-pressed={props.issueDisplay === "mark"}
+            aria-label="検証結果をアイコンで表示"
+            title="問題のあるセルにアイコンを表示（ホバーで詳細表示）"
+            onClick={() => props.onIssueDisplay("mark")}
+          >
+            アイコン
+          </button>
+          <button
+            type="button"
+            className={`seg-btn${props.issueDisplay === "column" ? " on" : ""}`}
+            aria-pressed={props.issueDisplay === "column"}
+            aria-label="検証結果を列で表示"
+            title="アイコンに加え、各言語の本文右隣に「検証」列を表示"
+            onClick={() => props.onIssueDisplay("column")}
+          >
+            列
           </button>
         </div>
+      </>
+    ),
+    detail: () => (
+      <button
+        type="button"
+        className={`btn small${props.showDetail ? " on" : ""}`}
+        aria-pressed={props.showDetail}
+        title="選択行の全言語本文・検証結果・レビュー・変更履歴を右パネルに表示"
+        onClick={props.onToggleDetail}
+      >
+        詳細
+      </button>
+    ),
+    discard: () => (
+      <button
+        type="button"
+        className="btn small"
+        disabled={props.unsaved === 0 || props.editDisabledReason !== undefined}
+        onClick={props.onDiscardAll}
+        title={props.editDisabledReason ?? "このリソースの未保存の変更をすべて取り消す"}
+      >
+        取り消す
+      </button>
+    ),
+  };
+
+  // まとまりに並べる部品（items の順）。どの部品を並べるかは、プロジェクトの設定（toolbar）が決めていて、ここでは選ばない。
+  const nodesOf = (group: ToolbarGroupId): React.ReactNode[] =>
+    props.items.flatMap((item, i) => {
+      if (item.group !== group) return [];
+      const node = item.component !== undefined ? components[item.component]() : (props.renderPluginItem?.(item, i) ?? null);
+      return node === null || node === undefined || node === false ? [] : [<Fragment key={`${i}:${item.id}`}>{node}</Fragment>];
+    });
+  // まとまりは、出す部品が 1 つでもあるときだけ、見出しと一緒に出す。
+  const groupOf = (id: Exclude<ToolbarGroupId, "save">) => {
+    const nodes = nodesOf(id);
+    if (nodes.length === 0) return null;
+    const g = GROUPS[id];
+    return (
+      <div key={id} className="tb-group" role="group" aria-label={g.label}>
+        <span className="tb-caption" aria-hidden="true" {...(g.title !== undefined ? { title: g.title } : {})}>
+          {g.caption}
+        </span>
+        {nodes}
+      </div>
+    );
+  };
+  const firstRow = FIRST_ROW.map(groupOf).filter((g) => g !== null);
+
+  /*
+   * 上の段は「行を探す・絞り込む」、下の段は「行と表への操作」。それぞれ、役目ごとのまとまりに見出しを付ける。
+   * 「絞り込みを解除」と「保存」は、設定の toolbar に関係なく、いつも出す（隠すと、絞り込みを外せない、保存できない画面になるため）。
+   */
+  return (
+    <div className="toolbar" role="toolbar" aria-label="表の操作">
+      {(firstRow.length > 0 || activeCount > 0) && (
+        <div className="tb-row">
+          {firstRow}
+          {activeCount > 0 && (
+            <button type="button" className="btn small tb-clear" title="検索・条件・列・状態の絞り込みをすべて解除" onClick={clearAll}>
+              絞り込みを解除（{activeCount}）
+            </button>
+          )}
+        </div>
+      )}
+      <div className="tb-row">
+        {SECOND_ROW.map(groupOf)}
         <span className="tb-grow" />
         <div className="tb-group" role="group" aria-label="保存">
-          <button
-            type="button"
-            className="btn small"
-            disabled={props.unsaved === 0 || props.editDisabledReason !== undefined}
-            onClick={props.onDiscardAll}
-            title={props.editDisabledReason ?? "このリソースの未保存の変更をすべて取り消す"}
-          >
-            取り消す
-          </button>
+          {nodesOf("save")}
           <button
             type="button"
             className="btn small primary"

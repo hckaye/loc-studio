@@ -1,10 +1,46 @@
 import { vi } from "vitest";
-import type { CellInfo, ExportQueryRequest, GlossaryRequest, ProjectInfo, QueryRequest, RowInfo, RowsRequest, WorkspaceApi } from "@loc-studio/server";
+import type { CellInfo, ExportQueryRequest, ExportSummaryRequest, GlossaryRequest, ProjectInfo, QueryRequest, RowInfo, RowsRequest, SummaryRequest, ToolbarItemInfo, WorkspaceApi } from "@loc-studio/server";
 
 type R<K extends keyof WorkspaceApi> = Awaited<ReturnType<WorkspaceApi[K]>>;
 import type { ClientApi } from "@/lib/client/api";
 
 /* テスト用のプロジェクトとモックの API。値はテストデータなので、言語 ID やステータスを直接書いてよい。 */
+
+const standard = (id: string, label: string, group: ToolbarItemInfo["group"], component: NonNullable<ToolbarItemInfo["component"]>): ToolbarItemInfo => ({
+  id: `builtin.toolbar.${id}`,
+  label,
+  pluginName: "@loc-studio/builtin",
+  group,
+  component,
+  options: {},
+});
+
+/** 設定に toolbar がないときに、サーバーが返すツールバーの部品（同梱のプラグインの部品。標準の並び）。 */
+export const STANDARD_TOOLBAR: ToolbarItemInfo[] = [
+  standard("search", "検索欄", "find", "search"),
+  standard("scope", "検索範囲の切り替え（このファイル / 全体）", "find", "scope"),
+  standard("query", "条件（条件式での絞り込み）", "find", "query"),
+  standard("summary", "集計", "find", "summary"),
+  standard("favorites", "お気に入りのメニュー", "find", "favorites"),
+  standard("shortcuts", "ツールバーに出したお気に入りのボタン", "shortcuts", "shortcuts"),
+  standard("columnFilters", "列で絞り込む", "columnFilters", "columnFilters"),
+  standard("rowStates.untranslated", "未翻訳のみ", "rowStates", "rowStates.untranslated"),
+  standard("rowStates.issues", "問題あり", "rowStates", "rowStates.issues"),
+  standard("rowStates.stale", "要確認", "rowStates", "rowStates.stale"),
+  standard("rowStates.unsaved", "未保存", "rowStates", "rowStates.unsaved"),
+  standard("namedFilters", "設定の filters の絞り込みのボタン", "rowStates", "namedFilters"),
+  standard("rows", "行を追加・行を削除", "operations", "rows"),
+  standard("bulkActions", "一括アクション", "operations", "bulkActions"),
+  standard("fileActions", "アクション（リソース全体が対象のアクション）", "operations", "fileActions"),
+  standard("undo", "元に戻す・やり直す", "operations", "undo"),
+  standard("reload", "再読み込み", "operations", "reload"),
+  standard("columns", "列（列の表示）", "view", "columns"),
+  standard("languages", "言語（表示する言語）", "view", "languages"),
+  standard("density", "行の高さ", "view", "density"),
+  standard("issueDisplay", "検証表示", "view", "issueDisplay"),
+  standard("detail", "詳細（詳細パネル）", "view", "detail"),
+  standard("discard", "取り消す（未保存の変更の取り消し）", "save", "discard"),
+];
 
 export function makeInfo(over: Partial<ProjectInfo> = {}): ProjectInfo {
   return {
@@ -47,6 +83,9 @@ export function makeInfo(over: Partial<ProjectInfo> = {}): ProjectInfo {
     reviewTargets: [],
     validators: [],
     filters: [],
+    ui: { hidden: [] },
+    favorites: [],
+    toolbarItems: STANDARD_TOOLBAR,
     blockComplete: false,
     warnings: [],
     pluginErrors: [],
@@ -129,6 +168,21 @@ export function mockApi(info: ProjectInfo, rowCount = 3) {
     search: vi.fn(async (): Promise<R<"search">> => []),
     query: vi.fn(async (_req: QueryRequest): Promise<R<"query">> => ({ matched: { rows: 0, characters: 0, words: 0 }, totalRows: 0, resources: [], unreadable: [], rows: [] })),
     exportQuery: vi.fn(async (_req: ExportQueryRequest): Promise<R<"exportQuery">> => ({ text: "", rows: 0, truncated: false })),
+    // 集計: 区切りも条件もない、行のないプロジェクトの答え。
+    summary: vi.fn(
+      async (_req: SummaryRequest): Promise<R<"summary">> => ({
+        columns: [
+          { kind: "rows", id: "rows", label: "行数" },
+          { kind: "characters", id: "characters", label: "原文の文字数" },
+          { kind: "words", id: "words", label: "原文の語数" },
+        ],
+        rows: [{ values: [0, 0, 0], labels: ["0", "0", "0"] }],
+        total: { values: [0, 0, 0], labels: ["0", "0", "0"] },
+        resources: 0,
+        unreadable: [],
+      }),
+    ),
+    exportSummary: vi.fn(async (_req: ExportSummaryRequest): Promise<R<"exportSummary">> => ({ text: "", rows: 0, truncated: false })),
     uiState: vi.fn(async (): Promise<R<"uiState">> => ({ state: null })),
     setUiState: vi.fn(async (_params: { state: Record<string, unknown> | null }): Promise<R<"setUiState">> => ({ saved: true })),
     // {name} の形を変数として分ける、簡単な記法。

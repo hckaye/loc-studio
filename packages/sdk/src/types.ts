@@ -943,6 +943,116 @@ export interface CellRenderer {
   module: string;
 }
 
+/**
+ * ツールバーに並べる部品。描き方は 2 通りで、module と component のどちらか一方を書く。
+ * - module: プラグインが持つブラウザ用のモジュールで描く。独自描画（CellRenderer）と同じく、モジュールはアプリのビルドには含めず、
+ *   画面が実行時に読み込む。ブラウザで動くので、Node の機能は使えない。
+ * - component: アプリに組み込みの部品（検索欄、「列で絞り込む」など）で描く。同梱のプラグイン（@loc-studio/builtin）は、
+ *   標準のツールバーの部品を、この形で登録している。
+ * 設定に toolbar がなければ、同梱のプラグインの部品（標準の並び）が、登録の順に並ぶ。設定の toolbar の show で部品を足し、
+ * hide で標準の並びから消す。
+ */
+export interface ToolbarItem {
+  id: string;
+  /** プラグインの一覧と、読み込みに失敗したときの知らせに出す名前。 */
+  label: string;
+  /**
+   * ブラウザで動く ES モジュール（.js / .mjs）のファイル。プラグインのファイルがあるフォルダからの相対パス。
+   * 既定の書き出し（default export）が ToolbarItemModule であること。
+   */
+  module?: string;
+  /** アプリに組み込みの部品の名前。 */
+  component?: ToolbarComponentId;
+  /** 並べるまとまり（設定の toolbar の group で変えられる）。省略時は "plugins"。 */
+  group?: ToolbarGroupId;
+}
+
+/**
+ * ツールバーのまとまり。上の段に find、shortcuts、columnFilters、rowStates、下の段に operations、view、plugins、save が、この順に並ぶ。
+ * 部品のないまとまりは、見出しごと出ない。
+ */
+export type ToolbarGroupId = "find" | "shortcuts" | "columnFilters" | "rowStates" | "operations" | "view" | "plugins" | "save";
+
+/** アプリに組み込みの、ツールバーの部品の名前。同梱のプラグインは、"builtin.toolbar." にこの名前を付けた ID で、標準の部品を登録している。 */
+export type ToolbarComponentId =
+  | "search"
+  | "scope"
+  | "query"
+  | "summary"
+  | "favorites"
+  | "shortcuts"
+  | "columnFilters"
+  | "rowStates.untranslated"
+  | "rowStates.issues"
+  | "rowStates.stale"
+  | "rowStates.unsaved"
+  | "namedFilters"
+  | "rows"
+  | "bulkActions"
+  | "fileActions"
+  | "undo"
+  | "reload"
+  | "columns"
+  | "languages"
+  | "density"
+  | "issueDisplay"
+  | "detail"
+  | "discard";
+
+/** ツールバーの部品のモジュールの形。render は、状態（開いているリソース、条件式、表示中の言語など）が変わるたびに呼ばれる。 */
+export interface ToolbarItemModule<E = unknown> {
+  /** element（ブラウザの HTMLElement）に中身を描く。後片付けが要るなら、関数を返す（次の描画の前と、部品が消えるときに呼ばれる）。 */
+  render(element: E, ctx: ToolbarItemContext): void | (() => void);
+}
+
+/** ツールバーの部品に渡すもの。 */
+export interface ToolbarItemContext {
+  /** 設定の toolbar の options。 */
+  options: Options;
+  /** 開いているリソースの ID（まだ開いていなければ undefined）。 */
+  resourceId?: string;
+  /** 表示中の言語（ID と表示名。設定の言語の順）。 */
+  languages: { id: LanguageId; label: string }[];
+  /** いま出している画面。grid: リソースの表。search: プロジェクト全体の検索結果。summary: 集計。 */
+  view: "grid" | "search" | "summary";
+  /** いまの絞り込みの条件式（ないときは空文字）。 */
+  where: string;
+  theme: "light" | "dark";
+  /** 絞り込みの条件式を入れ替える（空文字で解除）。誤った式は、表の読み込みのときに知らされる。 */
+  setWhere(where: string): void;
+  /** 集計の画面を、この定義で開く。 */
+  openSummary(summary: SummaryDef): void;
+  /** 設定の actions にある、リソース全体が対象（target: "file"）のアクションを、開いているリソースに実行する。 */
+  runAction(actionId: string): void;
+}
+
+/**
+ * 設定の toolbar の show の 1 つ。文字列は、ToolbarItem の id。options は、module の部品にそのまま渡る。
+ * group を書くと、部品の既定のまとまりではなく、そのまとまりに並べる。
+ */
+export type ToolbarUse = string | { use: string; options?: Options; group?: ToolbarGroupId };
+
+/**
+ * 設定の toolbar。標準の並び（同梱のプラグインの部品）を土台にして、足す部品と消す部品を書く。
+ * 配列で書くと、show だけを書いたのと同じ（標準の並びに、その部品を足す）。
+ */
+export interface ToolbarConfig {
+  /**
+   * 土台にする並び。"standard"（既定）: 標準の並び。"empty": 何もないところから、show に書いた部品だけを並べる。
+   */
+  base?: "standard" | "empty";
+  /**
+   * 足す部品。まとまりごとに、土台の部品のあとに、書いた順で並ぶ。土台にある部品を書くと、その部品を、ここに書いた位置
+   * （group を書けば、そのまとまり）に移す。
+   */
+  show?: ToolbarUse[];
+  /**
+   * 土台の並びから消す部品。部品の ID か、ID の前半（"." で区切った階層。"builtin.toolbar.rowStates" は、その下の部品すべて）。
+   * show に書いた部品は、ここに当てはまっても並ぶ。
+   */
+  hide?: string[];
+}
+
 /** 独自描画が、同じ行のセルを読んだ結果（CellRenderContext.row.cell）。値と、値に添えた情報。 */
 export interface RenderRowCell {
   value: unknown;
@@ -1125,6 +1235,7 @@ export interface Plugin {
   glossaries?: GlossaryProvider[];
   progress?: ProgressCalculator[];
   filters?: RowFilterDef[];
+  toolbarItems?: ToolbarItem[];
   /**
    * このプラグインの設定の宣言。宣言すると、設定の画面の「プラグインの設定」に入力欄が出て、
    * 値はプロジェクトの `loc-studio-plugin-settings/<プラグインの名前>.json` に保存される。
@@ -1357,4 +1468,97 @@ export interface ProjectConfig {
      */
     progress?: UseRef;
   };
+  /**
+   * ツールバーに並べる部品（プラグインが登録した ToolbarItem）。省略すると、同梱のプラグインの部品（標準のツールバー）を並べる。
+   * 標準の並びに足す部品（show）と、標準の並びから消す部品（hide）を書く。配列は、show だけを書いたのと同じ。
+   */
+  toolbar?: ToolbarUse[] | ToolbarConfig;
+  /** 画面のうち、このプロジェクトのワークフローで使わない部品を出さないようにする。 */
+  ui?: UiConfig;
+  /**
+   * プロジェクトのお気に入り（チームで共有する、絞り込みや集計のショートカット）。書いた順に、お気に入りのメニューとパネルに並ぶ。
+   * toolbar を true にしたものは、ツールバーにもボタンで出る。
+   */
+  favorites?: ProjectFavorite[];
+}
+
+/**
+ * ツールバーのほかの、画面の部品の ID（設定の ui.hide に書く）。ツールバーの部品は、設定の toolbar で決める。
+ * 隠すのは見た目だけで、機能や権限は変わらない（権限は roles で決める）。
+ */
+export type UiPartId =
+  | "topbar.plugins"
+  | "tree.search"
+  | "tree.create"
+  | "tree.progress"
+  | "tree.issues"
+  | "tree.matchCounts"
+  | "sidebar.favorites"
+  | "status.storage"
+  | "status.resourceIssues";
+
+export interface UiConfig {
+  /** 出さない部品の ID。知らない ID は、警告を出して無視する。 */
+  hide?: UiPartId[];
+}
+
+/** 集計の定義。条件に合う行を、区切りの欄の値ごとに数え、条件ごとの数も出す。 */
+export interface SummaryDef {
+  /**
+   * true: 言語ごとに集計する（対象の言語を 1 つずつ見て、言語ごとの行を出す）。
+   * 条件式と区切りの欄で言語を省いた言語ごとの列は、その言語の列になる。
+   */
+  perLanguage?: boolean;
+  /** 区切りの欄（条件式の欄と同じ書き方。4 つまで）。値の組ごとに 1 行になる。 */
+  groupBy?: string[];
+  /** 数える条件。条件ごとに、合う行の数を列として出す。 */
+  counts?: SummaryCount[];
+  /** 計算列。行数、原文の量、数える条件の数から、率や差を計算して、列として出す。 */
+  calcs?: SummaryCalc[];
+}
+
+/** 集計の計算列。 */
+export interface SummaryCalc {
+  /** 列の見出し。数える条件や、ほかの計算列と重ねられない。 */
+  label: string;
+  /**
+   * 計算式。数、列の名前（rows / characters / words、数える条件と計算列の見出し）、+ - * / とかっこが書ける。
+   * total(式) は合計の行での値、subtotal(式) は先頭の列（言語か、1 つ目の区切り）の値が同じ行を合わせた値。
+   * 例: "翻訳済み / rows"、"rows / total(rows)"。
+   */
+  expr: string;
+  /** 表示の形。"percent" は百分率（0.5 を 50.0% と出す）。省略すると数。 */
+  format?: "number" | "percent";
+  /** 小数点以下の桁数（0〜6）。省略すると、百分率は 1 桁、数は 2 桁まで（末尾の 0 は出さない）。 */
+  digits?: number;
+}
+
+export interface SummaryCount {
+  /** 列の見出し。 */
+  label: string;
+  /** 条件式。 */
+  where: string;
+}
+
+/** プロジェクトのお気に入り（設定の favorites の 1 つ）。 */
+export interface ProjectFavorite {
+  /** ほかのお気に入りと重ならない ID。 */
+  id: string;
+  /** メニューとボタンに出す名前。 */
+  label: string;
+  /** ボタンのツールチップ。 */
+  description?: string;
+  /** 絞り込みの条件式。省略時は、絞り込まない。 */
+  where?: string;
+  /** 選んだときに表示する言語。省略時は、いまの表示のまま。 */
+  languages?: LanguageId[];
+  /**
+   * 開く画面。grid: 開いているリソースの表（既定）。search: プロジェクト全体の検索結果。summary: 集計。
+   * summary を書いたときの既定は summary。
+   */
+  view?: "grid" | "search" | "summary";
+  /** 集計の定義（view が summary のとき）。 */
+  summary?: SummaryDef;
+  /** true: ツールバーにボタンで出す。 */
+  toolbar?: boolean;
 }

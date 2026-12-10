@@ -24,7 +24,7 @@ export default [
   { name: "設定を読み直しても、欄が前の値のまま", file: UNSAVED, from: "  if (!Object.is(state.base, saved)) {", to: "  if (false) {", tests: `${SETTINGS_TEST} apps/web/components/unsaved.test.tsx` },
   { name: "保存済みの値が変わっても編集中の値を捨てず、前の値に戻ると出し直す", file: UNSAVED, from: "    setState({ base: saved, value: saved });\n    return [saved, set];", to: "    return [saved, set];", tests: "apps/web/components/unsaved.test.tsx" },
   // ---- 下のバー
-  { name: "検証の結果を出さない", file: STUDIO, from: "        {resourceId && resourceIssues?.resourceId === resourceId && (", to: "        {false && (", tests: STATUS_TEST },
+  { name: "検証の結果を出さない", file: STUDIO, from: "        {showResourceIssues && resourceId && resourceIssues?.resourceId === resourceId && (", to: "        {false && (", tests: STATUS_TEST },
   { name: "検証の結果を押しても絞り込まない", file: STUDIO, from: "            onClick={() => setFilters((f) => ({ ...f, onlyIssues: !f.onlyIssues }))}", to: "            onClick={() => undefined}", tests: STATUS_TEST },
   { name: "設定とファイルの警告を「問題なし」と出す", file: STUDIO, from: "            ? \"設定とファイルの警告: なし\"", to: "            ? \"問題なし\"", tests: STATUS_TEST },
   // ---- 元に戻す・やり直す

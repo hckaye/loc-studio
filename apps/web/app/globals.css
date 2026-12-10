@@ -3123,3 +3123,102 @@ input[type="checkbox"]:disabled {
   max-height: none;
   overflow: visible;
 }
+
+/* ---- 左の列（お気に入りのパネルと、リソースのツリー） ---- */
+.sidebar {
+  width: 260px;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-right: 1px solid var(--line);
+  background: var(--panel);
+}
+.sidebar .tree {
+  width: auto;
+  flex: 1;
+  border-right: none;
+}
+.favorites-pane {
+  flex: none;
+  max-height: 40%;
+  overflow: auto;
+  padding: 8px;
+  border-bottom: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.favorites-pane-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.favorites-pane-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.favorites-pane .plain-list {
+  margin: 0;
+}
+.favorites-pane-item {
+  width: 100%;
+  text-align: left;
+}
+.favorites-pane-item.on {
+  background: var(--selected);
+  font-weight: 600;
+}
+.favorites-pane-toggle {
+  border-top: 1px solid var(--line);
+  padding-top: 8px;
+}
+
+/* ---- 集計の画面 ---- */
+.summary-def {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+.summary-counts {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.summary-count-label {
+  width: 180px;
+}
+.summary-count-where {
+  flex: 1;
+  min-width: 240px;
+}
+.summary-count {
+  align-items: flex-start;
+}
+.summary-calc-menu {
+  width: min(380px, 92vw);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.summary-calc-menu .field .input {
+  width: 100%;
+}
+.search-table tfoot .summary-total td {
+  font-weight: 600;
+  border-top: 2px solid var(--line-strong);
+  border-bottom: none;
+}
+
+/* ---- プラグインのツールバーの部品 ---- */
+.toolbar-plugin-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}

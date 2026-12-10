@@ -340,6 +340,10 @@ Assets/Text/chapter01.csv
 | `--resources <glob>` | 対象のリソース |
 | `--languages <a,b>` | 対象の言語 ID。式の `@any` / `@all`（と、言語を省略した欄）が参照する言語であり、出力する列の言語でもある。省略時はすべての言語 |
 | `--group-by <欄,欄>` | 集計の単位。値ごとの行数と、原文の文字数・語数を出力する（4 つまで） |
+| `--count <見出し=式>` | 数える条件。条件に一致する行のうち、この式にも一致する行の数を、集計の表の列として出力する。複数指定できる（30 個まで）。指定すると、件数の表示の代わりに集計の表を出力する |
+| `--calc <見出し=計算式>` | 計算列。行数、原文の量、`--count` の数から計算した値を、集計の表の列として出力する（数値で表示）。複数指定できる（`--percent` と合わせて 30 個まで）。指定すると、集計の表を出力する |
+| `--percent <見出し=計算式>` | 計算列。`--calc` と同じで、結果をパーセントで表示する（0.917 は `91.7%`） |
+| `--per-language` | 言語ごとに集計する。`--languages` の言語を 1 つずつ集計し、言語ごとの行を出力する。式と `--group-by` に、言語を省略して書いた言語ごとの列は、その行の言語の列になる。指定すると、集計の表を出力する |
 | `--limit <n>` | 表示する行数（既定は 0 で、件数と集計だけを出力する。2000 まで） |
 | `--format <csv\|tsv>` | 条件に一致する行を CSV / TSV で出力する。`--group-by` があれば、行ではなく集計を出力する |
 | `--columns <a,b>` | 出力するセルの ID（`text@ja,textStatus@ko` など）。省略時は対象言語のすべての列 |
@@ -402,7 +406,88 @@ Assets/Text/chapter01.csv,error,1,10,1
 Assets/Text/system/ui.csv,none,4,27,5
 ```
 
-`--json` は、サービス層の `query` の結果（`{ "matched": { "rows", "characters", "words" }, "totalRows", "resources": [{ "resourceId", "path", "matched", "total" }], "unreadable", "groups", "rows" }`）をそのまま出力します。`--format` と `--json` は同時に指定できません。
+`--count`、`--calc`、`--percent`、`--per-language` のいずれかを付けると、件数の表示の代わりに、集計の表を出力します（画面の「集計」と同じ。[QUERY.md の集計](QUERY.md#集計)）。1 行目が見出しで、続けて 1 行ずつ、区切りの値、行数、原文の文字数と語数、数える条件ごとの数、計算列の値を出力します。行が 2 行以上あれば、最後に合計の行を出力します。
+
+```
+$ node apps/cli/dist/index.js query --project /tmp/sample --user-data-dir /tmp/ud --per-language --count "未翻訳=text is empty"
+言語 / 行数 / 原文の文字数 / 原文の語数 / 未翻訳
+  日本語 / 12 / 129 / 15 / 0
+  英語（日本語から翻訳） / 12 / 129 / 15 / 0
+  中国語（簡体） / 12 / 129 / 15 / 0
+  韓国語 / 12 / 129 / 15 / 1
+  合計 / 48 / 516 / 60 / 1
+
+$ node apps/cli/dist/index.js query --project /tmp/sample --user-data-dir /tmp/ud --group-by resource --count "韓国語が未翻訳=text@ko is empty" --count "エラーあり=issues >= error"
+リソース / 行数 / 原文の文字数 / 原文の語数 / 韓国語が未翻訳 / エラーあり
+  Assets/Text/chapter01.csv / 8 / 102 / 10 / 1 / 4
+  Assets/Text/system/ui.csv / 4 / 27 / 5 / 0 / 1
+  合計 / 12 / 129 / 15 / 1 / 5
+
+$ node apps/cli/dist/index.js query --project /tmp/sample --user-data-dir /tmp/ud --per-language --group-by textStatus --count "未翻訳=text is empty" --format csv
+language,textStatus,rows,characters,words,未翻訳
+ja,todo,12,129,15,0
+JaEnglish,todo,12,129,15,0
+zh-Hans,todo,12,129,15,0
+ko,todo,12,129,15,1
+```
+
+- `--format` を付けると、集計の表を CSV / TSV で出力します。言語と選択式の列は ID と値で出力し、合計の行は出力しません。
+- 集計の表は行を出力しないため、`--limit` と `--columns` とは同時に指定できません。
+- `--count` の式の誤りは、どの条件の誤りかを添えて表示します（`counts[0]（未翻訳）: 条件式の 12 文字目: …`）。
+- `--json` は、サービス層の `summary` の結果（`{ "columns": [{ "kind", "id", "label", "format" }], "rows": [{ "values", "labels" }], "total", "resources", "unreadable" }`）をそのまま出力します。計算列の `values` は計算した数（0 で割ったときは `null`）、`labels` は桁をそろえた文字です。
+
+`--calc` と `--percent` の計算式には、`rows`（行数）、`characters`（原文の文字数）、`words`（原文の語数）、`--count` の見出し、ほかの計算列の見出し、数、`+ - * /` とかっこを書けます。`total(式)` は合計の行での値、`subtotal(式)` は先頭の列（言語か、1 つ目の区切り）の値が同じ行を合わせた値です（[QUERY.md の計算列](QUERY.md#計算列)）。表の列は、`--calc` の列、`--percent` の列の順に並びます。小数の桁数は指定できません（パーセントは 1 桁、数値は 2 桁まで）。
+
+```
+$ node apps/cli/dist/index.js query --project /tmp/sample --user-data-dir /tmp/ud --per-language --count "未翻訳=text is empty" --percent "翻訳率=(rows - 未翻訳) / rows"
+言語 / 行数 / 原文の文字数 / 原文の語数 / 未翻訳 / 翻訳率
+  日本語 / 12 / 129 / 15 / 0 / 100.0%
+  英語（日本語から翻訳） / 12 / 129 / 15 / 0 / 100.0%
+  中国語（簡体） / 12 / 129 / 15 / 0 / 100.0%
+  韓国語 / 12 / 129 / 15 / 1 / 91.7%
+  合計 / 48 / 516 / 60 / 1 / 97.9%
+
+$ node apps/cli/dist/index.js query --project /tmp/sample --user-data-dir /tmp/ud --group-by resource --count "韓国語が未翻訳=text@ko is empty" --calc "1 行あたりの文字数=characters / rows" --percent "未翻訳の割合=韓国語が未翻訳 / total(韓国語が未翻訳)"
+リソース / 行数 / 原文の文字数 / 原文の語数 / 韓国語が未翻訳 / 1 行あたりの文字数 / 未翻訳の割合
+  Assets/Text/chapter01.csv / 8 / 102 / 10 / 1 / 12.75 / 100.0%
+  Assets/Text/system/ui.csv / 4 / 27 / 5 / 0 / 6.75 / 0.0%
+  合計 / 12 / 129 / 15 / 1 / 10.75 / 100.0%
+
+$ node apps/cli/dist/index.js query --project /tmp/sample --user-data-dir /tmp/ud --per-language --group-by resource --percent "言語の中での割合=rows / subtotal(rows)"
+言語 / リソース / 行数 / 原文の文字数 / 原文の語数 / 言語の中での割合
+  日本語 / Assets/Text/chapter01.csv / 8 / 102 / 10 / 66.7%
+  日本語 / Assets/Text/system/ui.csv / 4 / 27 / 5 / 33.3%
+  英語（日本語から翻訳） / Assets/Text/chapter01.csv / 8 / 102 / 10 / 66.7%
+  英語（日本語から翻訳） / Assets/Text/system/ui.csv / 4 / 27 / 5 / 33.3%
+  中国語（簡体） / Assets/Text/chapter01.csv / 8 / 102 / 10 / 66.7%
+  中国語（簡体） / Assets/Text/system/ui.csv / 4 / 27 / 5 / 33.3%
+  韓国語 / Assets/Text/chapter01.csv / 8 / 102 / 10 / 66.7%
+  韓国語 / Assets/Text/system/ui.csv / 4 / 27 / 5 / 33.3%
+  合計 / - / 48 / 516 / 60 / 100.0%
+
+$ node apps/cli/dist/index.js query --project /tmp/sample --user-data-dir /tmp/ud --per-language --count "未翻訳=text is empty" --calc "残り=未翻訳" --percent "翻訳率=(rows - 未翻訳) / rows" --percent "全体に占める割合=rows / total(rows)" --format csv
+language,rows,characters,words,未翻訳,残り,翻訳率,全体に占める割合
+ja,12,129,15,0,0,100.0%,25.0%
+JaEnglish,12,129,15,0,0,100.0%,25.0%
+zh-Hans,12,129,15,0,0,100.0%,25.0%
+ko,12,129,15,1,1,91.7%,25.0%
+```
+
+合計の行の計算列は、各行の値を足したものではなく、合計の行の数から計算した値です（上の 1 つ目の例の 97.9% は、48 行のうち未翻訳でない 47 行の割合です）。計算式の誤りは、理由を表示して、終了コード 2 で終了します。
+
+```
+$ node apps/cli/dist/index.js query --project /tmp/sample --user-data-dir /tmp/ud --count "未翻訳=text@ko is empty" --percent "率=未翻訳 / 行"
+summary の calcs[0]（率）の式にある "行" は、列の名前ではありません（使える名前: rows, characters, words, 未翻訳）。
+
+$ node apps/cli/dist/index.js query --project /tmp/sample --user-data-dir /tmp/ud --percent "率=rows /"
+summary の calcs[0]（率）の式 "rows /" に誤りがあります。式が途中で終わっています。数か、列の名前を続けてください。
+
+$ node apps/cli/dist/index.js query --project /tmp/sample --user-data-dir /tmp/ud --percent "率"
+--percent は「見出し=計算式」の形で指定してください（例: --percent "翻訳率=翻訳済み / rows"）: 率
+詳しくは loc-studio --help を参照してください。
+```
+
+集計の表を出力するオプションを付けないときの `--json` は、サービス層の `query` の結果（`{ "matched": { "rows", "characters", "words" }, "totalRows", "resources": [{ "resourceId", "path", "matched", "total" }], "unreadable", "groups", "rows" }`）をそのまま出力します。`--format` と `--json` は同時に指定できません。
 
 式や引数に誤りがあると、誤りの内容を表示して、終了コード 2 で終了します。読めないリソースがあると、`パス  (読めません: 理由)` と表示され（`--json` では `unreadable`）、ほかのリソースは集計されて、終了コードは 1 になります。
 
@@ -745,6 +830,7 @@ node apps/cli/dist/index.js validate --project . --fail-on error --json > valida
 - `server check` は、Postgres のサーバーの DB（PostgreSQL 16）でも実行しました。ただし、出力に「プロジェクトを開く確認」の行が加わる前のバージョンでの実行であり、現在のバージョンでは再実行していません。
 - `entry add` / `rename` / `remove` と `resource create` の出力は、2026-11-15 に Windows 11（Node.js 26.5.1）で、サンプルプロジェクトの一時コピーに対して実行して得たものです。
 - `query` の出力は、2026-11-16 に Windows 11（Node.js 26.5.1）で、サンプルプロジェクトの一時コピーに対して実行して得たものです（`--where`、`--group-by`、`--limit`、`--columns`、`--format csv`、`--out`、`--bom`、誤った式）。集計の例は、先に `set textStatus@ko done --keys UI_OK,UI_CANCEL` を実行したあとの出力です。書き出し先のパスは、例に合わせて書き換えています。読めないリソースがある場合と、`--format tsv` は、テストで確認しただけです。
+- `query` の `--calc` と `--percent` の出力は、2026-12-10 に Windows 11 で、サンプルプロジェクトの一時コピー（何も書き換えていないもの）に対して実行して得たものです（率、`total( )`、`subtotal( )`、`--format csv`、`--json`、列にない名前、途中で終わった式、`=` のない指定）。プロジェクトのパスは、例に合わせて書き換えています。
 - `init` の出力は、2026-11-16 に Windows 11（Node.js 26.5.1）で、リポジトリの中の一時フォルダに対して実行して得たものです（新しいフォルダ、すでに CSV のあるフォルダ、すでにプロジェクトのあるフォルダ、誤った言語 ID、`--languages` の欠落）。パスは、例に合わせて書き換えています。`--encoding`、`--no-*`、`--json` は、テストで確認しただけです。
 - `run --where` の出力は、2026-11-16 に Windows 11（Node.js 26.5.1）で、サンプルプロジェクトの一時コピー（[plugins/action.md](plugins/action.md) の `mystudio.trim` を配置し、前後に空白のある行を `entry add` で 2 つのリソースに追加したもの）に対して実行して得たものです。条件に一致する行がない場合、`--keys` との併用、誤った式、`--json` も実行しました。`file` 対象のアクションに `--where` を付けた場合は、テストで確認しただけです。
 - `generate` の `--where`、`--batch-size` と、同梱の LLM の生成器（`llm.translate`、`llm.evaluate`）の出力は、2026-11-18 に Windows 11 で、サンプルプロジェクトの一時コピーに機械翻訳の列と翻訳の評価の列を追加し、手元に立てた OpenAI 互換のサーバー（固定の応答を返すもの）を接続先にして実行して得たものです。リクエストの回数とまとめた件数は、そのサーバーが受けたリクエストから数えました。`generate --keys` も同じ構成で実行しました。実際の LLM の API には接続していません。

@@ -53,6 +53,6 @@ export default [
   { name: "投稿できたセルを、表に反映しない", file: BULK, from: "        posted++;\n        onPosted(t.rowKey, t.cellId, {", to: "        posted++;\n        void ({", tests: MENU_TEST },
   // ---- ツールバーの行のボタン
   { name: "行を選んでいなくても、削除を押せる", file: TOOLBAR, from: "disabled={props.structureDisabledReason !== undefined || (props.selectedRows ?? 0) === 0}", to: "disabled={props.structureDisabledReason !== undefined}", tests: STRUCTURE_TEST },
-  { name: "削除のボタンに、選んでいる行の数を出さない", file: TOOLBAR, from: "                行を削除{(props.selectedRows ?? 0) > 1 ? `（${props.selectedRows}）` : \"\"}", to: "                行を削除", tests: STRUCTURE_TEST },
-  { name: "役割でできなくても、行の追加を押せる", file: TOOLBAR, from: "                disabled={props.structureDisabledReason !== undefined}\n                title={props.structureDisabledReason ?? \"選択行の直後に", to: "                disabled={false}\n                title={props.structureDisabledReason ?? \"選択行の直後に", tests: STRUCTURE_TEST },
+  { name: "削除のボタンに、選んでいる行の数を出さない", file: TOOLBAR, from: "            行を削除{(props.selectedRows ?? 0) > 1 ? `（${props.selectedRows}）` : \"\"}", to: "            行を削除", tests: STRUCTURE_TEST },
+  { name: "役割でできなくても、行の追加を押せる", file: TOOLBAR, from: "            disabled={props.structureDisabledReason !== undefined}\n            title={props.structureDisabledReason ?? \"選択行の直後に", to: "            disabled={false}\n            title={props.structureDisabledReason ?? \"選択行の直後に", tests: STRUCTURE_TEST },
 ];

@@ -25,7 +25,8 @@ export type ExtensionKind =
   | "renderer"
   | "glossary"
   | "progress"
-  | "filter";
+  | "filter"
+  | "toolbar";
 
 /** プラグインがどの層から来たか。 */
 export type PluginLayer = "builtin" | "app" | "project" | "local";

@@ -1,20 +1,11 @@
 "use client";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
+import type { ProjectFavorite } from "@loc-studio/sdk";
 import type { ProjectInfo } from "@loc-studio/server";
 import { columnLabel, type ColumnDef } from "@/lib/client/model";
 import type { Favorite } from "@/lib/client/prefs";
-import {
-  applySuggestion,
-  builderToText,
-  defaultCondition,
-  opsFor,
-  queryFields,
-  suggest,
-  type BuilderCondition,
-  type BuilderState,
-  type QueryFieldInfo,
-  type SuggestResult,
-} from "@/lib/client/query-text";
+import { ConditionBuilder, SuggestInput, usePopover } from "@/components/ConditionEditor";
+import { builderToText, defaultCondition, queryFields, suggest, type BuilderState } from "@/lib/client/query-text";
 
 /*
  * ツールバーの「条件」「お気に入り」「列」。
@@ -22,24 +13,6 @@ import {
  * - お気に入り: いまの絞り込みと並べ替えに名前を付けて覚える（その PC に保存）。
  * - 列: 列ごとに表示するかを選ぶ。組み合わせに名前を付けて覚えられる。
  */
-
-/** 外側を押すか Escape で閉じる、ボタンの下の小さな窓。 */
-function usePopover() {
-  const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!open) return;
-    const onDown = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && setOpen(false);
-    window.addEventListener("mousedown", onDown);
-    return () => window.removeEventListener("mousedown", onDown);
-  }, [open]);
-  const onKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key !== "Escape") return;
-    e.stopPropagation();
-    setOpen(false);
-  };
-  return { open, setOpen, ref, onKeyDown };
-}
 
 // ---------------------------------------------------------------------------
 // 条件
@@ -53,213 +26,6 @@ export interface QueryPanelProps {
   onApply(where: string, builder: BuilderState | null): void;
   /** 式をサーバーで確かめる。正しければ null、誤りがあればその説明。 */
   validate(where: string): Promise<string | null>;
-}
-
-const LANGUAGE_ANY = "any";
-const LANGUAGE_ALL = "all";
-
-function ConditionRow({
-  cond,
-  fields,
-  info,
-  index,
-  onChange,
-  onRemove,
-}: {
-  cond: BuilderCondition;
-  fields: QueryFieldInfo[];
-  info: ProjectInfo;
-  index: number;
-  onChange(next: BuilderCondition): void;
-  onRemove(): void;
-}) {
-  const field = fields.find((f) => f.name === cond.field) ?? fields[0]!;
-  const ops = opsFor(field);
-  const op = ops.find((o) => o.id === cond.op) ?? ops[0]!;
-  const n = index + 1;
-  const langLabel = (id: string) => info.languages.find((l) => l.id === id)?.label ?? id;
-  return (
-    <div className="query-row" role="group" aria-label={`条件 ${n}`}>
-      <select
-        className="input small"
-        aria-label={`条件 ${n} の欄`}
-        value={field.name}
-        onChange={(e) => {
-          const next = fields.find((f) => f.name === e.target.value);
-          // 言語ごとの欄どうしなら、選んでいた言語を引き継ぐ。
-          if (next) onChange(defaultCondition(next, next.perLanguage && field.perLanguage ? cond.language : undefined));
-        }}
-      >
-        <optgroup label="列">
-          {fields
-            .filter((f) => !f.builtin)
-            .map((f) => (
-              <option key={f.name} value={f.name}>
-                {f.label}
-              </option>
-            ))}
-        </optgroup>
-        <optgroup label="その他">
-          {fields
-            .filter((f) => f.builtin)
-            .map((f) => (
-              <option key={f.name} value={f.name}>
-                {f.label}
-              </option>
-            ))}
-        </optgroup>
-      </select>
-      {field.perLanguage && (
-        <select className="input small" aria-label={`条件 ${n} の言語`} value={cond.language || LANGUAGE_ANY} onChange={(e) => onChange({ ...cond, language: e.target.value })}>
-          <option value={LANGUAGE_ANY}>表示中のいずれかの言語</option>
-          <option value={LANGUAGE_ALL}>表示中のすべての言語</option>
-          {field.languages.map((l) => (
-            <option key={l} value={l}>
-              {langLabel(l)}
-            </option>
-          ))}
-        </select>
-      )}
-      <select className="input small" aria-label={`条件 ${n} の演算子`} value={op.id} onChange={(e) => onChange({ ...cond, op: e.target.value })}>
-        {ops.map((o) => (
-          <option key={o.id} value={o.id}>
-            {o.label}
-          </option>
-        ))}
-      </select>
-      {op.needsValue &&
-        (field.options ? (
-          <select className="input small" aria-label={`条件 ${n} の値`} value={cond.value} onChange={(e) => onChange({ ...cond, value: e.target.value })}>
-            {field.options.map((o) => (
-              <option key={o.value} value={o.value}>
-                {o.label}
-              </option>
-            ))}
-          </select>
-        ) : (
-          <input
-            className="input small query-value"
-            type={field.type === "number" ? "number" : field.type === "date" ? "date" : "text"}
-            aria-label={`条件 ${n} の値`}
-            placeholder={field.type === "code" ? "問題の種類（例: too-long）" : "値"}
-            value={cond.value}
-            onChange={(e) => onChange({ ...cond, value: e.target.value })}
-          />
-        ))}
-      <button type="button" className="icon-btn" aria-label={`条件 ${n} を削除`} title="この条件を削除" onClick={onRemove}>
-        ×
-      </button>
-    </div>
-  );
-}
-
-/** 式の入力欄。カーソルの位置に合わせて、入れられるもの（欄、比べ方、値、and / or）を出す。 */
-function QueryTextInput({ value, onChange, fields, info, onSubmit }: { value: string; onChange(v: string): void; fields: QueryFieldInfo[]; info: ProjectInfo; onSubmit(): void }) {
-  const inputRef = useRef<HTMLInputElement>(null);
-  const [result, setResult] = useState<SuggestResult | null>(null);
-  const [active, setActive] = useState(0);
-  const caretRef = useRef<number | null>(null);
-  const refresh = (text: string, caret: number) => {
-    const r = suggest(text, caret, fields, info);
-    setResult(r.items.length > 0 ? r : null);
-    setActive(0);
-  };
-  // ↑↓ で選んだ候補が、一覧の見えている範囲の外にあれば、見えるところまで一覧をスクロールする。
-  const listRef = useRef<HTMLUListElement>(null);
-  useEffect(() => {
-    if (!result) return;
-    listRef.current?.querySelector<HTMLElement>(`#query-suggestion-${active}`)?.scrollIntoView?.({ block: "nearest" });
-  }, [active, result]);
-  // 候補を入れたあと、カーソルを入れた文字の後ろに置く。
-  useLayoutEffect(() => {
-    if (caretRef.current === null || !inputRef.current) return;
-    inputRef.current.setSelectionRange(caretRef.current, caretRef.current);
-    caretRef.current = null;
-  }, [value]);
-  const accept = (index: number) => {
-    const item = result?.items[index];
-    if (!result || !item) return;
-    const next = applySuggestion(value, result, item);
-    caretRef.current = next.caret;
-    onChange(next.text);
-    refresh(next.text, next.caret);
-  };
-  return (
-    <div className="query-text">
-      <input
-        ref={inputRef}
-        type="text"
-        className="input mono"
-        aria-label="条件式"
-        role="combobox"
-        aria-expanded={result !== null}
-        aria-controls="query-suggestions"
-        aria-autocomplete="list"
-        aria-activedescendant={result ? `query-suggestion-${active}` : undefined}
-        placeholder='例: textStatus@ja = done and text@en is empty'
-        spellCheck={false}
-        autoComplete="off"
-        value={value}
-        onChange={(e) => {
-          onChange(e.target.value);
-          refresh(e.target.value, e.target.selectionStart ?? e.target.value.length);
-        }}
-        onFocus={(e) => refresh(e.target.value, e.target.selectionStart ?? e.target.value.length)}
-        onClick={(e) => refresh(e.currentTarget.value, e.currentTarget.selectionStart ?? e.currentTarget.value.length)}
-        onKeyDown={(e) => {
-          if (e.nativeEvent.isComposing) return;
-          if (e.key === " " && e.ctrlKey) {
-            e.preventDefault();
-            refresh(value, e.currentTarget.selectionStart ?? value.length);
-            return;
-          }
-          if (!result) {
-            if (e.key === "Enter") {
-              e.preventDefault();
-              onSubmit();
-            }
-            return;
-          }
-          if (e.key === "ArrowDown") {
-            e.preventDefault();
-            setActive((i) => Math.min(result.items.length - 1, i + 1));
-          } else if (e.key === "ArrowUp") {
-            e.preventDefault();
-            setActive((i) => Math.max(0, i - 1));
-          } else if (e.key === "Enter" || e.key === "Tab") {
-            e.preventDefault();
-            accept(active);
-          } else if (e.key === "Escape") {
-            // 候補だけを閉じる（窓は閉じない）。
-            e.preventDefault();
-            e.stopPropagation();
-            setResult(null);
-          }
-        }}
-      />
-      {result && (
-        <ul ref={listRef} className="query-suggestions" id="query-suggestions" role="listbox" aria-label="入力候補">
-          {result.items.map((item, i) => (
-            <li
-              key={`${item.label}-${i}`}
-              id={`query-suggestion-${i}`}
-              role="option"
-              aria-selected={i === active}
-              className={i === active ? "active" : undefined}
-              // mousedown で入力欄のフォーカスを失わないようにする
-              onMouseDown={(e) => {
-                e.preventDefault();
-                accept(i);
-              }}
-            >
-              <span className="mono">{item.label}</span>
-              {item.detail && <span className="muted small">{item.detail}</span>}
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
-  );
 }
 
 export function QueryPanel({ info, where, builder, onApply, validate }: QueryPanelProps) {
@@ -309,11 +75,6 @@ export function QueryPanel({ info, where, builder, onApply, validate }: QueryPan
     }
   };
 
-  const setCondition = (i: number, next: BuilderCondition) => {
-    setError(null);
-    setState((s) => ({ ...s, conditions: s.conditions.map((c, j) => (j === i ? next : c)) }));
-  };
-
   const active = where.trim() !== "";
   return (
     <div className="popover-anchor" ref={pop.ref} onKeyDown={pop.onKeyDown}>
@@ -349,54 +110,27 @@ export function QueryPanel({ info, where, builder, onApply, validate }: QueryPan
             </button>
           </div>
           {mode === "build" ? (
-            <>
-              {state.conditions.length > 1 && (
-                <label className="field query-join">
-                  <span>条件の組み合わせ</span>
-                  <select className="input small" aria-label="条件の組み合わせ" value={state.join} onChange={(e) => setState((s) => ({ ...s, join: e.target.value as "and" | "or" }))}>
-                    <option value="and">すべての条件に一致（AND）</option>
-                    <option value="or">いずれかの条件に一致（OR）</option>
-                  </select>
-                </label>
-              )}
-              {state.conditions.length === 0 && <p className="muted small">条件がありません。「＋ 条件を追加」から作成してください。</p>}
-              <div className="query-conditions">
-                {state.conditions.map((c, i) => (
-                  <ConditionRow
-                    key={i}
-                    cond={c}
-                    fields={fields}
-                    info={info}
-                    index={i}
-                    onChange={(next) => setCondition(i, next)}
-                    onRemove={() => setState((s) => ({ ...s, conditions: s.conditions.filter((_, j) => j !== i) }))}
-                  />
-                ))}
-              </div>
-              <button
-                type="button"
-                className="btn small"
-                disabled={!firstField}
-                onClick={() => firstField && setState((s) => ({ ...s, conditions: [...s.conditions, defaultCondition(firstField)] }))}
-              >
-                ＋ 条件を追加
-              </button>
-              {built !== "" && (
-                <p className="muted small query-preview">
-                  式: <span className="mono">{built}</span>
-                </p>
-              )}
-            </>
+            <ConditionBuilder
+              state={state}
+              onChange={(next) => {
+                setError(null);
+                setState(next);
+              }}
+              fields={fields}
+              info={info}
+            />
           ) : (
             <>
-              <QueryTextInput
+              <SuggestInput
                 value={text}
                 onChange={(v) => {
                   setText(v);
                   setError(null);
                 }}
-                fields={fields}
-                info={info}
+                suggest={(t, caret) => suggest(t, caret, fields, info)}
+                ariaLabel="条件式"
+                placeholder="例: textStatus@ja = done and text@en is empty"
+                idBase="query-suggestion"
                 onSubmit={() => void apply()}
               />
               <p className="muted small">
@@ -439,45 +173,92 @@ export function QueryPanel({ info, where, builder, onApply, validate }: QueryPan
 export interface FavoritesMenuProps {
   favorites: Favorite[];
   onApply(favorite: Favorite): void;
-  /** いまの絞り込みと並べ替えを、この名前で覚える。includeColumns: 列と言語の表示も覚える。 */
-  onSave(name: string, includeColumns: boolean): void;
+  /** いまの絞り込みと並べ替え（集計の画面では、集計の定義）を、この名前で覚える。includeColumns: 列と言語の表示も覚える。toolbar: ツールバーにもボタンで出す。 */
+  onSave(name: string, includeColumns: boolean, toolbar: boolean): void;
   onDelete(id: string): void;
+  /** プロジェクトの設定（favorites）のお気に入り。メニューの上に並べる（ここからは消せない）。 */
+  projectFavorites?: ProjectFavorite[];
+  onApplyProject?(favorite: ProjectFavorite): void;
+  /** この PC のお気に入りを、ツールバーに出すかを切り替える（渡したときだけ、切り替えを出す）。 */
+  onToolbar?(id: string, toolbar: boolean): void;
+  /** お気に入りのパネル（ツリーの上）の表示の切り替え（渡したときだけ出す）。 */
+  pane?: { shown: boolean; onToggle(shown: boolean): void };
 }
 
-export function FavoritesMenu({ favorites, onApply, onSave, onDelete }: FavoritesMenuProps) {
+const favoriteMark = (view: string | undefined): string => (view === "search" ? "🔎 " : view === "summary" ? "📊 " : "");
+const favoriteTitle = (view: string | undefined): string => (view === "search" ? "プロジェクト全体の検索結果で開く" : view === "summary" ? "集計を表示" : "現在のリソースに適用");
+
+export function FavoritesMenu({ favorites, onApply, onSave, onDelete, projectFavorites, onApplyProject, onToolbar, pane }: FavoritesMenuProps) {
   const pop = usePopover();
   const [name, setName] = useState("");
   const [includeColumns, setIncludeColumns] = useState(false);
+  const [toolbar, setToolbar] = useState(false);
   const trimmed = name.trim();
   const overwrite = favorites.some((f) => f.name === trimmed);
+  const shared = projectFavorites ?? [];
+  const total = favorites.length + shared.length;
   const save = () => {
     if (trimmed === "") return;
-    onSave(trimmed, includeColumns);
+    onSave(trimmed, includeColumns, toolbar);
     setName("");
   };
   return (
     <div className="popover-anchor" ref={pop.ref} onKeyDown={pop.onKeyDown}>
       <button type="button" className="btn small" aria-haspopup="dialog" aria-expanded={pop.open} title="現在の絞り込み・並べ替え条件を保存（ローカル保存）" onClick={() => pop.setOpen(!pop.open)}>
-        ★ お気に入り{favorites.length > 0 && <span className="count-badge">{favorites.length}</span>} ▾
+        ★ お気に入り{total > 0 && <span className="count-badge">{total}</span>} ▾
       </button>
       {pop.open && (
         <div className="popover favorites-panel" role="dialog" aria-label="お気に入りの条件">
-          {favorites.length === 0 && <p className="muted small">保存済みのお気に入りはありません。条件を設定してから下で保存してください。</p>}
-          <ul className="plain-list favorites-list">
+          {shared.length > 0 && (
+            <>
+              <span className="tb-caption" title="プロジェクトの設定（favorites）で共有しているお気に入り">
+                プロジェクトのお気に入り
+              </span>
+              <ul className="plain-list favorites-list" aria-label="プロジェクトのお気に入り">
+                {shared.map((f) => (
+                  <li key={f.id} className="row">
+                    <button
+                      type="button"
+                      className="menu-item grow"
+                      title={`${f.description ?? favoriteTitle(f.view)}${f.description ? `（${favoriteTitle(f.view)}）` : ""}`}
+                      onClick={() => {
+                        onApplyProject?.(f);
+                        pop.setOpen(false);
+                      }}
+                    >
+                      {favoriteMark(f.view)}
+                      {f.label}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              <span className="tb-caption" title="この PC に保存したお気に入り">
+                この PC のお気に入り
+              </span>
+            </>
+          )}
+          {favorites.length === 0 && <p className="muted small">{shared.length > 0 ? "この PC に保存したお気に入りはありません。" : "保存済みのお気に入りはありません。"}条件を設定してから下で保存してください。</p>}
+          <ul className="plain-list favorites-list" aria-label="この PC のお気に入り">
             {favorites.map((f) => (
               <li key={f.id} className="row">
                 <button
                   type="button"
                   className="menu-item grow"
-                  title={`${f.view === "search" ? "プロジェクト全体の検索結果で開く" : "現在のリソースに適用"}${f.columns ? "（列と言語の表示も復元）" : ""}`}
+                  title={`${favoriteTitle(f.view)}${f.columns ? "（列と言語の表示も復元）" : ""}`}
                   onClick={() => {
                     onApply(f);
                     pop.setOpen(false);
                   }}
                 >
-                  {f.view === "search" ? "🔎 " : ""}
+                  {favoriteMark(f.view)}
                   {f.name}
                 </button>
+                {onToolbar && (
+                  <label className="check small" title="このお気に入りを、ツールバーのボタンとしても表示する">
+                    <input type="checkbox" aria-label={`お気に入り「${f.name}」をツールバーに表示`} checked={f.toolbar === true} onChange={(e) => onToolbar(f.id, e.target.checked)} />
+                    ツールバー
+                  </label>
+                )}
                 <button type="button" className="icon-btn" aria-label={`お気に入り「${f.name}」を削除`} title="削除" onClick={() => onDelete(f.id)}>
                   ×
                 </button>
@@ -503,10 +284,22 @@ export function FavoritesMenu({ favorites, onApply, onSave, onDelete }: Favorite
               <input type="checkbox" checked={includeColumns} onChange={(e) => setIncludeColumns(e.target.checked)} />
               列と言語の表示設定も含める
             </label>
+            {onToolbar && (
+              <label className="check">
+                <input type="checkbox" checked={toolbar} onChange={(e) => setToolbar(e.target.checked)} />
+                ツールバーにボタンを表示
+              </label>
+            )}
             <button type="button" className="btn small primary" disabled={trimmed === ""} onClick={save}>
               {overwrite ? "上書き保存" : "保存"}
             </button>
           </div>
+          {pane && (
+            <label className="check favorites-pane-toggle">
+              <input type="checkbox" checked={pane.shown} onChange={(e) => pane.onToggle(e.target.checked)} />
+              お気に入りのパネルをツリーの上に表示
+            </label>
+          )}
         </div>
       )}
     </div>

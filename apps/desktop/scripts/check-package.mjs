@@ -363,6 +363,13 @@ try {
       check(judged.code === 0 && judged.stdout.includes("judge: 全体 6 / キャッシュ済み 0 / 生成 6 / 失敗 0"), "generate: 翻訳の判定の列も、レビュー待ちの訳文の 6 件に実行できる", judged);
       const verdicts = cli(["query", "--languages", "English", "--where", "judge@English = NG", "--limit", "10", "--columns", "judge@English"], { project: labelProject });
       check(verdicts.code === 0 && verdicts.stdout.includes("POTION_DESC") && verdicts.stdout.includes("judge@English: NG"), "query: 判定が NG の行を、条件式で取り出せる", verdicts);
+      // 集計: 言語ごとの数と、そこから計算した率（計算列）を出せる。見出しと式に、日本語とかっこを書ける。
+      const rates = cli(["query", "--per-language", "--languages", "Japanese,Korean", "--count", "未翻訳=text is empty", "--percent", "翻訳率=(rows - 未翻訳) / rows", "--format", "csv"], { project: labelProject });
+      check(
+        rates.code === 0 && rates.stdout.replace(/\r\n/g, "\n").startsWith("language,rows,characters,words,未翻訳,翻訳率\nJapanese,10,224,10,0,100.0%\nKorean,10,224,10,2,80.0%\n"),
+        "query: 言語ごとの集計に、計算列（翻訳率）を足して、CSV で出せる",
+        rates,
+      );
       mock.kill();
     }
   }

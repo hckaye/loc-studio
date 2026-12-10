@@ -113,6 +113,7 @@ export default definePlugin({
 | action | `run` | `label` `target` |
 | validator | `validate` | `label` `version` |
 | renderer | | `module`（プラグインのフォルダからの相対パス） |
+| toolbar | | `label` と、`module`（プラグインのフォルダからの相対パス）か `component`（アプリに組み込みの部品の名前）のどちらか一方 |
 
 読み込みエラーのメッセージには、どの実装に何が不足しているかが含まれます。実際に出力されたメッセージは次のとおりです。
 

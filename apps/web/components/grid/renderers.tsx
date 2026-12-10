@@ -55,38 +55,66 @@ export interface RendererModule {
 
 export type RendererLoader = (id: string, hash: string) => Promise<RendererModule>;
 
-const cache = new Map<string, Promise<RendererModule>>();
+/** ツールバーの部品（ToolbarItem）のモジュール。 */
+export interface ToolbarModule {
+  render(element: HTMLElement, ctx: Record<string, unknown>): void | (() => void);
+}
 
-/** 既定の読み込み: /api/renderer/<id>?project=…&h=<hash> を動的 import する。 */
+export type ToolbarLoader = (id: string, hash: string) => Promise<ToolbarModule>;
+
+const cache = new Map<string, Promise<{ render: unknown }>>();
+
+/** /api/renderer/<id>?project=…&h=<hash>（ツールバーの部品は kind=toolbar を付ける）を動的 import する。 */
+function loadModule(project: string, kind: "renderer" | "toolbar", id: string, hash: string): Promise<{ render: unknown }> {
+  const what = kind === "toolbar" ? "ツールバーの部品" : "独自描画";
+  const url = `/api/renderer/${encodeURIComponent(id)}?project=${encodeURIComponent(project)}&h=${encodeURIComponent(hash)}${kind === "toolbar" ? "&kind=toolbar" : ""}`;
+  let p = cache.get(url);
+  if (!p) {
+    p = (import(/* webpackIgnore: true */ /* turbopackIgnore: true */ /* @vite-ignore */ url) as Promise<{ default?: unknown }>).then((m) => {
+      const mod = m.default as { render?: unknown } | undefined;
+      if (!mod || typeof mod.render !== "function") throw new Error(`${what} "${id}" のモジュールに render がありません（default export を確認してください）`);
+      return mod as { render: unknown };
+    });
+    cache.set(url, p);
+    // 失敗したら次に描くときにやり直せるようにする
+    p.catch(() => cache.delete(url));
+  }
+  return p;
+}
+
+/** 既定の読み込み（独自描画）。 */
 export function defaultRendererLoader(project: string): RendererLoader {
-  return (id, hash) => {
-    const url = `/api/renderer/${encodeURIComponent(id)}?project=${encodeURIComponent(project)}&h=${encodeURIComponent(hash)}`;
-    let p = cache.get(url);
-    if (!p) {
-      p = (import(/* webpackIgnore: true */ /* turbopackIgnore: true */ /* @vite-ignore */ url) as Promise<{ default?: unknown }>).then((m) => {
-        const mod = m.default as RendererModule | undefined;
-        if (!mod || typeof mod.render !== "function") throw new Error(`独自描画 "${id}" のモジュールに render がありません（default export を確認してください）`);
-        return mod;
-      });
-      cache.set(url, p);
-      // 失敗したら次に描くときにやり直せるようにする
-      p.catch(() => cache.delete(url));
-    }
-    return p;
-  };
+  return (id, hash) => loadModule(project, "renderer", id, hash) as Promise<RendererModule>;
+}
+
+/** 既定の読み込み（ツールバーの部品）。 */
+export function defaultToolbarLoader(project: string): ToolbarLoader {
+  return (id, hash) => loadModule(project, "toolbar", id, hash) as Promise<ToolbarModule>;
 }
 
 interface RendererEnv {
   loader: RendererLoader;
   /** id → ハッシュ（info.renderers）。 */
   hashes: Map<string, string>;
+  /** ツールバーの部品の読み込み。 */
+  toolbarLoader?: ToolbarLoader;
 }
 
 const RendererContext = createContext<RendererEnv | null>(null);
 
-export function RendererProvider({ loader, renderers, children }: { loader: RendererLoader; renderers: { id: string; hash: string }[]; children: ReactNode }) {
+export function RendererProvider({
+  loader,
+  toolbarLoader,
+  renderers,
+  children,
+}: {
+  loader: RendererLoader;
+  toolbarLoader?: ToolbarLoader;
+  renderers: { id: string; hash: string }[];
+  children: ReactNode;
+}) {
   const hashes = new Map(renderers.map((r) => [r.id, r.hash] as const));
-  return <RendererContext.Provider value={{ loader, hashes }}>{children}</RendererContext.Provider>;
+  return <RendererContext.Provider value={{ loader, hashes, ...(toolbarLoader ? { toolbarLoader } : {}) }}>{children}</RendererContext.Provider>;
 }
 
 export function useRendererEnv(): RendererEnv | null {

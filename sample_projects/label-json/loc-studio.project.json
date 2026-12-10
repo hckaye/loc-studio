@@ -86,8 +86,58 @@
       "label": "逆翻訳未生成",
       "description": "訳文が入力済みで逆翻訳が未生成の行のみ表示",
       "options": { "column": "backJa" }
+    },
+    {
+      "use": "labeljson.notGenerated",
+      "id": "backPending",
+      "label": "逆翻訳が必要",
+      "description": "訳文が入力済みで、逆翻訳が未生成か、生成後に訳文が変更された行のみ表示",
+      "options": { "column": "backJa", "stale": true }
+    },
+    {
+      "use": "labeljson.generated",
+      "id": "backDone",
+      "label": "逆翻訳済み",
+      "description": "訳文が入力済みで、逆翻訳が最新の行のみ表示",
+      "options": { "column": "backJa" }
     }
   ],
+  "favorites": [
+    { "id": "untranslated", "label": "未翻訳", "description": "表示中の言語のいずれかで、訳文が空の行", "where": "text@any is empty", "toolbar": true },
+    {
+      "id": "koreanReviewPending",
+      "label": "韓国語: レビュー待ちで逆翻訳が必要",
+      "description": "韓国語のステータスがレビュー待ちで、逆翻訳が未生成か古い行",
+      "where": "status@Korean = in-review and backPending@Korean",
+      "languages": ["Japanese", "Korean"]
+    },
+    {
+      "id": "progress",
+      "label": "言語ごとの進み具合",
+      "description": "言語ごとの行数と、未翻訳、逆翻訳、承認の数、翻訳率と承認率",
+      "summary": {
+        "perLanguage": true,
+        "counts": [
+          { "label": "未翻訳", "where": "text is empty" },
+          { "label": "逆翻訳が必要", "where": "backPending" },
+          { "label": "逆翻訳済み", "where": "backDone" },
+          { "label": "承認", "where": "status = approved" }
+        ],
+        "calcs": [
+          { "label": "翻訳率", "expr": "(rows - 未翻訳) / rows", "format": "percent" },
+          { "label": "承認率", "expr": "承認 / rows", "format": "percent" }
+        ]
+      },
+      "toolbar": true
+    },
+    { "id": "byStatus", "label": "ステータスごとの行数", "description": "言語とステータスごとの行数", "summary": { "perLanguage": true, "groupBy": ["status"] } }
+  ],
+  "toolbar": {
+    "hide": ["builtin.toolbar.rowStates"],
+    "show": [
+      { "use": "labeljson.languageFilter", "group": "rowStates", "options": { "label": "未翻訳の言語", "where": "text@{language} is empty" } }
+    ]
+  },
   "validators": [
     "labeljson.tagCount",
     { "use": "builtin.untranslated", "languages": ["Korean", "English", "Spanish"] }

@@ -147,6 +147,18 @@ describe("条件を式で書く（カスタムクエリ）", () => {
     await waitFor(() => expect(onApply).toHaveBeenCalledWith("status@en = done", null));
   });
 
+  it("条件を書き終えた場所では、候補（and / or）を出したまま、Enter で式を当てられる（候補は入らない）", async () => {
+    const { onApply } = renderPanel();
+    openPanel();
+    fireEvent.click(screen.getByRole("button", { name: "カスタムクエリ" }));
+    const input = typeText("status@en = done ");
+    expect(options()).toEqual(["andかつ", "orまたは"]);
+    expect(within(screen.getByRole("listbox", { name: "入力候補" })).queryByRole("option", { selected: true })).toBeNull();
+    fireEvent.keyDown(input, { key: "Enter" });
+    await waitFor(() => expect(onApply).toHaveBeenCalledWith("status@en = done", null));
+    expect(input.value).toBe("status@en = done ");
+  });
+
   it("↑↓ で選んだ候補を、一覧の見える位置に出す（一覧に入りきらない下の候補も選べる）", () => {
     // jsdom には scrollIntoView がないので、呼ばれた要素を記録するものを置く。
     const scrolled: string[] = [];
@@ -208,11 +220,11 @@ describe("お気に入り", () => {
     fireEvent.change(screen.getByLabelText("お気に入りの名前"), { target: { value: " 差し戻し " } });
     expect(save().textContent).toBe("保存");
     fireEvent.click(save());
-    expect(onSave).toHaveBeenLastCalledWith("差し戻し", false);
+    expect(onSave).toHaveBeenLastCalledWith("差し戻し", false, false);
     fireEvent.change(screen.getByLabelText("お気に入りの名前"), { target: { value: "翻訳用" } });
     fireEvent.click(screen.getByLabelText("列と言語の表示設定も含める"));
     fireEvent.click(save());
-    expect(onSave).toHaveBeenLastCalledWith("翻訳用", true);
+    expect(onSave).toHaveBeenLastCalledWith("翻訳用", true, false);
   });
 
   it("選ぶと当て、× で削除する", () => {

@@ -686,6 +686,94 @@ describe("query", () => {
     expect(groups.stdout).toBe(["resource,rows,characters,words", `${CHAPTER},8,102,10`, `${UI},4,27,5`, ""].join("\r\n"));
   });
 
+  it("--count と --per-language で、集計の表を出す（言語ごとの行、条件ごとの数、合計）。言語を省いた列は、その言語の列になる", async () => {
+    await cli(["set", "textStatus@ko", "done"], ["--resource", UI, "--keys", "UI_OK"]);
+    const r = await cli(["query"], ["--per-language", "--languages", "JaEnglish,ko", "--count", "未翻訳=text is empty", "--count", "確定=textStatus = done"]);
+    expect(r).toMatchObject({
+      code: 0,
+      stdout: [
+        "言語 / 行数 / 原文の文字数 / 原文の語数 / 未翻訳 / 確定",
+        "  英語（日本語から翻訳） / 12 / 129 / 15 / 0 / 0",
+        "  韓国語 / 12 / 129 / 15 / 1 / 1",
+        "  合計 / 24 / 258 / 30 / 1 / 1",
+        "",
+      ].join("\n"),
+    });
+    // 言語ごとでなければ、条件に合う行を 1 行で数える（1 行だけの表には、合計の行を付けない）。
+    const one = await cli(["query"], ["--where", 'key ~ "UI_"', "--count", "韓国語が確定=textStatus@ko = done"]);
+    expect(one.stdout).toBe(["行数 / 原文の文字数 / 原文の語数 / 韓国語が確定", "  4 / 27 / 5 / 1", ""].join("\n"));
+  });
+
+  it("--count と --per-language の集計の表も、--format と --json で出せる", async () => {
+    await cli(["set", "textStatus@ko", "done"], ["--resource", UI, "--keys", "UI_OK"]);
+    const args = ["--per-language", "--languages", "ko", "--group-by", "textStatus", "--count", "未翻訳=text is empty"];
+    const csv = await cli(["query"], [...args, "--format", "csv"]);
+    expect(csv.stdout).toBe(["language,textStatus,rows,characters,words,未翻訳", "ko,todo,11,127,14,1", "ko,done,1,2,1,0", ""].join("\r\n"));
+    const r = await cli(["query", "--json"], args);
+    const data = JSON.parse(r.stdout) as { columns: { id: string }[]; rows: { values: unknown[] }[]; total: { values: unknown[] } };
+    expect(data.columns.map((c) => c.id)).toEqual(["language", "textStatus", "rows", "characters", "words", "未翻訳"]);
+    expect(data.rows.map((x) => x.values)).toEqual([
+      ["ko", "todo", 11, 127, 14, 1],
+      ["ko", "done", 1, 2, 1, 0],
+    ]);
+    expect(data.total.values).toEqual([null, null, 12, 129, 15, 1]);
+  });
+
+  it("--count の書き方の誤りと、行を出すオプションとの併用は、使い方の誤りとして断る", async () => {
+    const shape = await cli(["query"], ["--count", "未翻訳"]);
+    expect(shape.code).toBe(2);
+    expect(shape.stderr).toContain("--count は「見出し=条件式」の形で指定してください");
+    const mixed = await cli(["query"], ["--per-language", "--limit", "3"]);
+    expect(mixed.code).toBe(2);
+    expect(mixed.stderr).toContain("--limit と --columns とは同時に指定できません");
+    const bad = await cli(["query"], ["--count", "x=nope = 1"]);
+    expect(bad.code).not.toBe(0);
+    expect(bad.stderr).toContain("counts[0]（x）");
+  });
+
+  it("--calc と --percent で、集計の表に計算列を足す（--calc の列、--percent の列の順）。--format と --json でも出せる", async () => {
+    await cli(["set", "textStatus@ko", "done"], ["--resource", UI, "--keys", "UI_OK"]);
+    const args = ["--per-language", "--languages", "JaEnglish,ko", "--count", "未翻訳=text is empty", "--percent", "翻訳率=(rows - 未翻訳) / rows", "--calc", "残り=rows - 確定", "--count", "確定=textStatus = done", "--percent", "全体の割合 = rows / total(rows)"];
+    const r = await cli(["query"], args);
+    expect(r).toMatchObject({
+      code: 0,
+      stdout: [
+        "言語 / 行数 / 原文の文字数 / 原文の語数 / 未翻訳 / 確定 / 残り / 翻訳率 / 全体の割合",
+        "  英語（日本語から翻訳） / 12 / 129 / 15 / 0 / 0 / 12 / 100.0% / 50.0%",
+        "  韓国語 / 12 / 129 / 15 / 1 / 1 / 11 / 91.7% / 50.0%",
+        "  合計 / 24 / 258 / 30 / 1 / 1 / 23 / 95.8% / 100.0%",
+        "",
+      ].join("\n"),
+    });
+    const csv = await cli(["query"], [...args, "--format", "csv"]);
+    expect(csv.stdout).toBe(["language,rows,characters,words,未翻訳,確定,残り,翻訳率,全体の割合", "JaEnglish,12,129,15,0,0,12,100.0%,50.0%", "ko,12,129,15,1,1,11,91.7%,50.0%", ""].join("\r\n"));
+    const data = JSON.parse((await cli(["query", "--json"], args)).stdout) as { columns: { id: string; kind: string; format?: string }[]; rows: { values: unknown[] }[] };
+    expect(data.columns.slice(6).map((c) => [c.kind, c.id, c.format])).toEqual([
+      ["calc", "残り", "number"],
+      ["calc", "翻訳率", "percent"],
+      ["calc", "全体の割合", "percent"],
+    ]);
+    expect(data.rows[1]!.values.slice(6)).toEqual([11, 11 / 12, 0.5]);
+    // 計算列だけでも、集計の表になる。
+    const only = await cli(["query"], ["--where", 'key ~ "UI_"', "--calc", "1 行あたりの文字数=characters / rows"]);
+    expect(only.stdout).toBe(["行数 / 原文の文字数 / 原文の語数 / 1 行あたりの文字数", "  4 / 27 / 5 / 6.75", ""].join("\n"));
+  });
+
+  it("--calc と --percent の書き方の誤り、式の誤り、行を出すオプションとの併用は、断る", async () => {
+    const shape = await cli(["query"], ["--calc", "残り"]);
+    expect(shape.code).toBe(2);
+    expect(shape.stderr).toContain('--calc は「見出し=計算式」の形で指定してください（例: --calc "翻訳率=翻訳済み / rows"）: 残り');
+    const percent = await cli(["query"], ["--percent", "率="]);
+    expect(percent.code).toBe(2);
+    expect(percent.stderr).toContain("--percent は「見出し=計算式」の形で指定してください");
+    const mixed = await cli(["query"], ["--calc", "x=rows", "--columns", "text@ja"]);
+    expect(mixed.code).toBe(2);
+    expect(mixed.stderr).toContain("--limit と --columns とは同時に指定できません");
+    const bad = await cli(["query"], ["--percent", "率=nope / rows"]);
+    expect(bad.code).not.toBe(0);
+    expect(bad.stderr).toContain('calcs[0]（率）の式にある "nope" は、列の名前ではありません');
+  });
+
   it("--json は、数、集計、行をそのまま出す", async () => {
     const r = await cli(["query", "--json"], ["--where", "issues >= error", "--group-by", "resource", "--limit", "2", "--columns", "text@ja"]);
     expect(r.code).toBe(0);

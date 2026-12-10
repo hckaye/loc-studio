@@ -319,6 +319,17 @@ const JSON_KEYS: Record<Exclude<keyof ProjectConfig, EditorKey>, { label: string
     hint: '"always" を指定すると、開く際のプラグイン・設定の信頼確認をスキップします（プロジェクト内のコードが自動実行されます）。省略時または "prompt" の場合は確認します。',
   },
   filters: { label: "絞り込み", admin: false, hint: "ツールバーの「状態で絞り込む」に追加する絞り込み（プラグインが登録したもの）と options の配列。id は条件式の欄の名前になります。" },
+  ui: { label: "画面に表示しない部品", admin: false, hint: 'ツリー、上下のバー、お気に入りのパネルの、使用しない部品を非表示にします。{ "hide": ["tree.progress", "status.storage"] } のように、部品の ID を並べます（ID の一覧は docs/CONFIG.md の「ui」）。ツールバーの部品は「ツールバーの部品」で決めます。' },
+  favorites: {
+    label: "プロジェクトのお気に入り",
+    admin: false,
+    hint: 'チームで共有する絞り込みと集計。{ "id", "label", "where"（条件式）, "summary"（集計の定義）, "toolbar": true（ツールバーにボタンを表示）} の配列。',
+  },
+  toolbar: {
+    label: "ツールバーの部品",
+    admin: false,
+    hint: '省略すると、標準の部品がすべて並びます。{ "show": ["足す部品の ID"], "hide": ["消す部品の ID"] } の形で、標準の並びに足す部品と、消す部品を書きます。標準の部品の ID は "builtin.toolbar.search" など（一覧は docs/CONFIG.md の「toolbar」）で、"builtin.toolbar.rowStates" のように前半だけを書くと、その下の部品をまとめて消せます。足す部品は { "use": "ID", "group": "まとまり", "options": { … } } の形でも書けます。',
+  },
   editor: { label: "本文編集画面", admin: false, hint: "編集画面で参照する言語・列、文字数のカウント方法。" },
   validation: { label: "検証の動作", admin: false, hint: "完了をブロックする重要度（blockComplete）と要再確認マーク（recheck）の設定。" },
   localSettings: { label: "ローカル設定の既定値と固定", admin: false, hint: "ユーザー設定の既定値（defaults）と固定値（enforce）。主要項目は「一般」から編集できます。" },

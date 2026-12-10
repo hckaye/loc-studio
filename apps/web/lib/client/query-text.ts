@@ -116,7 +116,16 @@ export function opsFor(field: QueryFieldInfo): QueryOp[] {
   return OPS_BY_TYPE[field.type];
 }
 
-/** 組み立てた条件の 1 行。language は言語 ID、"any"（どれかの言語）、"all"（すべての言語）。行に 1 つの欄では ""。 */
+/**
+ * 言語ごとの欄を、言語を付けずに書く（言語ごとの集計で、その行の言語の列になる）ことを表す、BuilderCondition.language の値。
+ * 言語 ID には "@" を使えないので、言語 ID とは重ならない。
+ */
+export const ROW_LANGUAGE = "@row";
+
+/**
+ * 組み立てた条件の 1 行。language は言語 ID、"any"（どれかの言語）、"all"（すべての言語）、ROW_LANGUAGE（言語を付けない）。
+ * 行に 1 つの欄では ""。
+ */
 export interface BuilderCondition {
   field: string;
   language: string;
@@ -152,7 +161,7 @@ export function conditionToText(cond: BuilderCondition, fields: QueryFieldInfo[]
   if (!field) return undefined;
   const op = opsFor(field).find((o) => o.id === cond.op);
   if (!op) return undefined;
-  const name = field.perLanguage ? `${field.name}@${cond.language || "any"}` : field.name;
+  const name = field.perLanguage && cond.language !== ROW_LANGUAGE ? `${field.name}@${cond.language || "any"}` : field.name;
   // 文字の欄は、数字だけの値も文字として比べるよう、いつも引用符で囲む。
   const value = quoteValue(cond.value, field.type === "text" || field.type === "code");
   return op.template.replace("{f}", name).replace("{v}", value);
@@ -172,7 +181,14 @@ export function describeCondition(cond: BuilderCondition, fields: QueryFieldInfo
   const field = fields.find((f) => f.name === cond.field);
   const op = field ? opsFor(field).find((o) => o.id === cond.op) : undefined;
   if (!field || !op) return "";
-  const lang = !field.perLanguage ? "" : cond.language === "any" || cond.language === "" ? "（いずれかの言語）" : cond.language === "all" ? "（すべての言語）" : `（${info.languages.find((l) => l.id === cond.language)?.label ?? cond.language}）`;
+  const lang =
+    !field.perLanguage || cond.language === ROW_LANGUAGE
+      ? ""
+      : cond.language === "any" || cond.language === ""
+        ? "（いずれかの言語）"
+        : cond.language === "all"
+          ? "（すべての言語）"
+          : `（${info.languages.find((l) => l.id === cond.language)?.label ?? cond.language}）`;
   const value = op.needsValue ? `「${field.options?.find((o) => o.value === cond.value)?.label ?? cond.value}」` : "";
   return `${field.label}${lang}${op.label}${value}`;
 }
@@ -194,6 +210,19 @@ export interface SuggestResult {
   from: number;
   to: number;
   items: Suggestion[];
+  /**
+   * true: 式がひと区切り付いた場所の候補（and / or、演算子）。一覧は出すが、最初の候補を選んだ状態にしない
+   * （Enter は、候補を入れずに、式の確定になる）。
+   */
+  passive?: boolean;
+}
+
+export interface SuggestOptions {
+  /**
+   * true: 言語ごとの欄を、言語を付けずに書ける場所（言語ごとの集計の、数える条件）。
+   * 言語を付けない書き方を先に出し、言語を名指しする書き方（"列@"）も出す。
+   */
+  rowLanguage?: boolean;
 }
 
 type Lexeme = { kind: "word" | "string" | "op" | "(" | ")" | ","; text: string; start: number; end: number };
@@ -282,7 +311,7 @@ const JOIN_ITEMS: Suggestion[] = [
  * カーソルの位置で入れられるものを返す。
  * 欄を書く場所では欄（言語ごとの欄は、"@" のあとに言語）、欄のあとでは比べ方、比べ方のあとでは値、条件のあとでは and / or。
  */
-export function suggest(text: string, caret: number, fields: QueryFieldInfo[], info: ProjectInfo): SuggestResult {
+export function suggest(text: string, caret: number, fields: QueryFieldInfo[], info: ProjectInfo, options: SuggestOptions = {}): SuggestResult {
   const before = text.slice(0, caret);
   const tokens = lex(before);
   const last = tokens[tokens.length - 1];
@@ -344,9 +373,11 @@ export function suggest(text: string, caret: number, fields: QueryFieldInfo[], i
       ];
       return result(match(langs, partial));
     }
-    const items: Suggestion[] = fields.map((f) =>
-      f.perLanguage ? { label: `${f.name}@`, detail: `${f.label}（言語ごと）`, insert: `${f.name}@` } : { label: f.name, detail: f.label, insert: `${f.name} ` },
-    );
+    const items: Suggestion[] = fields.flatMap((f): Suggestion[] => {
+      if (!f.perLanguage) return [{ label: f.name, detail: f.label, insert: `${f.name} ` }];
+      const named = { label: `${f.name}@`, detail: options.rowLanguage ? `${f.label}（言語を指定）` : `${f.label}（言語ごと）`, insert: `${f.name}@` };
+      return options.rowLanguage ? [{ label: f.name, detail: `${f.label}（集計する言語）`, insert: `${f.name} ` }, named] : [named];
+    });
     items.push({ label: "not", detail: "否定", insert: "not " }, { label: "(", detail: "括弧", insert: "(" });
     return result(match(items, partial));
   }
@@ -364,7 +395,8 @@ export function suggest(text: string, caret: number, fields: QueryFieldInfo[], i
     // 引用符の途中では、引用符を除いた部分で探す。
     return result(match(values, partial.replace(/^["']/, "")));
   }
-  return result(match(JOIN_ITEMS, partial));
+  // 条件を書き終えた場所。and / or は出すが、選んだ状態にはしない（Enter で式を確定できるように）。
+  return { ...result(match(JOIN_ITEMS, partial)), ...(partial === "" ? { passive: true } : {}) };
 }
 
 /** 補完の候補を式に入れる。戻り値は、新しい式と、カーソルの位置。 */

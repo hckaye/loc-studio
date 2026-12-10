@@ -491,6 +491,9 @@ try {
   await click(`__t.button(/^\\{gold\\} を本文に挿入$/)`, "変数のボタン");
   await until(`document.querySelector("#edit-textarea").value === "Gold: {gold}"`, "変数が本文に入る");
   check(true, "ボタンを押すと、変数がカーソルの位置に入る");
+  // 編集画面は、文字を入れたあと、次の描画フレームでカーソルを入れた文字のうしろに移す。それが済んでから、次の操作をする
+  // （待たないと、あとから来たカーソルの移動で、次に入れる位置がずれる）。あとに登録したフレームの処理は、先のものより後に呼ばれる。
+  await evaluate(`new Promise((resolve) => requestAnimationFrame(() => resolve(true)))`);
   await evaluate(`__t.setValue(document.querySelector("#edit-textarea"), ": {gold}"), true`);
   await until(`__t.button(/^訳語「Gold」を本文に挿入$/).className.includes("missing")`, "本文にない訳語が目立つ");
   await evaluate(`(() => { const ta = document.querySelector("#edit-textarea"); ta.focus(); ta.setSelectionRange(0, 0); return true; })()`);
@@ -2436,6 +2439,349 @@ export default {
       check(missing.length > 0 && done.toRun === missing.length, "逆翻訳を生成した行は、「逆翻訳未生成」から外れる", { missing, done });
       await click(named, "逆翻訳未生成（解除）");
       await until(`__t.keys().join(",") === "GREETING_MORNING,SHOP_WELCOME,POTION_DESC"`, "解除すると、すべての行が戻る");
+    }
+
+    // ---- ワークフローに合わせた画面: ツールバーに並べる部品（設定の toolbar）、プロジェクトのお気に入り（設定の favorites）、集計、プラグインのツールバーの部品、使わない部品を出さない（設定の ui.hide）。
+    {
+      const CH1 = "texts/scenario/chapter01.json";
+      const LANGS = ["Japanese", "Korean", "British", "English", "Spanish", "Chinese", "Taiwanese"];
+      const jrpc = (method, params) =>
+        evaluate(`fetch("/api/rpc/${method}", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ params: ${JSON.stringify(params)} }) }).then((r) => r.json()).then((b) => b.result ?? null)`);
+      /** 期待する行を、画面とは別に、API で読む（表示中の言語は、7 言語すべて）。 */
+      const keysFor = async (extra) => (await jrpc("rows", { resourceId: CH1, languages: LANGS, offset: 0, limit: 100, ...extra })).rows.map((r) => r.key);
+      const group = (name) => `document.querySelector('[role="toolbar"] [role="group"][aria-label="${name}"]')`;
+      const groupButtons = (name) => evaluate(`(() => { const g = ${group(name)}; return g ? __t.all("button", g).map((b) => b.textContent.replace(/\\s+/g, " ").trim()) : null; })()`);
+      const inGroup = (name, label) => `__t.all("button", ${group(name)} ?? document.createElement("div")).find((b) => b.textContent.replace(/\\s+/g, " ").trim() === ${JSON.stringify(label)})`;
+      const clearButton = `__t.button(/^絞り込みを解除（\\d+）$/)`;
+
+      // ツールバーに並べる部品（設定の toolbar）: サンプルは、標準の並びから「状態で絞り込む」の同梱のボタン（未翻訳のみ、問題あり、要確認、未保存）を
+      // hide で消し、プラグインの部品を show で足している。ほかの標準の部品は、何も書かなくても並ぶ。
+      const toolbarGroups = await evaluate(`__t.all('[role="toolbar"] > .tb-row > [role="group"]').map((g) => g.getAttribute("aria-label"))`);
+      check(
+        JSON.stringify(toolbarGroups) === JSON.stringify(["検索と条件", "お気に入りのショートカット", "列の値で絞り込む", "行の状態で絞り込む", "行とリソースの操作", "表示", "保存"]),
+        "標準の部品と、設定の toolbar の show で足した部品が、まとまりごとに並ぶ（プラグインの部品だけの「プラグイン」のまとまりは出ない）",
+        toolbarGroups,
+      );
+      const states = await groupButtons("行の状態で絞り込む");
+      check(JSON.stringify(states) === JSON.stringify(["逆翻訳未生成", "逆翻訳が必要", "逆翻訳済み"]), "設定の toolbar の hide で消した同梱の状態のボタンは出ず、設定の filters の 3 つのボタンだけが並ぶ", states);
+      check((await evaluate(`!__t.button(/^(未翻訳のみ|問題あり|要確認|未保存)$/)`)) === true, "消したボタン（未翻訳のみ、問題あり、要確認、未保存）は、画面のどこにも出ない");
+      const operations = await groupButtons("行とリソースの操作");
+      check(
+        JSON.stringify(operations) === JSON.stringify(["＋ 行を追加", "行を削除", "一括アクション ▾", "元に戻す", "やり直す", "再読み込み"]),
+        "設定に書いていない標準の部品は、標準の順に並ぶ（操作のまとまり）",
+        operations,
+      );
+      // 同梱の部品は、同梱のプラグインが登録したもの（プラグインの一覧に、ツールバーの部品として出る）。
+      const provided = (await jrpc("plugins", {})).plugins.find((p) => p.name === "@loc-studio/builtin")?.provides?.toolbar ?? [];
+      check(
+        provided.length === 23 && provided[0] === "builtin.toolbar.search" && provided.includes("builtin.toolbar.columnFilters") && provided[22] === "builtin.toolbar.discard",
+        "標準のツールバーの部品 23 個は、同梱のプラグイン @loc-studio/builtin が登録している",
+        provided,
+      );
+
+      // プロジェクトのお気に入り: ツリーの上のパネルと、ツールバーのボタン。
+      const pane = `document.querySelector('[aria-label="お気に入り"].favorites-pane, section[aria-label="お気に入り"]')`;
+      await until(`!!${pane}`, "お気に入りのパネルが出る");
+      const paneButtons = await evaluate(`__t.all("button", ${pane}).map((b) => b.textContent.replace(/\\s+/g, " ").trim())`);
+      check(
+        ["未翻訳", "韓国語: レビュー待ちで逆翻訳が必要", "言語ごとの進み具合", "ステータスごとの行数"].every((label) => paneButtons.some((b) => b.endsWith(label))),
+        "プロジェクトのお気に入り（設定の favorites）が、ツリーの上のパネルに並ぶ",
+        paneButtons,
+      );
+      const shortcuts = await groupButtons("お気に入りのショートカット");
+      check(JSON.stringify(shortcuts) === JSON.stringify(["未翻訳", "📊 言語ごとの進み具合"]), "toolbar: true のお気に入りだけが、ツールバーの「ショートカット」にボタンで並ぶ", shortcuts);
+
+      // お気に入り「未翻訳」: 押すと条件式が当たり、設定の filters のボタンを重ねられる。もう一度押すと外れる。
+      const all = await keysFor({});
+      const untranslated = await keysFor({ where: "text@any is empty" });
+      const favorite = inGroup("お気に入りのショートカット", "未翻訳");
+      await click(favorite, "お気に入り「未翻訳」");
+      await until(`__t.keys().join(",") === ${JSON.stringify(untranslated.join(","))} && ${favorite}.getAttribute("aria-pressed") === "true"`, "お気に入りの条件に合う行だけが残る");
+      check(untranslated.length > 0 && untranslated.length < all.length, "ツールバーのお気に入りを押すと、その条件式で絞り込む（期待する行は、API で別に読む）", { untranslated, all });
+      const combined = await keysFor({ where: "text@any is empty", named: ["backDone"] });
+      const done = inGroup("行の状態で絞り込む", "逆翻訳済み");
+      await click(done, "逆翻訳済み");
+      await until(`__t.keys().join(",") === ${JSON.stringify(combined.join(","))} && ${done}.getAttribute("aria-pressed") === "true"`, "お気に入りと絞り込みの両方に合う行だけが残る");
+      check(
+        (await evaluate(`${favorite}.getAttribute("aria-pressed")`)) === "true" && combined.length <= untranslated.length,
+        "お気に入りの条件に、設定の filters の絞り込みを重ねられる（お気に入りは、効いたまま）",
+        { combined, untranslated },
+      );
+      await click(done, "逆翻訳済み（解除）");
+      await click(favorite, "お気に入り「未翻訳」（解除）");
+      await until(`__t.keys().join(",") === ${JSON.stringify(all.join(","))} && !${clearButton}`, "お気に入りを外すと、すべての行が戻る");
+      check((await evaluate(`${favorite}.getAttribute("aria-pressed")`)) === "false", "効いているお気に入りをもう一度押すと、外れる");
+
+      // 集計のお気に入り: 言語ごとの行数、条件ごとの数、そこから計算した率の表が出て、CSV に保存できる。
+      const counts = [
+        { label: "未翻訳", where: "text is empty" },
+        { label: "逆翻訳が必要", where: "backPending" },
+        { label: "逆翻訳済み", where: "backDone" },
+        { label: "承認", where: "status = approved" },
+      ];
+      const calcs = [
+        { label: "翻訳率", expr: "(rows - 未翻訳) / rows", format: "percent" },
+        { label: "承認率", expr: "承認 / rows", format: "percent" },
+      ];
+      const expected = await jrpc("summary", { languages: LANGS, perLanguage: true, counts, calcs });
+      const summaryFavorite = inGroup("お気に入りのショートカット", "📊 言語ごとの進み具合");
+      await click(summaryFavorite, "お気に入り「言語ごとの進み具合」");
+      const summaryView = `document.querySelector('[aria-label="集計"].search-view, [role="region"][aria-label="集計"]')`;
+      const table = `document.querySelector('table[aria-label="集計表"]')`;
+      await until(`!!${table} && ${table}.querySelectorAll("tbody tr").length === ${expected.rows.length}`, "集計の表が出る");
+      const heads = await evaluate(`__t.all("thead th", ${table}).map((h) => h.textContent.trim())`);
+      check(
+        JSON.stringify(heads) === JSON.stringify(["言語", "行数", "原文の文字数", "原文の語数", "未翻訳", "逆翻訳が必要", "逆翻訳済み", "承認", "翻訳率", "承認率"]),
+        "集計のお気に入りを押すと、集計の画面が開き、言語、行数、原文の量、数える条件、計算列の見出しの表が出る",
+        heads,
+      );
+      const body = await evaluate(`__t.all("tbody tr", ${table}).map((r) => [...r.children].map((c) => c.textContent.trim()))`);
+      check(
+        JSON.stringify(body) === JSON.stringify(expected.rows.map((r) => r.labels)) && body.length === 7 && body[0][0] === "日本語",
+        "集計の表に、言語ごとの行数と、未翻訳、逆翻訳、承認の数が並ぶ（サービス層の集計の結果と同じ）",
+        body,
+      );
+      // 日本語は 10 行とも本文があるので、翻訳率は 100.0%。率は、行数と数える条件の数から、画面と別に計算した値と比べる。
+      const percent = (n, d) => `${((n / d) * 100).toFixed(1)}%`;
+      check(
+        body[0][8] === "100.0%" && body.every((row, i) => row[8] === percent(expected.rows[i].values[1] - expected.rows[i].values[4], expected.rows[i].values[1]) && row[9] === percent(expected.rows[i].values[7], expected.rows[i].values[1])),
+        "計算列（翻訳率、承認率）に、行数と数える条件の数から計算した率が、パーセントで並ぶ",
+        body.map((row) => row.slice(8)),
+      );
+      const foot = await evaluate(`__t.all("tfoot td", ${table}).map((c) => c.textContent.trim())`);
+      check(foot[0] === "合計" && foot[1] === String(expected.total.values[1]), "集計の表の最後に、合計の行が出る", foot);
+      check(
+        foot[8] === percent(expected.total.values[1] - expected.total.values[4], expected.total.values[1]) && foot[9] === percent(expected.total.values[7], expected.total.values[1]),
+        "合計の行の率は、率の合計ではなく、合計の数から計算した率になる",
+        foot,
+      );
+      check((await evaluate(`${summaryFavorite}.getAttribute("aria-pressed")`)) === "true" && (await evaluate(`!!${summaryView}`)) === true, "集計の画面を開いている間、お気に入りのボタンは押された状態になる");
+      await shot("label-json-summary");
+      await click(`__t.button(/^集計を CSV に保存$/)`, "集計を CSV に保存");
+      const summaryFile = path.join(tmp, "downloads", "loc-studio-summary.csv");
+      await untilFile(() => existsSync(summaryFile), "集計の CSV のファイルができる");
+      const summaryCsv = readFileSync(summaryFile);
+      const summaryLines = summaryCsv.subarray(3).toString("utf8").split("\r\n");
+      check(summaryCsv[0] === 0xef && summaryCsv[1] === 0xbb && summaryCsv[2] === 0xbf, "集計の CSV の先頭に BOM が付いている");
+      check(
+        summaryLines[0] === "language,rows,characters,words,未翻訳,逆翻訳が必要,逆翻訳済み,承認,翻訳率,承認率" &&
+          summaryLines[1] === [...expected.rows[0].values.slice(0, 8), ...expected.rows[0].labels.slice(8)].join(",") &&
+          summaryLines.filter((l) => l !== "").length === 8,
+        "集計の CSV に、見出しと、言語ごとの 7 行が入る（言語は ID、数はそのまま、計算列は画面と同じ文字）",
+        summaryLines.slice(0, 3),
+      );
+      await click(summaryFavorite, "お気に入り「言語ごとの進み具合」（解除）");
+      await until(`!${table} && __t.keys().join(",") === ${JSON.stringify(all.join(","))}`, "もう一度押すと、表に戻る");
+      check(true, "集計のお気に入りをもう一度押すと、リソースの表に戻る");
+
+      // 集計の画面で、数える条件と計算列を、式の書き方を覚えていなくても作れる（選んで作成、入力候補）。
+      {
+        await click(inGroup("検索と条件", "集計"), "集計");
+        await until(`!!${table}`, "集計の画面が開く");
+        const field = (name) => `document.querySelector('[role="region"][aria-label="集計"] [aria-label="${name}"]')`;
+        const valueOf = (name) => evaluate(`${field(name)}?.value ?? null`);
+        const headsNow = () => evaluate(`__t.all("thead th", ${table}).map((h) => h.textContent.trim())`);
+        const columnOf = async (head) => {
+          const index = (await headsNow()).indexOf(head);
+          return index < 0 ? null : evaluate(`__t.all("tbody tr", ${table}).map((r) => r.children[${index}].textContent.trim())`);
+        };
+        const perLanguageBox = `[...document.querySelectorAll('[role="region"][aria-label="集計"] label.check')].find((l) => l.textContent.includes("言語ごとに集計"))?.querySelector("input")`;
+        if (!(await evaluate(`${perLanguageBox}.checked`))) await click(perLanguageBox, "言語ごとに集計");
+        const before = await headsNow();
+        const countRows = await evaluate(`document.querySelectorAll('[role="region"][aria-label="集計"] [aria-label$="の条件式"]').length`);
+        const calcRows = await evaluate(`document.querySelectorAll('[role="region"][aria-label="集計"] [aria-label$="の計算式"]').length`);
+
+        // 数える条件を、欄と演算子を選んで作る。言語ごとの集計なので、言語は「集計する言語」（式には言語が付かない）。
+        const n = countRows + 1;
+        await click(`__t.button(/^＋ 数える条件を追加$/)`, "＋ 数える条件を追加");
+        await click(field(`数える条件 ${n} を選んで作成`), "選んで作成");
+        const builder = `document.querySelector('[role="dialog"][aria-label="数える条件 ${n} を選んで作成"]')`;
+        await until(`!!${builder}`, "条件を選んで作る窓が開く");
+        await evaluate(`(__t.select(__t.labeled("条件 1 の欄", ${builder}), "text"), true)`);
+        await until(`!!__t.labeled("条件 1 の言語", ${builder})`, "言語の選択欄が出る");
+        const languageChoices = await evaluate(`[...__t.labeled("条件 1 の言語", ${builder}).options].map((o) => o.textContent)`);
+        check(languageChoices[0] === "集計する言語" && languageChoices.length === 8, "言語ごとの集計の「選んで作成」では、言語の最初の選択肢が「集計する言語」になる（続けて、名指しできる 7 言語）", languageChoices);
+        await evaluate(`(__t.select(__t.labeled("条件 1 の演算子", ${builder}), "notEmpty"), true)`);
+        await until(`${builder}.querySelector(".query-preview .mono")?.textContent === "text is not empty"`, "作った式が出る");
+        await click(`__t.button(/^この条件を使う$/, ${builder})`, "この条件を使う");
+        await until(`!${builder} && ${field(`数える条件 ${n} の条件式`)}?.value === "text is not empty"`, "作った式が、条件式の欄に入る");
+        const filledLabel = await valueOf(`数える条件 ${n} の見出し`);
+        check(typeof filledLabel === "string" && filledLabel.endsWith("が空でない"), "「選んで作成」で作った条件が条件式の欄に入り、空だった見出しには、条件を文にしたものが入る", filledLabel);
+        await until(`__t.all("thead th", ${table}).some((h) => h.textContent.trim() === ${JSON.stringify(filledLabel)})`, "数える条件の列が表に出る");
+        const filled = await jrpc("summary", { languages: LANGS, perLanguage: true, counts: [{ label: filledLabel, where: "text is not empty" }] });
+        check(JSON.stringify(await columnOf(filledLabel)) === JSON.stringify(filled.rows.map((r) => r.labels[4])), "作った数える条件の列に、言語ごとの、本文のある行の数が並ぶ（サービス層の集計と同じ）", await columnOf(filledLabel));
+
+        // 計算列を、計算の種類と列を選んで作る（率: 本文のある行 ÷ 行数）。
+        await click(`__t.button(/^＋ 率や差を選んで追加/)`, "＋ 率や差を選んで追加");
+        const menu = `document.querySelector('[role="dialog"][aria-label="率や差を選んで追加"]')`;
+        await until(`!!${menu}`, "計算列を選んで作る窓が開く");
+        const kinds = await evaluate(`[...__t.labeled("計算の種類", ${menu}).options].map((o) => o.textContent)`);
+        check(kinds.length === 5 && kinds[0] === "率（A ÷ B）", "「率や差を選んで追加」で、計算の種類（率、全体に占める割合、小計に占める割合、差、合計）を選べる", kinds);
+        await evaluate(`(__t.select(__t.labeled("A の列", ${menu}), ${JSON.stringify(filledLabel)}), __t.select(__t.labeled("B の列", ${menu}), "rows"), true)`);
+        await until(`${menu}.querySelector(".query-preview .mono")?.textContent === ${JSON.stringify(`${filledLabel} / rows`)}`, "選んだ列から、式ができる");
+        await evaluate(`(__t.setValue(__t.labeled("追加する計算列の見出し", ${menu}), "入力率"), true)`);
+        await click(`__t.button(/^追加$/, ${menu})`, "追加");
+        const k = calcRows + 1;
+        await until(`!${menu} && ${field(`計算列 ${k} の計算式`)}?.value === ${JSON.stringify(`${filledLabel} / rows`)}`, "作った計算列が、行に入る");
+        check((await valueOf(`計算列 ${k} の見出し`)) === "入力率" && (await valueOf(`計算列 ${k} の表示形式`)) === "percent", "選んで作った計算列は、見出し、式、表示形式（パーセント）が入った行になる");
+        await until(`__t.all("thead th", ${table}).some((h) => h.textContent.trim() === "入力率")`, "計算列が表に出る");
+        const rate = await columnOf("入力率");
+        check(
+          JSON.stringify(rate) === JSON.stringify(filled.rows.map((r) => percent(r.values[4], r.values[1]))) && rate[0] === "100.0%",
+          "選んで作った計算列に、本文のある行 ÷ 行数の率が、言語ごとに並ぶ（数える条件の数から、別に計算した値と同じ）",
+          rate,
+        );
+
+        // 計算式を、入力候補から選んで書く（行数 − 未翻訳）。候補の一覧は、まわりに切り取られずに出る。
+        await click(`__t.button(/^＋ 計算式を入力して追加$/)`, "＋ 計算式を入力して追加");
+        const m = k + 1;
+        const exprInput = field(`計算列 ${m} の計算式`);
+        const list = `${exprInput}?.parentElement.querySelector('[role="listbox"]')`;
+        const candidates = `__t.all('[role="option"] .mono', ${list} ?? document.createElement("div")).map((o) => o.textContent)`;
+        const pick = (label) =>
+          until(`(() => { const o = __t.all('[role="option"]', ${list} ?? document.createElement("div")).find((x) => x.querySelector(".mono").textContent === ${JSON.stringify(label)}); if (!o) return false; o.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true })); return true; })()`, `候補「${label}」を選ぶ`);
+        await until(`!!${exprInput}`, "計算式の欄が出る");
+        await evaluate(`(() => { const el = ${exprInput}; el.focus(); __t.setValue(el, ""); return true; })()`);
+        await until(`${candidates}.includes("rows") && ${candidates}.includes("total(")`, "列と関数の候補が出る");
+        const calcCandidates = await evaluate(candidates);
+        check(
+          ["rows", "characters", "words", "未翻訳", "承認", filledLabel, "翻訳率", "入力率", "total(", "subtotal("].every((c) => calcCandidates.includes(c)),
+          "計算式の欄で、列（行数と原文の量、数える条件、ほかの計算列）と、total( / subtotal( の候補が出る",
+          calcCandidates,
+        );
+        const calcList = await evaluate(`(() => {
+          const el = ${list};
+          const r = el.getBoundingClientRect();
+          const hit = (y) => el.contains(document.elementFromPoint(r.left + 20, y));
+          return { top: hit(r.top + 4), bottom: hit(r.bottom - 4), height: Math.round(r.height) };
+        })()`);
+        check(calcList.top && calcList.bottom, "計算式の候補の一覧は、集計の画面に切り取られずに、下の端まで出る", calcList);
+        await pick("rows");
+        await until(`${exprInput}.value === "rows " && ${candidates}.join(" ") === "/ - + *"`, "列のあとは、演算子の候補が出る");
+        await pick("-");
+        await pick("未翻訳");
+        await until(`${exprInput}.value === "rows - 未翻訳 "`, "候補だけで、式が書ける");
+        check(true, "計算式を、候補を選ぶだけで書ける（列、演算子、列の順に候補が出る）");
+        await evaluate(`(() => { const el = ${field(`計算列 ${m} の見出し`)}; el.focus(); __t.setValue(el, "入力済みの行"); el.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); return true; })()`);
+        await until(`__t.all("thead th", ${table}).some((h) => h.textContent.trim() === "入力済みの行")`, "書いた計算列が表に出る");
+        check(
+          JSON.stringify(await columnOf("入力済みの行")) === JSON.stringify(filled.rows.map((r) => String(r.values[4]))),
+          "書いた計算列（行数 − 未翻訳）に、本文のある行の数と同じ値が並ぶ",
+          await columnOf("入力済みの行"),
+        );
+        check(
+          JSON.stringify(await headsNow()) === JSON.stringify([...before.slice(0, 1 + 3 + countRows), filledLabel, ...before.slice(1 + 3 + countRows), "入力率", "入力済みの行"]),
+          // 見出しは、言語（1 列）、行数と原文の量（3 列）、数える条件、計算列の順。
+          "足した数える条件は数える条件の最後に、計算列は表の最後に、足した順で並ぶ",
+          await headsNow(),
+        );
+        await shot("label-json-summary-calcs");
+
+        // 足した行を消して、元の定義に戻す。
+        await click(field(`計算列 ${m} を削除`), "計算列を削除");
+        await click(field(`計算列 ${k} を削除`), "計算列を削除");
+        await click(field(`数える条件 ${n} を削除`), "数える条件を削除");
+        await until(`JSON.stringify(__t.all("thead th", ${table}).map((h) => h.textContent.trim())) === ${JSON.stringify(JSON.stringify(before))}`, "足した列が、表から消える");
+        check(true, "計算列と数える条件を削除すると、表からその列が消える");
+        await click(`__t.button(/^表に戻る$/)`, "表に戻る");
+        await until(`!${table} && __t.keys().join(",") === ${JSON.stringify(all.join(","))}`, "表に戻る");
+      }
+
+      // プラグインのツールバーの部品（labeljson.languageFilter）: 言語を選ぶと、その言語の未翻訳の行に絞り込む。
+      const picker = `${group("行の状態で絞り込む")}?.querySelector('select[aria-label="未翻訳の言語"]')`;
+      await until(`!!${picker}`, "プラグインの部品が、ツールバーに出る");
+      const options = await evaluate(`[...${picker}.options].map((o) => o.textContent)`);
+      check(
+        options.length === 8 && options[0] === "未翻訳の言語（選択しない）" && options[2] === "未翻訳の言語: 韓国語",
+        "設定の toolbar の show で group を指定したプラグインの部品が、「状態で絞り込む」のまとまりに出る（選択欄に、表示中の言語が並ぶ）",
+        options,
+      );
+      // まとまりの中は、設定に書いた順（設定の filters のボタンのあとに、プラグインの部品）。
+      const stateControls = await evaluate(
+        `[...${group("行の状態で絞り込む")}.querySelectorAll("button, select")].map((el) => (el.tagName === "SELECT" ? "select:" + el.getAttribute("aria-label") : el.textContent.trim()))`,
+      );
+      check(
+        JSON.stringify(stateControls) === JSON.stringify(["逆翻訳未生成", "逆翻訳が必要", "逆翻訳済み", "select:未翻訳の言語"]),
+        "プラグインの部品は、同梱の部品と同じまとまりの、設定に書いた位置に並ぶ",
+        stateControls,
+      );
+      // 訳文が空の行が、一部だけ残っている言語を選ぶ（前の手順で訳文を入れた言語は、空の行がないため）。
+      let picked;
+      for (const language of LANGS) {
+        const keys = await keysFor({ where: `text@${language} is empty` });
+        if (keys.length > 0 && keys.length < all.length) {
+          picked = { language, keys };
+          break;
+        }
+      }
+      check(picked !== undefined, "（前提）訳文が空の行が、一部だけ残っている言語がある", picked);
+      await evaluate(`(__t.select(${picker}, ${JSON.stringify(picked.language)}), true)`);
+      await until(`__t.keys().join(",") === ${JSON.stringify(picked.keys.join(","))} && ${picker}?.value === ${JSON.stringify(picked.language)}`, "選んだ言語の、訳文が空の行だけが残る");
+      check(
+        (await evaluate(`${clearButton}?.textContent`)) === "絞り込みを解除（1）",
+        "プラグインの部品で言語を選ぶと、その言語の条件式で絞り込み、描き直したあとも、選んだ言語が残る",
+        picked,
+      );
+      await shot("label-json-toolbar-plugin");
+      await evaluate(`(__t.select(${picker}, ""), true)`);
+      await until(`__t.keys().join(",") === ${JSON.stringify(all.join(","))} && !${clearButton}`, "「選択しない」に戻すと、すべての行が戻る");
+      check(true, "プラグインの部品で「選択しない」に戻すと、条件式が外れる");
+
+      // 使わない部品を出さない: 設定を書き換えて読み直すと、設定の toolbar の hide に足した部品と、設定の ui.hide に書いたツリーの進捗が出なくなる。
+      const treeProgress = `document.querySelectorAll(".tree-progress").length`;
+      /** 画面の状態が保存されるのを待ってから、ページを読み直す（設定は、ページを開くときに読む）。 */
+      const reopen = async () => {
+        await sleep(700);
+        await send("Page.reload", {}, sessionId);
+        await sleep(300);
+        await until("document.readyState === 'complete'", "ページの読み込み");
+        await evaluate(HELPERS);
+      };
+      const sampleToolbar = (await jrpc("settings", {})).projectBase?.toolbar;
+      check(
+        JSON.stringify(Object.keys(sampleToolbar ?? {})) === JSON.stringify(["hide", "show"]) && JSON.stringify(sampleToolbar.hide) === JSON.stringify(["builtin.toolbar.rowStates"]) && sampleToolbar.show.length === 1,
+        "サンプルの設定の toolbar は、標準の並びから消す部品（hide が 1 つ）と、足す部品（show が 1 つ）だけを書いている",
+        sampleToolbar,
+      );
+      await until(`${treeProgress} > 0`, "ツリーに進捗が出ている");
+      check((await groupButtons("表示"))?.includes("詳細") === true, "（前提）設定を書き換える前は、「詳細」のボタンと、ツリーの進捗が出ている");
+      await jrpc("updateProjectSettings", {
+        patch: { ui: { hide: ["tree.progress"] }, toolbar: { ...sampleToolbar, hide: [...sampleToolbar.hide, "builtin.toolbar.undo", "builtin.toolbar.detail"] } },
+      });
+      await reopen();
+      await until(`__t.keys().length === ${all.length} && !!${group("行とリソースの操作")}`, "設定を書き換えたあと、読み直した画面に表が出る");
+      const hiddenOps = await groupButtons("行とリソースの操作");
+      const hiddenView = await groupButtons("表示");
+      check(
+        JSON.stringify(hiddenOps) === JSON.stringify(["＋ 行を追加", "行を削除", "一括アクション ▾", "再読み込み"]) && hiddenView?.includes("詳細") === false,
+        "設定の toolbar の hide に足した部品（元に戻す・やり直す、詳細）が、ツールバーから消える",
+        { hiddenOps, hiddenView },
+      );
+      check((await evaluate(treeProgress)) === 0 && (await evaluate(`document.querySelectorAll('[role="tree"] [role="treeitem"]').length`)) > 0, "設定の ui.hide に tree.progress を書くと、ツリーの進捗（バーと率）が出ない");
+      await shot("label-json-toolbar-hide");
+
+      // 設定から toolbar を消すと、標準の部品がすべて並ぶ（プラグインの部品は、show に書くまで並ばない）。
+      await jrpc("updateProjectSettings", { patch: { ui: null, toolbar: null } });
+      await reopen();
+      await until(`__t.keys().length === ${all.length} && ${treeProgress} > 0`, "ui.hide を消すと、ツリーの進捗が戻る");
+      const fullStates = await groupButtons("行の状態で絞り込む");
+      check(
+        JSON.stringify(fullStates) === JSON.stringify(["未翻訳のみ", "問題あり", "要確認", "未保存", "逆翻訳未生成", "逆翻訳が必要", "逆翻訳済み"]),
+        "設定に toolbar がなければ、同梱の状態のボタンを含む標準の部品が、すべて並ぶ",
+        fullStates,
+      );
+      check(
+        JSON.stringify(await groupButtons("行とリソースの操作")) === JSON.stringify(operations) && (await groupButtons("表示"))?.includes("詳細") === true,
+        "設定に toolbar がなければ、消していた「元に戻す」「やり直す」「詳細」も並ぶ",
+      );
+      check((await evaluate(`${group("行の状態で絞り込む")}.querySelectorAll("select").length`)) === 0, "設定に toolbar がなければ、プラグインの部品（言語の選択欄）は並ばない");
+      await shot("label-json-toolbar-standard");
+
+      // サンプルの設定に戻す。
+      await jrpc("updateProjectSettings", { patch: { toolbar: sampleToolbar } });
+      await reopen();
+      await until(`__t.keys().length === ${all.length} && !!${group("行の状態で絞り込む")}?.querySelector("select")`, "サンプルの設定に戻すと、プラグインの部品が戻る");
+      check(JSON.stringify(await groupButtons("行の状態で絞り込む")) === JSON.stringify(states), "サンプルの設定に戻すと、同梱の状態のボタンが消え、設定の filters のボタンだけになる");
     }
 
     // ---- ダイアログの大きさ: 端をドラッグして変えられる。窓より大きくはならず、窓を小さくしても操作でき、窓を戻すと、変えた大きさに戻る。

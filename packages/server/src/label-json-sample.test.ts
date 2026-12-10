@@ -6,7 +6,8 @@
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { cp } from "node:fs/promises";
-import { fileURLToPath } from "node:url";
+import { join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { TreeNodeInfo, Workspace } from "./api-types.js";
 import { makeTestProject } from "./testing.js";
@@ -101,7 +102,11 @@ describe("サンプルプロジェクト label-json", () => {
     expect(info.pluginErrors).toEqual([]);
     expect(info.columns.map((c) => `${c.id}:${c.kind}`)).toEqual(["key:key", "text:text", "status:meta", "modifiedAt:meta", "backJa:generated", "judge:generated"]);
     expect(info.renderers.map((r) => r.id)).toEqual(["labeljson.text"]);
-    expect(info.filters).toEqual([{ id: "notBackTranslated", label: "逆翻訳未生成", description: "訳文が入力済みで逆翻訳が未生成の行のみ表示", scope: "language" }]);
+    expect(info.filters).toEqual([
+      { id: "notBackTranslated", label: "逆翻訳未生成", description: "訳文が入力済みで逆翻訳が未生成の行のみ表示", scope: "language" },
+      { id: "backPending", label: "逆翻訳が必要", description: "訳文が入力済みで、逆翻訳が未生成か、生成後に訳文が変更された行のみ表示", scope: "language" },
+      { id: "backDone", label: "逆翻訳済み", description: "訳文が入力済みで、逆翻訳が最新の行のみ表示", scope: "language" },
+    ]);
   });
 
   describe("ツリー", () => {
@@ -491,6 +496,172 @@ describe("サンプルプロジェクト label-json", () => {
     });
   });
 
+  describe("絞り込み「逆翻訳が必要」「逆翻訳済み」（生成のあとで訳文を変えた行を、必要な側に数える）", () => {
+    const keysOf = async (extra: Record<string, unknown>, languages = LANGUAGES): Promise<string[]> =>
+      (await ws.rows({ resourceId: CH1, languages, offset: 0, limit: 100, ...extra })).rows.map((r) => r.key);
+    /** 逆翻訳をまとめて生成してから、韓国語の GREETING_MORNING の訳文を変えて保存する（逆翻訳は「変更あり」になる）。 */
+    async function generateThenEdit(): Promise<void> {
+      await generateAll();
+      await ws.setText({ resourceId: CH1, key: "GREETING_MORNING", language: "Korean", value: "좋은 아침!" });
+      await ws.save({ resourceId: CH1 });
+    }
+
+    it("生成する前は、訳文のある行がすべて「逆翻訳が必要」で、「逆翻訳済み」はない", async () => {
+      expect(await keysOf({ named: ["backPending"] })).toEqual(["GREETING_MORNING", "SHOP_WELCOME", "POTION_DESC"]);
+      expect(await keysOf({ named: ["backDone"] })).toEqual([]);
+      // 訳文のない言語と、逆翻訳の列のない言語（日本語）は、どちらにも合わない。
+      expect(await keysOf({ named: ["backPending"] }, ["Korean"])).toEqual(["GREETING_MORNING", "POTION_DESC"]);
+      expect(await keysOf({ named: ["backPending"] }, ["Japanese"])).toEqual([]);
+      expect(await keysOf({ named: ["backDone"] }, ["Japanese"])).toEqual([]);
+    });
+
+    it("生成すると「逆翻訳済み」に移る。そのあとで訳文を変えると（逆翻訳が「変更あり」になり）、「逆翻訳が必要」に戻る。「逆翻訳未生成」には戻らない", async () => {
+      await generateAll();
+      expect(await keysOf({ named: ["backPending"] }, ["Korean"])).toEqual([]);
+      expect(await keysOf({ named: ["backDone"] }, ["Korean"])).toEqual(["GREETING_MORNING", "POTION_DESC"]);
+      await ws.setText({ resourceId: CH1, key: "GREETING_MORNING", language: "Korean", value: "좋은 아침!" });
+      await ws.save({ resourceId: CH1 });
+      // 前の逆翻訳は残り、「変更あり」になる。
+      expect((await cellsOf(CH1, "backJa@Korean"))["GREETING_MORNING"]).toMatchObject({ value: "訳:좋은 아침이다, 용사여.", generated: "stale" });
+      expect(await keysOf({ named: ["backPending"] }, ["Korean"])).toEqual(["GREETING_MORNING"]);
+      expect(await keysOf({ named: ["backDone"] }, ["Korean"])).toEqual(["POTION_DESC"]);
+      expect(await keysOf({ named: ["notBackTranslated"] }, ["Korean"])).toEqual([]);
+    });
+
+    it("JSON のステータスの条件と組み合わせられる（プロジェクトのお気に入りの条件式）", async () => {
+      await generateThenEdit();
+      const favorite = (await ws.info()).favorites.find((f) => f.id === "koreanReviewPending")!;
+      expect(favorite).toMatchObject({ where: "status@Korean = in-review and backPending@Korean", languages: ["Japanese", "Korean"] });
+      // 訳文を保存した GREETING_MORNING は、ステータスがレビュー待ちで、逆翻訳が古い。
+      expect(await keysOf({ where: favorite.where }, favorite.languages)).toEqual(["GREETING_MORNING"]);
+      // ステータスの値での絞り込み（列の値）にも、絞り込みを重ねられる。
+      expect(await keysOf({ named: ["backDone"], filters: [{ cellId: "status@Korean", values: ["in-review"] }] }, ["Korean"])).toEqual(["POTION_DESC"]);
+      expect(await keysOf({ named: ["backDone"], filters: [{ cellId: "status@Korean", values: ["approved"] }] }, ["Korean"])).toEqual([]);
+    });
+
+    it("お気に入り「未翻訳」は、表示中の言語のどれかで訳文が空の行を、プロジェクト全体から探す", async () => {
+      const favorite = (await ws.info()).favorites.find((f) => f.id === "untranslated")!;
+      const q = await ws.query({ languages: ["Korean", "English"], where: favorite.where });
+      expect(q.resources.map((r) => [r.path, r.matched])).toEqual([
+        ["texts/glossary/terms.json", 0],
+        ["texts/scenario/chapter01.json", 1],
+        ["texts/scenario/chapter02.json", 1],
+        ["texts/ui/menu.json", 0],
+      ]);
+    });
+
+    it("お気に入りの集計「言語ごとの進み具合」は、言語ごとに、行数と、未翻訳、逆翻訳、承認の数、そこから計算した翻訳率と承認率を出す", async () => {
+      await generateThenEdit();
+      const favorite = (await ws.info()).favorites.find((f) => f.id === "progress")!;
+      const r = await ws.summary({ languages: LANGUAGES, ...favorite.summary });
+      expect(r.columns.map((c) => c.label)).toEqual(["言語", "行数", "原文の文字数", "原文の語数", "未翻訳", "逆翻訳が必要", "逆翻訳済み", "承認", "翻訳率", "承認率"]);
+      // どの言語も 10 行（原文 224 文字）。日本語には逆翻訳の列がないので、逆翻訳の数は 0。
+      // 翻訳率は（行数 − 未翻訳）÷ 行数、承認率は 承認 ÷ 行数。
+      expect(r.rows.map((row) => row.labels)).toEqual([
+        ["日本語", "10", "224", "10", "0", "0", "0", "7", "100.0%", "70.0%"],
+        ["韓国語", "10", "224", "10", "2", "6", "2", "2", "80.0%", "20.0%"],
+        ["イギリス英語", "10", "224", "10", "5", "5", "0", "2", "50.0%", "20.0%"],
+        ["英語", "10", "224", "10", "1", "6", "3", "3", "90.0%", "30.0%"],
+        ["スペイン語", "10", "224", "10", "5", "5", "0", "2", "50.0%", "20.0%"],
+        ["中国語", "10", "224", "10", "4", "6", "0", "3", "60.0%", "30.0%"],
+        ["台湾華語", "10", "224", "10", "5", "5", "0", "2", "50.0%", "20.0%"],
+      ]);
+      // 合計の行の率は、合計の数（70 行、未翻訳 22、承認 21）から計算する。
+      expect(r.total.labels).toEqual(["合計", "70", "1568", "70", "22", "33", "5", "21", "68.6%", "30.0%"]);
+      // CSV には、言語の ID と、条件と計算列の見出しが入る。計算列は、画面と同じ文字。
+      const csv = await ws.exportSummary({ languages: ["Korean", "English"], ...favorite.summary, format: "csv" });
+      expect(csv.text).toBe(["language,rows,characters,words,未翻訳,逆翻訳が必要,逆翻訳済み,承認,翻訳率,承認率", "Korean,10,224,10,2,6,2,2,80.0%,20.0%", "English,10,224,10,1,6,3,3,90.0%,30.0%", ""].join("\r\n"));
+    });
+
+    it("お気に入りの集計「ステータスごとの行数」は、言語とステータス（JSON の値）で区切る", async () => {
+      await generateThenEdit();
+      const favorite = (await ws.info()).favorites.find((f) => f.id === "byStatus")!;
+      const r = await ws.summary({ languages: ["Korean", "English"], ...favorite.summary });
+      expect(r.rows.map((row) => row.labels)).toEqual([
+        ["韓国語", "未翻訳", "5", "91", "5"],
+        ["韓国語", "レビュー待ち", "3", "82", "3"],
+        ["韓国語", "承認", "2", "51", "2"],
+        ["英語", "未翻訳", "4", "25", "4"],
+        ["英語", "レビュー待ち", "3", "132", "3"],
+        ["英語", "承認", "3", "67", "3"],
+      ]);
+    });
+  });
+
+  describe("画面の設定（使わない部品を隠す、お気に入り、ツールバーの部品）", () => {
+    it("ステータスの選択肢を変えて、お気に入りの条件式を直さないと、なくなった値を書いたお気に入りだけを、理由を添えて外す", async () => {
+      const config = JSON.parse(await tp.read("loc-studio.project.json")) as { columns: { id: string; type?: unknown }[] };
+      await tp.patchConfig({
+        columns: config.columns.map((c) => (c.id !== "status" ? c : { ...c, type: { default: "new", enum: [{ value: "new", label: "未着手" }, { value: "done", label: "完了", complete: true }] } })),
+        hooks: [{ use: "labeljson.statusOnSave", options: { status: "done", emptyStatus: "new" } }],
+      });
+      ws = await tp.open();
+      const info = await ws.info();
+      expect(info.favorites.map((f) => f.id)).toEqual(["untranslated", "byStatus"]);
+      expect(info.warnings).toEqual([
+        '設定の favorites の "koreanReviewPending"（韓国語: レビュー待ちで逆翻訳が必要）は使えません: 条件式の "status@Korean = in-review": 列 "status" に選択肢 "in-review" はありません（選べる値: new, done）。',
+        '設定の favorites の "progress"（言語ごとの進み具合）は使えません: counts[3]（承認）: 条件式の "status = approved": 列 "status" に選択肢 "approved" はありません（選べる値: new, done）。',
+      ]);
+    });
+
+    it("設定の toolbar で、標準の並びから同梱の状態のボタンを消し（hide）、プラグインの部品を「状態で絞り込む」に足す（show）", async () => {
+      const info = await ws.info();
+      expect(info.toolbarItems.map((t) => [t.id, t.group, t.component ?? "（プラグインのモジュール）"])).toEqual([
+        ["builtin.toolbar.search", "find", "search"],
+        ["builtin.toolbar.scope", "find", "scope"],
+        ["builtin.toolbar.query", "find", "query"],
+        ["builtin.toolbar.summary", "find", "summary"],
+        ["builtin.toolbar.favorites", "find", "favorites"],
+        ["builtin.toolbar.shortcuts", "shortcuts", "shortcuts"],
+        ["builtin.toolbar.columnFilters", "columnFilters", "columnFilters"],
+        ["builtin.toolbar.namedFilters", "rowStates", "namedFilters"],
+        ["builtin.toolbar.rows", "operations", "rows"],
+        ["builtin.toolbar.bulkActions", "operations", "bulkActions"],
+        ["builtin.toolbar.fileActions", "operations", "fileActions"],
+        ["builtin.toolbar.undo", "operations", "undo"],
+        ["builtin.toolbar.reload", "operations", "reload"],
+        ["builtin.toolbar.columns", "view", "columns"],
+        ["builtin.toolbar.languages", "view", "languages"],
+        ["builtin.toolbar.density", "view", "density"],
+        ["builtin.toolbar.issueDisplay", "view", "issueDisplay"],
+        ["builtin.toolbar.detail", "view", "detail"],
+        ["builtin.toolbar.discard", "save", "discard"],
+        // 足した部品は、標準の部品のあとに並ぶ（画面では、「状態で絞り込む」のまとまりの、設定の filters のボタンのあと）。
+        ["labeljson.languageFilter", "rowStates", "（プラグインのモジュール）"],
+      ]);
+      expect(info.ui).toEqual({ hidden: [] });
+      expect(info.warnings).toEqual([]);
+    });
+
+    it("設定の favorites の、絞り込みと集計のお気に入りを返す。ツールバーに出すものには印が付く", async () => {
+      const info = await ws.info();
+      expect(info.favorites.map((f) => [f.id, f.label, f.view ?? "grid", f.toolbar === true])).toEqual([
+        ["untranslated", "未翻訳", "grid", true],
+        ["koreanReviewPending", "韓国語: レビュー待ちで逆翻訳が必要", "grid", false],
+        ["progress", "言語ごとの進み具合", "summary", true],
+        ["byStatus", "ステータスごとの行数", "summary", false],
+      ]);
+    });
+
+    it("設定の toolbar で選んだ、プラグインの部品「言語を選んで絞り込む」を、options と一緒に返し、モジュールを配る", async () => {
+      const info = await ws.info();
+      const items = info.toolbarItems.filter((t) => t.component === undefined);
+      expect(items.map((t) => [t.id, t.label, t.pluginName, t.options])).toEqual([
+        ["labeljson.languageFilter", "言語を選んで絞り込む", "labeljson", { label: "未翻訳の言語", where: "text@{language} is empty" }],
+      ]);
+      const mod = await ws.rendererModule("labeljson.languageFilter", "toolbar");
+      expect(mod?.hash).toMatch(/^[0-9a-f]{64}$/);
+      expect(mod?.hash).toBe(items[0]!.hash);
+      expect(mod?.source).toContain("export default");
+      // 部品が作る条件式（{language} を言語の ID に置き換えたもの）で、その言語の未翻訳の行を絞り込める。
+      const moduleUrl = pathToFileURL(join(SAMPLE, "loc-studio-plugins", "labeljson", "web", "language-filter.js")).href;
+      const { whereFor } = (await import(moduleUrl)) as { whereFor(template: string, language: string): string };
+      const where = whereFor(String(items[0]!.options["where"]), "Korean");
+      expect(where).toBe("text@Korean is empty");
+      expect((await ws.rows({ resourceId: CH1, languages: ["Korean"], offset: 0, limit: 100, where })).rows.map((r) => r.key)).toEqual(["SHOP_WELCOME"]);
+    });
+  });
+
   describe("LLM の判定（原文と訳文を比べさせる）", () => {
     /** 判定の列を、プロジェクト全体で生成し、終わるまで待つ。 */
     const judgeAll = async (): Promise<{ total: number; cached: number; toRun: number }> => {
@@ -589,8 +760,15 @@ describe("サンプルプロジェクト label-json", () => {
 
     it("ステータスの名前と種類は、プロジェクト設定だけで変えられる（列の type.enum、フックの options、プラグインの設定。プラグインのコードは変えない）", async () => {
       // 5 種類のステータスにする。訳文を保存したときは「翻訳済み」、チェックが済んだら「チェック済み」（進捗に数える）。
-      const config = JSON.parse(await tp.read("loc-studio.project.json")) as { columns: { id: string }[] };
+      const config = JSON.parse(await tp.read("loc-studio.project.json")) as { columns: { id: string }[]; favorites: { id: string; where?: string; summary?: { counts?: { label: string; where: string }[] } }[] };
+      // ステータスの値を書いているお気に入り（条件式と、集計の数える条件）も、設定で新しい値に書き換える。
+      const renamed = (where: string): string => where.replace("in-review", "translated").replace("approved", "checked");
       await tp.patchConfig({
+        favorites: config.favorites.map((f) => ({
+          ...f,
+          ...(f.where !== undefined ? { where: renamed(f.where) } : {}),
+          ...(f.summary?.counts ? { summary: { ...f.summary, counts: f.summary.counts.map((c) => ({ ...c, where: renamed(c.where) })) } } : {}),
+        })),
         columns: config.columns.map((c) =>
           c.id !== "status"
             ? c
@@ -616,6 +794,8 @@ describe("サンプルプロジェクト label-json", () => {
       ws = await tp.open();
       const info = await ws.info();
       expect(info.warnings).toEqual([]);
+      // お気に入りの条件式も、新しい値で使える。
+      expect(info.favorites.map((f) => f.id)).toEqual(["untranslated", "koreanReviewPending", "progress", "byStatus"]);
       const status = info.columns.find((c) => c.id === "status")!;
       expect(status.label).toBe("進行");
       expect((status.type as { enum: { value: string; label: string }[] }).enum.map((o) => `${o.value}=${o.label}`)).toEqual(["new=未着手", "translated=翻訳済み", "hold=保留", "ng=要修正", "checked=チェック済み"]);

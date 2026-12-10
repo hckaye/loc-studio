@@ -35,6 +35,8 @@ export const METHOD_CAPABILITIES = {
   search: "view",
   query: "view",
   exportQuery: "view",
+  summary: "view",
+  exportSummary: "view",
   tokens: "view",
   glossary: "view",
   settings: "view",

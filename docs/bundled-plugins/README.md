@@ -4,13 +4,14 @@ loc-studio には最初から登録されているプラグインが 2 つあり
 
 | プラグイン | パッケージ | 登録する実装 |
 | --- | --- | --- |
-| `@loc-studio/builtin` | `packages/builtin` | フォルダを走査するツリー、CSV / TSV フォーマット、本文記法 4 種（変数、printf、タグ、用語）、バリデータ 5 種、列ソース 2 種（共有 DB、レビュー）、列 5 種（キー、本文、進捗ステータス、レビュー、文字数）、用語ソース 1 種（ツリー外の CSV / TSV） |
+| `@loc-studio/builtin` | `packages/builtin` | フォルダを走査するツリー、CSV / TSV フォーマット、本文記法 4 種（変数、printf、タグ、用語）、バリデータ 5 種、列ソース 2 種（共有 DB、レビュー）、列 5 種（キー、本文、進捗ステータス、レビュー、文字数）、用語ソース 1 種（ツリー外の CSV / TSV）、標準のツールバーの部品 23 種（検索欄、列で絞り込む、行の高さなど） |
 | `@loc-studio/plugin-llm` | `packages/plugin-llm` | LLM（OpenAI 互換 API）を使う生成器 2 種（機械翻訳、翻訳の評価）、それを使う列 2 種、プロンプトや用語集の使い方などの設定 7 項目 |
 
-登録された実装のうち、実際に動作するのはプロジェクト設定の `use` で選択したものだけです。設定を書かなくても既定で使われるのは次の 3 つです。
+登録された実装のうち、実際に動作するのはプロジェクト設定の `use` で選択したものだけです。設定を書かなくても既定で使われるのは次の 4 つです。
 
 - 設定に `tree` がないプロジェクトでは、`builtin.globTree` でリソースを探索します。
 - 設定に `formats` がないプロジェクトでは、登録済みのすべてのフォーマット（同梱では `builtin.csv` と `builtin.tsv`）を拡張子で使い分けます。
+- 同梱の部品（`builtin.toolbar.*`）は、設定に何も書かなくても、標準の並びでツールバーに表示します。設定の `toolbar` には、消す部品（`hide`）と足す部品（`show`）だけを書きます。
 - 設定に `syntaxes` がないプロジェクトでは、登録済みのすべての記法（同梱では `builtin.braces`、`builtin.printf`、`builtin.tags`）を使用します。用語集を使う記法（`builtin.glossary`）は `syntaxes` に明記した場合のみ有効になります。
 
 バリデータ、進捗ステータス列とレビュー列、および LLM 生成器は、設定で選択するまで動作しません。
@@ -69,6 +70,11 @@ $ node apps/cli/dist/index.js plugins --project <プロジェクト>
     builtin.maxLength  <- @loc-studio/builtin [builtin]
     builtin.whitespace  <- @loc-studio/builtin [builtin]
     builtin.untranslated  <- @loc-studio/builtin [builtin]
+    ...
+  toolbar:
+    builtin.toolbar.search  <- @loc-studio/builtin [builtin]
+    builtin.toolbar.scope  <- @loc-studio/builtin [builtin]
+    builtin.toolbar.query  <- @loc-studio/builtin [builtin]
     ...
 ```
 

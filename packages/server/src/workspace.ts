@@ -37,6 +37,7 @@ import { forwardReview, postReview, reviews } from "./reviews.js";
 import { rowDetail, rows, stats, tree } from "./rows.js";
 import { search } from "./search.js";
 import { exportQuery, query } from "./query-api.js";
+import { exportSummary, summary } from "./summary-api.js";
 import { setUiState, uiState } from "./ui-state.js";
 import { currentCall, runWithCall } from "./call-context.js";
 import { maskUrl, openPostgres } from "./pg-store.js";
@@ -107,7 +108,7 @@ function makeOuter(holder: { impl: Workspace }, opts: WorkspaceOptions): Workspa
     restricted: { get: () => holder.impl.restricted },
   });
   ws.waitForJob = (id) => holder.impl.waitForJob(id);
-  ws.rendererModule = (id) => holder.impl.rendererModule(id);
+  ws.rendererModule = (id, kind) => holder.impl.rendererModule(id, kind);
   ws.withCall = (call, fn) => holder.impl.withCall(call, fn);
   ws.roles = () => holder.impl.roles();
   ws.redaction = () => holder.impl.redaction();
@@ -293,6 +294,8 @@ function makeWorkspace(ctx: WsContext, sensitive: { prefix: string; label: strin
     search: live(async (p) => search(ctx, p)),
     query: live(async (p) => query(ctx, p)),
     exportQuery: live(async (p) => exportQuery(ctx, p)),
+    summary: live(async (p) => summary(ctx, p)),
+    exportSummary: live(async (p) => exportSummary(ctx, p)),
     tokens: live(async (p) => tokens(ctx, p)),
     glossary: live(async (p) => glossary(ctx, p ?? {})),
     settings: live(async () => settings(ctx)),
@@ -346,7 +349,7 @@ function makeWorkspace(ctx: WsContext, sensitive: { prefix: string; label: strin
     }),
     roles: () => ctx.project.roles(),
     waitForJob: (id) => ctx.jobs.wait(id),
-    rendererModule: async (id) => (closed ? undefined : rendererModule(ctx, id)),
+    rendererModule: async (id, kind) => (closed ? undefined : rendererModule(ctx, id, kind)),
     async withCall(call, fn) {
       validateCall(call);
       const layers = {

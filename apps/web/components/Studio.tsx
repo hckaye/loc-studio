@@ -1,5 +1,6 @@
 "use client";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { ProjectFavorite } from "@loc-studio/sdk";
 import type { ActionInfo, CellInfo, JobInfo, ProjectInfo, RowInfo, SearchHit, TreeNodeInfo } from "@loc-studio/server";
 import { isRpcError, type ClientApi } from "@/lib/client/api";
 import { conflictCurrent, type ConflictCurrent } from "@/lib/client/conflict";
@@ -28,6 +29,10 @@ import { useRowPages, type RowQuery } from "@/components/grid/useRowPages";
 import { ResourceTree } from "@/components/ResourceTree";
 import { Toolbar } from "@/components/Toolbar";
 import { ColumnsMenu, FavoritesMenu, QueryPanel } from "@/components/FindBar";
+import { FavoriteShortcuts, FavoritesPane } from "@/components/Favorites";
+import { SummaryView } from "@/components/SummaryView";
+import { ToolbarPluginItem } from "@/components/ToolbarPlugins";
+import { favoriteActive, favoriteItems, normalizeSummary, toolbarHas, uiHidden, type FavoriteItem, type StudioView, type UiPartId } from "@/lib/client/ui-parts";
 import { MatchActions } from "@/components/MatchActions";
 import { SearchView } from "@/components/SearchView";
 import { EditModal } from "@/components/EditModal";
@@ -45,7 +50,7 @@ import type { DialogSizeStore } from "@/lib/client/dialog-size";
 import { applyTheme } from "@/components/theme";
 import { SaveConflictsDialog, type SaveConflict } from "@/components/SaveConflictsDialog";
 import { PluginTrustDialog } from "@/components/PluginTrustDialog";
-import { defaultRendererLoader, RendererProvider, type RendererLoader } from "@/components/grid/renderers";
+import { defaultRendererLoader, defaultToolbarLoader, RendererProvider, type RendererLoader, type ToolbarLoader } from "@/components/grid/renderers";
 import { UserMenu } from "@/components/web/UserMenu";
 import { canEdit, canRun, canRunAction, canStructure, roleLabel } from "@/lib/client/permissions";
 import { StructureDialog, type StructureRequest } from "@/components/StructureDialog";
@@ -75,6 +80,8 @@ export interface StudioProps {
   web?: WebSession;
   /** 独自描画のモジュールの読み込み（テストで差し替える）。 */
   rendererLoader?: RendererLoader;
+  /** ツールバーの部品のモジュールの読み込み（テストで差し替える）。 */
+  toolbarLoader?: ToolbarLoader;
   /** 読み直した info が制限された状態（コードの設定が変わった）になったとき。 */
   onRestricted?(): void;
   /** 設定ファイルを信頼して開いた直後。続けて出るコードの確認に、その旨を出す。 */
@@ -109,7 +116,7 @@ function totalUnsaved(nodes: TreeNodeInfo[]): number {
 
 type Conflict = { row: RowInfo; gc: GridColumn; mine: unknown; current: ConflictCurrent | undefined };
 
-export function Studio({ api, project, initialInfo, onCloseProject, web, rendererLoader, onRestricted, trustContinued, onReady, resumeToken }: StudioProps) {
+export function Studio({ api, project, initialInfo, onCloseProject, web, rendererLoader, toolbarLoader, onRestricted, trustContinued, onReady, resumeToken }: StudioProps) {
   const [info, setInfo] = useState<ProjectInfo>(initialInfo);
   // プラグインの再読み込みなどで、コードの設定を信頼し直す必要が出たら、確認の画面に戻す
   useEffect(() => {
@@ -118,6 +125,7 @@ export function Studio({ api, project, initialInfo, onCloseProject, web, rendere
   const mode = web ? ("web" as const) : ("local" as const);
   const studio = useMemo(() => ({ api, project, info, setInfo, mode }), [api, project, info, mode]);
   const loader = useMemo(() => rendererLoader ?? defaultRendererLoader(project), [rendererLoader, project]);
+  const toolbarModules = useMemo(() => toolbarLoader ?? defaultToolbarLoader(project), [toolbarLoader, project]);
   // 画面の状態（前回開いていたリソース、絞り込み、列の表示など）を、サーバー側から読んでから表を出す。
   // 読めなければ（保存したことがない、古いサーバーなど）、ブラウザに覚えていたものを使う。
   const [initialPrefs, setInitialPrefs] = useState<GridPrefs | undefined>(undefined);
@@ -147,7 +155,7 @@ export function Studio({ api, project, initialInfo, onCloseProject, web, rendere
   }
   return (
     <StudioProvider value={studio}>
-      <RendererProvider loader={loader} renderers={info.renderers ?? []}>
+      <RendererProvider loader={loader} toolbarLoader={toolbarModules} renderers={info.renderers ?? []}>
         <StudioInner
           api={api}
           project={project}
@@ -224,9 +232,12 @@ function StudioInner({
   }, [prefs.visibleLanguages, langIds]);
   const pins = useMemo(() => (prefs.pinnedLanguages ?? initialPins(info)).filter((id) => langIds.includes(id)), [prefs.pinnedLanguages, info, langIds]);
   const partialPins = useMemo(() => prefs.partialPins ?? initialPartialPins(info), [prefs.partialPins, info]);
-  const density = densityOf(prefs.density);
-  const issueDisplay = issueDisplayOf(prefs.issueDisplay);
-  const showDetail = prefs.showDetail ?? false;
+  // プロジェクトの設定（ui.hide）で隠した、ツールバーのほかの部品（ツリー、上下のバー、お気に入りのパネル）。
+  const hide = useCallback((id: UiPartId) => uiHidden(info, id), [info]);
+  // 切り替えの部品をツールバーに並べていないときは、前に選んだ見え方が残っていても、既定に戻す（戻す手段がないため）。
+  const density = toolbarHas(info, "density") ? densityOf(prefs.density) : densityOf(undefined);
+  const issueDisplay = toolbarHas(info, "issueDisplay") ? issueDisplayOf(prefs.issueDisplay) : issueDisplayOf(undefined);
+  const showDetail = toolbarHas(info, "detail") && (prefs.showDetail ?? false);
   const widths = useMemo(() => prefs.widths ?? {}, [prefs.widths]);
   const [viewportWidth, setViewportWidth] = useState(0);
 
@@ -275,8 +286,10 @@ function StudioInner({
 
   // ---- 行
   const [filters, setFilters] = useState<ToolbarFilters>(() => normalizeFilters(lastRef.current.filters));
-  // 表（リソース 1 つ）か、検索結果の表示（プロジェクト全体の結果）か。
-  const [view, setView] = useState<"grid" | "search">(lastRef.current.view === "search" ? "search" : "grid");
+  // 表（リソース 1 つ）か、検索結果の表示（プロジェクト全体の結果）か、集計（プロジェクト全体の数）か。
+  const [view, setView] = useState<StudioView>(lastRef.current.view === "search" || lastRef.current.view === "summary" ? lastRef.current.view : "grid");
+  // 集計の画面の定義（言語ごとに集計するか、区切りの欄、数える条件）。
+  const [summary, setSummary] = useState(() => normalizeSummary(lastRef.current.summary));
   const [groupBy, setGroupBy] = useState<string[]>(() => (Array.isArray(lastRef.current.groupBy) ? lastRef.current.groupBy.filter((g) => typeof g === "string").slice(0, 2) : []));
   // 並べ替え。リソースを切り替えたら、リソースの中の順に戻す（最初に開いたリソースでは、前回の並べ替えを保つ）。
   const [sort, setSort] = useState<SortState | null>(() => {
@@ -369,11 +382,12 @@ function StudioInner({
       sort,
       view,
       groupBy,
+      summary,
       ...(treeView ? { tree: treeView } : {}),
       scroll: { resourceId, top: scrollPosRef.current.top, left: scrollPosRef.current.left, row: selection.row, col: selection.col },
     };
     setPrefs((p) => ({ ...p, last }));
-  }, [resourceId, filters, sort, view, groupBy, selection.row, selection.col, scrollTick, treeView]);
+  }, [resourceId, filters, sort, view, groupBy, summary, selection.row, selection.col, scrollTick, treeView]);
   const gridRef = useRef<GridHandle>(null);
   const searchRef = useRef<HTMLInputElement>(null);
 
@@ -444,8 +458,10 @@ function StudioInner({
   const [problemsOpen, setProblemsOpen] = useState(false);
   // 開いているファイルの検証の結果の数（下のバーに出す）。統計を読み直すときに、合わせて読み直す。
   const [resourceIssues, setResourceIssues] = useState<{ resourceId: string; error: number; warning: number; info: number } | null>(null);
+  const showResourceIssues = !hide("status.resourceIssues");
   useEffect(() => {
-    if (!resourceId) return;
+    // 下のバーに出さないプロジェクトでは、そのための集計を読まない。
+    if (!resourceId || !showResourceIssues) return;
     let cancelled = false;
     api
       .stats({ resourceIds: [resourceId] })
@@ -459,7 +475,7 @@ function StudioInner({
     return () => {
       cancelled = true;
     };
-  }, [api, resourceId, statsToken]);
+  }, [api, resourceId, statsToken, showResourceIssues]);
   const [generate, setGenerate] = useState<GenerateRequest | null>(null);
   const [saveConflicts, setSaveConflicts] = useState<SaveConflict[] | null>(null);
   const [confirmDiscardAll, setConfirmDiscardAll] = useState(false);
@@ -843,20 +859,32 @@ function StudioInner({
   // ---- お気に入りの条件（この PC に保存）
   const favorites = useMemo(() => prefs.favorites ?? [], [prefs.favorites]);
   const saveFavorite = useCallback(
-    (name: string, includeColumns: boolean) => {
-      const favorite: Favorite = { id: name, name, filters, sort, view, groupBy, ...(includeColumns ? { columns: { hidden: hiddenColumns, languages: visibleLanguages } } : {}) };
+    (name: string, includeColumns: boolean, toolbar: boolean) => {
+      const favorite: Favorite = {
+        id: name,
+        name,
+        filters,
+        sort,
+        view,
+        groupBy,
+        // 集計の画面で保存したら、集計の定義も覚える。
+        ...(view === "summary" ? { summary } : {}),
+        ...(toolbar ? { toolbar: true } : {}),
+        ...(includeColumns ? { columns: { hidden: hiddenColumns, languages: visibleLanguages } } : {}),
+      };
       // 同じ名前があれば置き換える。
       updatePrefs({ favorites: [...favorites.filter((f) => f.name !== name), favorite] });
       push("success", `お気に入り「${name}」を保存しました`);
     },
-    [filters, sort, view, groupBy, hiddenColumns, visibleLanguages, favorites, updatePrefs, push],
+    [filters, sort, view, groupBy, summary, hiddenColumns, visibleLanguages, favorites, updatePrefs, push],
   );
   const applyFavorite = useCallback(
     (f: Favorite) => {
       setFilters(normalizeFilters(f.filters));
       setSort(f.sort && typeof f.sort.cellId === "string" ? f.sort : null);
-      setView(f.view === "search" ? "search" : "grid");
+      setView(f.view === "search" || f.view === "summary" ? f.view : "grid");
       setGroupBy(Array.isArray(f.groupBy) ? f.groupBy.slice(0, 2) : []);
+      if (f.view === "summary") setSummary(normalizeSummary(f.summary));
       if (f.columns) {
         const languages = f.columns.languages.filter((l) => langIds.includes(l));
         updatePrefs({ hiddenColumns: f.columns.hidden, ...(languages.length > 0 ? { visibleLanguages: languages } : {}) });
@@ -864,6 +892,45 @@ function StudioInner({
     },
     [langIds, updatePrefs],
   );
+  // ---- プロジェクトのお気に入り（設定の favorites）と、ツールバーのボタン、ツリーの上のパネル
+  /**
+   * プロジェクトのお気に入りを当てる。決めるのは、条件式と画面（集計なら集計の定義）と、表示する言語。
+   * 列の値や行の状態の絞り込みは、そのまま残す（お気に入りの条件に、列の値の絞り込みを重ねられるように）。
+   */
+  const applyProjectFavorite = useCallback(
+    (f: ProjectFavorite) => {
+      setFilters((cur) => ({ ...cur, where: f.where ?? "", builder: null }));
+      const next = f.view ?? "grid";
+      setView(next);
+      if (next === "summary") setSummary(normalizeSummary(f.summary));
+      const languages = (f.languages ?? []).filter((l) => langIds.includes(l));
+      if (languages.length > 0) updatePrefs({ visibleLanguages: languages });
+    },
+    [langIds, updatePrefs],
+  );
+  const allFavorites = useMemo(() => favoriteItems(info.favorites, favorites), [info.favorites, favorites]);
+  const activeFavorites = useMemo(() => {
+    const state = { filters, view, summary, visibleLanguages };
+    return new Set(allFavorites.filter((item) => favoriteActive(item, state)).map((item) => item.key));
+  }, [allFavorites, filters, view, summary, visibleLanguages]);
+  /** ツールバーのボタンと、パネルの項目を押した。効いていなければ当て、効いていれば解除する（表に戻る）。 */
+  const toggleFavorite = useCallback(
+    (item: FavoriteItem) => {
+      if (!activeFavorites.has(item.key)) {
+        if (item.project) applyProjectFavorite(item.project);
+        else if (item.local) applyFavorite(item.local);
+        return;
+      }
+      // プロジェクトのお気に入りは条件式だけを外す。この PC のお気に入りは、覚えた絞り込みの全体を外す。
+      if (item.project) setFilters((cur) => ({ ...cur, where: "", builder: null }));
+      else setFilters((cur) => ({ ...EMPTY_FILTERS, issueLevel: cur.issueLevel }));
+      setView("grid");
+    },
+    [activeFavorites, applyProjectFavorite, applyFavorite],
+  );
+  const toolbarFavorites = useMemo(() => allFavorites.filter((item) => item.toolbar), [allFavorites]);
+  // お気に入りのパネルは、プロジェクトのお気に入りがあれば、はじめから出す（利用者が閉じたら、閉じたまま）。
+  const showFavoritesPane = !hide("sidebar.favorites") && allFavorites.length > 0 && (prefs.showFavorites ?? (info.favorites ?? []).length > 0);
   /** 条件式をサーバーで確かめる（リソースは読まない）。正しければ null。 */
   const validateWhere = useCallback(
     async (where: string): Promise<string | null> => {
@@ -983,9 +1050,11 @@ function StudioInner({
           すべて保存{unsavedTotal > 0 ? `（${unsavedTotal}）` : ""}
         </button>
         <JobsIndicator jobs={jobs.jobs} active={jobs.active} onCancel={(id) => void jobs.cancel(id)} onOpenChange={onJobsOpen} />
-        <button type="button" className="btn small topbar-btn" onClick={() => setPluginsOpen(true)}>
-          プラグイン{info.pluginErrors.length > 0 && <span className="count-badge err">{info.pluginErrors.length}</span>}
-        </button>
+        {!hide("topbar.plugins") && (
+          <button type="button" className="btn small topbar-btn" onClick={() => setPluginsOpen(true)}>
+            プラグイン{info.pluginErrors.length > 0 && <span className="count-badge err">{info.pluginErrors.length}</span>}
+          </button>
+        )}
         <button type="button" className="btn small topbar-btn" aria-label="設定" title="プロジェクト設定・ローカル設定を開く" onClick={() => setSettingsOpen(true)}>
           <span aria-hidden="true">⚙</span> 設定
         </button>
@@ -1001,6 +1070,8 @@ function StudioInner({
         </div>
       )}
       <div className="main">
+        <div className="sidebar">
+        {showFavoritesPane && <FavoritesPane items={allFavorites} active={activeFavorites} onToggle={toggleFavorite} onHide={() => updatePrefs({ showFavorites: false })} />}
         <ResourceTree
           nodes={tree}
           selected={resourceId}
@@ -1010,9 +1081,10 @@ function StudioInner({
           initialView={lastRef.current.tree}
           onViewChange={setTreeView}
           onError={(err) => reportError(err, "進捗の読み込み")}
-          onCreate={() => setStructure({ kind: "resource", ...(resourceId ? { near: resourceId } : {}) })}
+          {...(hide("tree.create") ? {} : { onCreate: () => setStructure({ kind: "resource", ...(resourceId ? { near: resourceId } : {}) }) })}
           createDisabledReason={canStructure(info).reason}
         />
+        </div>
         <section className="content" aria-label="表">
           <Toolbar
             columns={info.columns}
@@ -1031,24 +1103,10 @@ function StudioInner({
             showDetail={showDetail}
             onToggleDetail={() => updatePrefs({ showDetail: !showDetail })}
             searchRef={searchRef}
-            scope={view === "search" ? "project" : "resource"}
+            scope={view === "grid" ? "resource" : "project"}
             onScope={(scope) => setView(scope === "project" ? "search" : "grid")}
             fileActions={fileActions}
             onFileAction={(a) => void runAction(a, [])}
-            matchActions={
-              resourceId && view === "grid" ? (
-                <MatchActions
-                  filter={rowFilter}
-                  languages={visibleLanguages}
-                  targets={[{ resourceId, path: resourceNames.get(resourceId) ?? resourceId }]}
-                  rows={rows.total}
-                  scope="このリソース"
-                  allowProject
-                  onDone={refreshAll}
-                  onJob={jobs.track}
-                />
-              ) : undefined
-            }
             onReload={() => void reload()}
             undo={{
               ...(undoStacks.undo.length > 0 ? { undoLabel: undoStacks.undo[undoStacks.undo.length - 1]!.label } : {}),
@@ -1072,19 +1130,52 @@ function StudioInner({
             structureDisabledReason={canStructure(info).reason}
             editDisabledReason={canEdit(info).reason}
             runDisabledReason={canRun(info).reason}
-            findControls={
-              <>
+            items={info.toolbarItems}
+            slots={{
+              query: (
                 <QueryPanel info={info} where={filters.where} builder={filters.builder} onApply={(where, builder) => setFilters((f) => ({ ...f, where, builder }))} validate={validateWhere} />
+              ),
+              summary: (
+                <button
+                  type="button"
+                  className={`btn small toggle${view === "summary" ? " on" : ""}`}
+                  aria-pressed={view === "summary"}
+                  title="条件に一致する行を、プロジェクト全体で集計する（言語ごと、列の値ごとの行数と、条件ごとの数。CSV に保存可）"
+                  onClick={() => setView(view === "summary" ? "grid" : "summary")}
+                >
+                  集計
+                </button>
+              ),
+              favorites: (
                 <FavoritesMenu
                   favorites={favorites}
                   onApply={applyFavorite}
                   onSave={saveFavorite}
                   onDelete={(id) => updatePrefs({ favorites: favorites.filter((f) => f.id !== id) })}
+                  projectFavorites={info.favorites ?? []}
+                  onApplyProject={applyProjectFavorite}
+                  {...(!toolbarHas(info, "shortcuts") ? {} : { onToolbar: (id: string, toolbar: boolean) => updatePrefs({ favorites: favorites.map((f) => (f.id === id ? { ...f, toolbar } : f)) }) })}
+                  {...(hide("sidebar.favorites") ? {} : { pane: { shown: showFavoritesPane, onToggle: (shown: boolean) => updatePrefs({ showFavorites: shown }) } })}
                 />
-              </>
-            }
-            viewControls={
-              <>
+              ),
+              ...(toolbarFavorites.length === 0 ? {} : { shortcuts: <FavoriteShortcuts items={toolbarFavorites} active={activeFavorites} onToggle={toggleFavorite} /> }),
+              ...(resourceId && view === "grid"
+                ? {
+                    bulkActions: (
+                      <MatchActions
+                        filter={rowFilter}
+                        languages={visibleLanguages}
+                        targets={[{ resourceId, path: resourceNames.get(resourceId) ?? resourceId }]}
+                        rows={rows.total}
+                        scope="このリソース"
+                        allowProject
+                        onDone={refreshAll}
+                        onJob={jobs.track}
+                      />
+                    ),
+                  }
+                : {}),
+              columns: (
                 <ColumnsMenu
                   columns={info.columns}
                   hidden={hiddenColumns}
@@ -1097,8 +1188,29 @@ function StudioInner({
                     updatePrefs({ columnSets: next });
                   }}
                 />
-              </>
-            }
+              ),
+            }}
+            renderPluginItem={(item) => (
+              <ToolbarPluginItem
+                item={item}
+                state={{
+                  resourceId,
+                  languages: info.languages.filter((l) => visibleLanguages.includes(l.id)).map((l) => ({ id: l.id, label: l.label })),
+                  view,
+                  where: filters.where,
+                  setWhere: (where) => setFilters((f) => ({ ...f, where, builder: null })),
+                  openSummary: (def) => {
+                    setSummary(normalizeSummary(def));
+                    setView("summary");
+                  },
+                  runAction: (actionId) => {
+                    const action = fileActions.find((a) => a.id === actionId);
+                    if (action) void runAction(action, []);
+                    else push("warning", `ツールバーの部品が実行しようとしたアクション "${actionId}" は、リソース全体が対象のアクション（設定の actions）にありません。`);
+                  },
+                }}
+              />
+            )}
           />
           {multi && resourceId && view === "grid" && (
             <BulkBar
@@ -1143,6 +1255,8 @@ function StudioInner({
                 onJob={jobs.track}
                 onClose={() => setView("grid")}
               />
+            ) : view === "summary" ? (
+              <SummaryView filter={rowFilter} languages={visibleLanguages} summary={summary} onSummary={setSummary} refreshToken={statsToken} onClose={() => setView("grid")} />
             ) : resourceId ? (
               <Grid
                 key={resourceId}
@@ -1229,10 +1343,12 @@ function StudioInner({
             固定を一時解除: {layout.autoUnpinned.map((id) => info.languages.find((l) => l.id === id)?.label ?? id).join("、")}
           </span>
         )}
-        <span title={info.storage.path} className={info.storage.shared ? "badge warn" : "badge"}>
-          {info.storage.shared ? "共有 DB" : "ローカル DB"}
-        </span>
-        {resourceId && resourceIssues?.resourceId === resourceId && (
+        {!hide("status.storage") && (
+          <span title={info.storage.path} className={info.storage.shared ? "badge warn" : "badge"}>
+            {info.storage.shared ? "共有 DB" : "ローカル DB"}
+          </span>
+        )}
+        {showResourceIssues && resourceId && resourceIssues?.resourceId === resourceId && (
           <button
             type="button"
             className={`btn small ghost${resourceIssues.error ? " err" : resourceIssues.warning ? " warn" : ""}`}

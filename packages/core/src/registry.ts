@@ -10,6 +10,7 @@ import type {
   ProgressCalculator,
   RowFilterDef,
   TextSyntax,
+  ToolbarItem,
   TreeProvider,
   Validator,
   WorkflowHook,
@@ -31,6 +32,7 @@ export interface ExtensionTypeMap {
   glossary: GlossaryProvider;
   progress: ProgressCalculator;
   filter: RowFilterDef;
+  toolbar: ToolbarItem;
 }
 
 /** 種類と、Plugin のどの欄に並ぶかの対応。 */
@@ -48,6 +50,7 @@ export const EXTENSION_FIELDS = {
   glossary: "glossaries",
   progress: "progress",
   filter: "filters",
+  toolbar: "toolbarItems",
 } as const satisfies Record<ExtensionKind, keyof Plugin>;
 
 export const EXTENSION_KINDS = Object.keys(EXTENSION_FIELDS) as ExtensionKind[];

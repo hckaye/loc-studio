@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { EMPTY_FILTERS, isFiltering, normalizeFilters, toRowFilter } from "@/lib/client/filters";
-import { applySuggestion, builderToText, conditionToText, defaultCondition, describeCondition, opsFor, queryFields, quoteValue, suggest } from "@/lib/client/query-text";
+import { ROW_LANGUAGE, applySuggestion, builderToText, conditionToText, defaultCondition, describeCondition, opsFor, queryFields, quoteValue, suggest } from "@/lib/client/query-text";
 import { makeInfo } from "@/test/fixtures";
 
 const info = makeInfo();
@@ -117,7 +117,74 @@ describe("組み立てた条件から式を作る", () => {
   });
 });
 
+describe("言語を付けない条件（言語ごとの集計の、数える条件）", () => {
+  it("言語に ROW_LANGUAGE を選んだ条件は、言語ごとの欄を、言語を付けずに式にする。文にするときも、言語を添えない", () => {
+    const empty = { field: "text", language: ROW_LANGUAGE, op: "notEmpty", value: "" };
+    expect(conditionToText(empty, fields)).toBe("text is not empty");
+    expect(describeCondition(empty, fields, info)).toBe("本文が空でない");
+    const done = { field: "status", language: ROW_LANGUAGE, op: "eq", value: "done" };
+    expect(conditionToText(done, fields)).toBe("status = done");
+    expect(describeCondition(done, fields, info)).toBe("状態が次と同じ「完了」");
+    expect(builderToText({ join: "and", conditions: [empty, { field: "status", language: "ja", op: "eq", value: "done" }, { field: "stale", language: ROW_LANGUAGE, op: "no", value: "" }] }, fields)).toBe(
+      "text is not empty and status@ja = done and (not stale)",
+    );
+    // 新しい条件の初期値に渡すと、その言語になる。行に 1 つの欄では、言語は付かない。
+    expect(defaultCondition(field("text"), ROW_LANGUAGE)).toEqual({ field: "text", language: ROW_LANGUAGE, op: "contains", value: "" });
+    expect(defaultCondition(field("note"), ROW_LANGUAGE)).toEqual({ field: "note", language: "", op: "contains", value: "" });
+  });
+
+  it("補完は、言語ごとの欄を、言語を付けない書き方と、言語を指定する書き方の両方で出す", () => {
+    const items = suggest("", 0, fields, info, { rowLanguage: true }).items;
+    expect(items.map((i) => i.label)).toEqual([
+      "key",
+      "note",
+      "text",
+      "text@",
+      "status",
+      "status@",
+      "review",
+      "review@",
+      "maxLen",
+      "back",
+      "back@",
+      "resource",
+      "issues",
+      "issues@",
+      "issueCode",
+      "issueCode@",
+      "stale",
+      "stale@",
+      "unsaved",
+      "unsaved@",
+      "not",
+      "(",
+    ]);
+    expect(items.find((i) => i.label === "status")).toEqual({ label: "status", detail: "状態（集計する言語）", insert: "status " });
+    expect(items.find((i) => i.label === "status@")).toEqual({ label: "status@", detail: "状態（言語を指定）", insert: "status@" });
+    // 言語を付けない欄のあとも、その欄の比べ方と値が出る。
+    expect(suggest("status ", 7, fields, info, { rowLanguage: true }).items.slice(0, 2).map((i) => i.label)).toEqual(["=", "!="]);
+    expect(suggest("status = ", 9, fields, info, { rowLanguage: true }).items.map((i) => i.label)).toEqual(["todo", "done"]);
+  });
+});
+
 describe("式の補完", () => {
+  it("条件を書き終えた場所では、and / or を出すが、選んだ状態にはしない（Enter で式を確定できる）。書いている途中は、選んだ状態にする", () => {
+    expect(suggest("status@ja = done ", 17, fields, info)).toEqual({
+      from: 17,
+      to: 17,
+      items: [
+        { label: "and", detail: "かつ", insert: "and " },
+        { label: "or", detail: "または", insert: "or " },
+      ],
+      passive: true,
+    });
+    expect(suggest("text@en is empty ", 17, fields, info).passive).toBe(true);
+    expect(suggest("status@ja = done a", 18, fields, info)).toEqual({ from: 17, to: 18, items: [{ label: "and", detail: "かつ", insert: "and " }] });
+    expect(suggest("", 0, fields, info).passive).toBeUndefined();
+    expect(suggest("status@ja ", 10, fields, info).passive).toBeUndefined();
+    expect(suggest("status@ja = ", 12, fields, info).passive).toBeUndefined();
+  });
+
   it("欄を書く場所では、欄を出す。言語ごとの欄は「@」まで入れて、続けて言語を選ばせる", () => {
     const items = suggest("", 0, fields, info).items;
     expect(items.map((i) => i.label)).toEqual(["key", "note", "text@", "status@", "review@", "maxLen", "back@", "resource", "issues@", "issueCode@", "stale@", "unsaved@", "not", "("]);

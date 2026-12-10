@@ -54,6 +54,12 @@ export interface CliOptions {
   params?: Record<string, string>;
   /** query: 集計の区切り（欄）。 */
   groupBy?: string[];
+  /** query: 数える条件（--count 見出し=式）。指定すると、集計の表を出力する。 */
+  counts?: { label: string; where: string }[];
+  /** query: 計算列（--calc 見出し=計算式、--percent 見出し=計算式）。指定すると、集計の表を出力する。 */
+  calcs?: { label: string; expr: string; format?: "percent" }[];
+  /** query: 言語ごとに集計する（集計の表を出力する）。 */
+  perLanguage: boolean;
   /** query: 出力するセル（セルの ID）。 */
   columns?: string[];
   /** query: csv / tsv で書き出す（省略時は、読むための表示）。 */
@@ -155,7 +161,7 @@ const COMMAND_OPTIONS: Record<string, string[]> = {
   generate: ["languages", "resources", "keys", "where", "batch-size", "dry-run", "force", "param", "user"],
   run: ["languages", "resources", "keys", "where", "batch-size", "column", "user"],
   status: ["languages", "resources", "user"],
-  query: ["languages", "resources", "where", "group-by", "columns", "format", "out", "bom", "limit", "user"],
+  query: ["languages", "resources", "where", "group-by", "count", "calc", "percent", "per-language", "columns", "format", "out", "bom", "limit", "user"],
   glossary: ["languages", "find", "language", "user"],
   save: ["user"],
   set: ["resource", "keys", "user"],
@@ -207,6 +213,10 @@ export function parseCliArgs(argv: string[]): CliOptions {
         force: { type: "boolean" },
         param: { type: "string", multiple: true },
         "group-by": { type: "string" },
+        count: { type: "string", multiple: true },
+        calc: { type: "string", multiple: true },
+        percent: { type: "string", multiple: true },
+        "per-language": { type: "boolean" },
         columns: { type: "string" },
         format: { type: "string" },
         out: { type: "string" },
@@ -299,6 +309,7 @@ export function parseCliArgs(argv: string[]): CliOptions {
     noStatus: values["no-status"] === true,
     noReview: values["no-review"] === true,
     noValidators: values["no-validators"] === true,
+    perLanguage: values["per-language"] === true,
   };
   const list = (value: string): string[] => value.split(",").map((s) => s.trim()).filter((s) => s !== "");
   if (values.where !== undefined) options.where = values.where;
@@ -317,6 +328,22 @@ export function parseCliArgs(argv: string[]): CliOptions {
     options.batchSize = n;
   }
   if (values["group-by"] !== undefined) options.groupBy = list(values["group-by"]);
+  if (values.count !== undefined) {
+    options.counts = values.count.map((raw) => {
+      const at = raw.indexOf("=");
+      if (at <= 0 || raw.slice(at + 1).trim() === "") throw new UsageError(`--count は「見出し=条件式」の形で指定してください（例: --count "未翻訳=text@ko is empty"）: ${raw}`);
+      return { label: raw.slice(0, at).trim(), where: raw.slice(at + 1) };
+    });
+  }
+  if (values.calc !== undefined || values.percent !== undefined) {
+    const parse = (name: "calc" | "percent", raw: string): { label: string; expr: string; format?: "percent" } => {
+      const at = raw.indexOf("=");
+      if (at <= 0 || raw.slice(at + 1).trim() === "") throw new UsageError(`--${name} は「見出し=計算式」の形で指定してください（例: --${name} "翻訳率=翻訳済み / rows"）: ${raw}`);
+      return { label: raw.slice(0, at).trim(), expr: raw.slice(at + 1).trim(), ...(name === "percent" ? { format: "percent" as const } : {}) };
+    };
+    // 表の列は、--calc の列、--percent の列の順に並ぶ。
+    options.calcs = [...(values.calc ?? []).map((raw) => parse("calc", raw)), ...(values.percent ?? []).map((raw) => parse("percent", raw))];
+  }
   if (values.columns !== undefined) options.columns = list(values.columns);
   if (values.format !== undefined) {
     if (values.format !== "csv" && values.format !== "tsv") throw new UsageError(`--format には csv か tsv を指定してください: ${values.format}`);
@@ -333,6 +360,9 @@ export function parseCliArgs(argv: string[]): CliOptions {
   }
   if ((options.out !== undefined || options.bom) && options.format === undefined) throw new UsageError("--out と --bom は --format csv か --format tsv と一緒に指定してください。");
   if (options.format !== undefined && options.json) throw new UsageError("--format と --json は同時に指定できません。");
+  if ((options.counts !== undefined || options.calcs !== undefined || options.perLanguage) && (options.limit !== undefined || options.columns !== undefined)) {
+    throw new UsageError("--count、--calc、--percent、--per-language は集計の表を出力するので、行を出力する --limit と --columns とは同時に指定できません。");
+  }
   if (sub !== undefined) options.sub = sub;
   if (values["data-dir"] !== undefined) options.dataDir = values["data-dir"];
   if (values["server-config"] !== undefined) options.serverConfig = values["server-config"];
@@ -494,6 +524,13 @@ query のオプション:
   --resources <glob>      対象のリソース
   --languages <a,b>       対象の言語 ID（式の "@any" / "@all" と、出力する列の言語。省略時はすべての言語）
   --group-by <欄,欄>      集計の区切り（例: textStatus@ko、resource、issues@ko）。値ごとの行数と原文の量を出力する
+  --count <見出し=式>     条件に一致する行のうち、この式にも一致する行の数を、集計の表の列として出力する（複数指定できる。
+                          例: --count "未翻訳=text@ko is empty"）。指定すると、集計の表を出力する
+  --calc <見出し=計算式>  集計の表に、計算列を足す（複数指定できる）。計算式には、rows / characters / words、--count の見出し、
+                          ほかの計算列の見出し、+ - * / とかっこ、total(式)（合計の行の値）、subtotal(式)（先頭の列の値が同じ行を
+                          合わせた値）が書ける。例: --calc "残り=rows - 翻訳済み"
+  --percent <見出し=計算式>  --calc と同じ計算列を、百分率で出す（例: --percent "翻訳率=翻訳済み / rows"）。--calc の列のあとに並ぶ
+  --per-language          言語ごとに集計する（--languages の言語を 1 つずつ見る。式と --group-by の、言語を省いた列は、その言語の列になる）
   --limit <n>             表示する行数（既定: 0。件数と集計だけを出力する）
   --format <csv|tsv>      条件に一致する行（--group-by があれば集計）を CSV / TSV で出力する
   --columns <a,b>         出力するセルの ID（例: text@ja,text@ko,textStatus@ko。省略時は対象言語のすべての列）

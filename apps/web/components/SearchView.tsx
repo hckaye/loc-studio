@@ -35,10 +35,10 @@ export interface SearchViewProps {
   onClose(): void;
 }
 
-const BOM = "\uFEFF";
+export const BOM = "\uFEFF";
 
 /** 文字列をファイルとして保存させる。 */
-function download(name: string, text: string, type: string): void {
+export function download(name: string, text: string, type: string): void {
   const url = URL.createObjectURL(new Blob([text], { type }));
   const a = document.createElement("a");
   a.href = url;

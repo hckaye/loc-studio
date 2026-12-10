@@ -77,7 +77,7 @@ export interface ServerRuntime {
   /** RPC の 1 回の呼び出し。Web モードでは user の権限で呼ぶ。失敗も { error } で返す。 */
   handle(req: HandleRequest): Promise<RpcResponse>;
   /** 独自描画のモジュール（Web モードでは、そのプロジェクトを開ける利用者だけ）。 */
-  rendererModule(req: { projectId: string; id: string; user?: AuthUser }): Promise<{ source: string; hash: string; contentType: "text/javascript" } | undefined>;
+  rendererModule(req: { projectId: string; id: string; kind?: "renderer" | "toolbar"; user?: AuthUser }): Promise<{ source: string; hash: string; contentType: "text/javascript" } | undefined>;
   readonly admin: AdminApi;
   close(): Promise<void>;
 }
@@ -283,7 +283,7 @@ export async function openServerRuntime(opts: ServerRuntimeOptions): Promise<Ser
     async rendererModule(req) {
       try {
         await callFor(req.projectId, req.user);
-        return (await workspace(req.projectId)).rendererModule(req.id);
+        return (await workspace(req.projectId)).rendererModule(req.id, req.kind);
       } catch {
         return undefined;
       }

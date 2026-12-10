@@ -43,6 +43,7 @@ export const builtinPlugin: Plugin = {
 | `src/db-source.ts` | 列ソース `builtin.db`。`namespaceOption` | `db-source.test.ts` |
 | `src/review-source.ts` | 列ソース `builtin.reviews` | `review-source.test.ts` |
 | `src/default-columns.ts` | 列 5 つ | `default-columns.test.ts` |
+| `src/toolbar.ts` | 標準のツールバーの部品 23 個（`builtinToolbarItems`） | `toolbar.test.ts` |
 
 パッケージの外から使われている関数は、`listGlobTree`、`readGlobTreeFile`、`readDelimitedHeader` の 3 つです。新しいプロジェクトを作成する処理（`packages/server/src/new-project.ts`）が、作成前にフォルダ内の既存ファイルとその見出しを確認するために呼び出します。この 3 つの引数や動作を変更するときは、呼び出し側も確認します。
 
@@ -148,6 +149,14 @@ export const builtinPlugin: Plugin = {
 
 列定義のオブジェクトが 5 つあるだけです。`builtin.length` の `compute` は、`Array.from(text ?? "").length` でコードポイント数を返します。定義は設定で `use` されるたびにコアが複製するため、プロジェクトの上書きによってこのファイルのオブジェクトが書き換わることはありません。
 
+## toolbar.ts
+
+標準のツールバーの部品の登録（`builtinToolbarItems`）です。要素は `{ id, label, group, component }` で、関数はありません。配列の順が、標準の並び（設定に `toolbar` がないプロジェクトのツールバーの並びで、設定の `show` と `hide` の土台）になります。ID は、`builtin.toolbar.` に `component` を付けたものにします（設定の `hide` が、ID の前半でまとめて消せるようにするためです）。
+
+- `component` は、アプリに組み込みの部品の名前（SDK の `ToolbarComponentId`）です。中身は `apps/web/components/Toolbar.tsx` の `components` にあり、名前ごとに部品の中身を返します。`Record<ToolbarComponentId, …>` の型なので、名前を足して実装を書かないと、型の確認で失敗します。
+- 設定の `toolbar` の解決（標準の並び、`hide` で消す、`show` で足す・移す、`base`、`group` の上書き、同じ `component` の 2 回目の除外）は、コアの `resolveToolbarItems`（`packages/core/src/ui-config.ts`）です。
+- 切り替えの部品（行の高さ、検証表示、詳細）がツールバーに並んでいないときに、見え方を既定に戻す処理は、画面の `toolbarHas`（`apps/web/lib/client/ui-parts.ts`）と、それを使う `Studio.tsx` です。
+
 ## テスト
 
 ```sh
@@ -174,6 +183,7 @@ npm run test:perf                        # 時間の予算を見るテスト（c
 ## 変えるときに揃えるもの
 
 - **options を追加する、既定を変更する。** [settings.md](settings.md) の表と、[CONFIG.md](../../CONFIG.md) の同じ実装の表を更新します。フォーマットの options のうち、設定画面の「CSV / TSV 列マッピング」が編集するもの（`key`、`text`、`encoding`）を変更するときは、`apps/web/lib/client/config-edit.ts` とそのテストも更新します。
+- **ツールバーの部品を追加する。** SDK の `ToolbarComponentId` に名前を足し、コアの `TOOLBAR_COMPONENTS`、画面の実装（`Toolbar.tsx` の `components`）、このパッケージの `toolbar.ts`（ID は `builtin.toolbar.` に名前を付けたもの）、期待値を書き下したテスト（`toolbar.test.ts`、`packages/server/src/summary.test.ts`、画面のテストの `STANDARD_TOOLBAR`）、[settings.md](settings.md#ツールバーの部品) と [CONFIG.md](../../CONFIG.md#toolbar) の表と「標準の並び」を揃えます。足した部品は、設定に何も書いていないプロジェクトにも、`hide` と `show` だけを書いたプロジェクトにも並びます。並べる位置を変えるときは、`toolbar.ts` の配列の順を変えます（`base` を `"empty"` にしていないすべてのプロジェクトの並びが変わります）。
 - **実装を追加する。** `index.ts` の `builtinPlugin` に追加し、[README.md](../README.md) と [guide.md](guide.md) の一覧、[CONFIG.md](../../CONFIG.md) の同梱の表を更新します。`id` は `builtin.` で始めます。
 - **列の定義や選択肢の既定を変更する。** 期待値を書き下したテスト（`default-columns.test.ts`、`packages/server/src/new-project.test.ts`）を更新します。選択肢の値（`todo`、`ok` など）は、この既定を使っているプロジェクトの共有 DB に、セルの値や投稿の判定として記録されています。値を変更するときは、記録済みの値がどうなるかを先に確認します。
 - **バリデータの指摘が変わる修正をする。** `version` を上げます。`code` は、条件式の `issueCode`（[QUERY.md](../../QUERY.md#組み込みの欄)）と CLI の `validate` の集計にそのまま出力される値です。変更すると、利用者が書いた条件式が一致しなくなります。

@@ -37,21 +37,22 @@ interface Plan {
   sourceLanguage: LanguageDef | undefined;
 }
 
+/** 対象のリソース。省略時は、見えるすべてのリソース。見えないリソースや、ないリソースを名指ししたら not-found。 */
+export async function targetResources(ctx: WsContext, resourceIds: unknown): Promise<ResourceRef[]> {
+  if (resourceIds === undefined) return ctx.docs.allResources();
+  if (!Array.isArray(resourceIds)) throw new ApiError("invalid", "resourceIds は配列で指定してください。");
+  if (resourceIds.length > MAX_RESOURCES) throw new ApiError("invalid", `resourceIds は ${MAX_RESOURCES} 個までにしてください。`);
+  const resources: ResourceRef[] = [];
+  for (const id of new Set(resourceIds.map(String))) resources.push(await ctx.docs.resource(id));
+  return resources;
+}
+
 async function plan(ctx: WsContext, req: QueryRequest): Promise<Plan> {
   if (typeof req !== "object" || req === null) throw new ApiError("invalid", "query の引数がありません。");
   const languages = requireLanguages(ctx, req.languages);
   const filter = prepareFilter(ctx, req, languages);
 
-  let resources: ResourceRef[];
-  if (req.resourceIds !== undefined) {
-    if (!Array.isArray(req.resourceIds)) throw new ApiError("invalid", "resourceIds は配列で指定してください。");
-    if (req.resourceIds.length > MAX_RESOURCES) throw new ApiError("invalid", `resourceIds は ${MAX_RESOURCES} 個までにしてください。`);
-    resources = [];
-    // 見えないリソースや、ないリソースを名指ししたら、ここで not-found になる。
-    for (const id of new Set(req.resourceIds.map(String))) resources.push(await ctx.docs.resource(id));
-  } else {
-    resources = await ctx.docs.allResources();
-  }
+  const resources = await targetResources(ctx, req.resourceIds);
 
   const groupNeeds = emptyNeeds();
   let groupFields: GroupField[] = [];
@@ -83,27 +84,27 @@ async function plan(ctx: WsContext, req: QueryRequest): Promise<Plan> {
   return { filter, resources, groupFields, groupNeeds, cellIds, cellColumns, cellLanguages, sourceLanguage: ctx.project.languages.find((l) => l.basedOn === undefined) };
 }
 
-const volumeOf = (text: string): { characters: number; words: number } => ({
+export const volumeOf = (text: string): { characters: number; words: number } => ({
   characters: Array.from(text).length,
   words: text.split(/\s+/).filter((s) => s !== "").length,
 });
 
-const isEmpty = (v: unknown): boolean => v === undefined || v === null || v === "" || (Array.isArray(v) && v.length === 0);
+export const isEmptyGroupValue = (v: unknown): boolean => v === undefined || v === null || v === "" || (Array.isArray(v) && v.length === 0);
 
 /** 集計の区切りの値の表示名（選択式の列は選択肢の表示名）。 */
-function groupLabel(field: GroupField, value: unknown): string {
-  if (isEmpty(value)) return "（空）";
+export function groupLabel(field: Pick<GroupField, "column">, value: unknown): string {
+  if (isEmptyGroupValue(value)) return "（空）";
   const option = field.column ? enumOf(field.column)?.enum.find((o) => o.value === value) : undefined;
   if (option) return option.label ?? option.value;
   return Array.isArray(value) ? value.map((v) => cellValueText(v)).join(", ") : cellValueText(value);
 }
 
 /** 集計の並び順: 選択式の列は選択肢の順、issues は重さの順、そのほかは値の順。空は最後。 */
-function groupOrder(field: GroupField): (a: unknown, b: unknown) => number {
+export function groupOrder(field: Pick<GroupField, "column" | "kind">): (a: unknown, b: unknown) => number {
   const options = field.column ? enumOf(field.column)?.enum.map((o) => o.value) : field.kind === "issues" ? ["none", "info", "warning", "error"] : undefined;
   return (a, b) => {
-    const ea = isEmpty(a);
-    const eb = isEmpty(b);
+    const ea = isEmptyGroupValue(a);
+    const eb = isEmptyGroupValue(b);
     if (ea || eb) return ea === eb ? 0 : ea ? 1 : -1;
     if (options) {
       const ia = options.indexOf(String(a));
@@ -148,7 +149,7 @@ async function run(ctx: WsContext, p: Plan, offset: number, limit: number): Prom
         // 空の値（未設定、空文字）は、null の 1 つの組にまとめる。
         const values = p.groupFields.map((f) => {
           const v = f.read(row);
-          return isEmpty(v) ? null : v;
+          return isEmptyGroupValue(v) ? null : v;
         });
         const key = stableStringify(values);
         let g = groups.get(key);

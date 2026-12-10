@@ -295,6 +295,53 @@ describe("validatePluginShape", () => {
   });
 });
 
+
+describe("ツールバーの部品（toolbarItems）の形", () => {
+  it("ツールバーの部品には label と、module か component のどちらか一方が要る。module はプラグインのフォルダの中の相対パスにする", () => {
+    expect(validatePluginShape({ name: "ok", toolbarItems: [{ id: "t", label: "部品", module: "web/item.js" }] })).toEqual([]);
+    const problems = validatePluginShape({
+      name: "bad",
+      toolbarItems: [{ id: "a", module: "web/item.js" }, { id: "b", label: "部品" }, { id: "c", label: "外", module: "../outside.js" }, { id: "d", label: "URL", module: "https://example.com/item.js" }],
+    });
+    expect(problems).toEqual([
+      'toolbarItems[0]（"a"） の label は文字列にしてください。',
+      'toolbarItems[1]（"b"） には、module（プラグインのブラウザ用モジュール）か component（アプリに組み込みの部品の名前）のどちらかを書いてください。',
+      'toolbarItems[2]（"c"） の module "../outside.js" は使えません: プラグインのフォルダの外を指しています。',
+      'toolbarItems[3]（"d"） の module "https://example.com/item.js" は使えません: URL は使えません（プラグインのフォルダからの相対パスにしてください）。',
+    ]);
+    expect(validatePluginShape({ name: "bad", toolbarItems: {} })).toEqual(["toolbarItems は配列にしてください。"]);
+    expect(validatePluginShape({ name: "bad", toolbarItems: [{ id: "n", label: "数", module: 1 }] })).toEqual(['toolbarItems[0]（"n"） の module は文字列にしてください。']);
+  });
+
+  it("component には、アプリに組み込みの部品の名前を書く。group には、ツールバーのまとまりの名前を書く", () => {
+    expect(
+      validatePluginShape({
+        name: "ok",
+        toolbarItems: [
+          { id: "s", label: "検索", component: "search", group: "view" },
+          { id: "u", label: "未翻訳", component: "rowStates.untranslated" },
+          { id: "m", label: "部品", module: "web/item.js", group: "find" },
+        ],
+      }),
+    ).toEqual([]);
+    const problems = validatePluginShape({
+      name: "bad",
+      toolbarItems: [
+        { id: "a", label: "両方", module: "web/item.js", component: "search" },
+        { id: "b", label: "知らない部品", component: "save" },
+        { id: "c", label: "知らないまとまり", component: "search", group: "top" },
+        { id: "d", label: "まとまりが文字列でない", module: "web/item.js", group: 2 },
+      ],
+    });
+    expect(problems).toEqual([
+      'toolbarItems[0]（"a"） の module と component は、どちらか一方だけにしてください。',
+      'toolbarItems[1]（"b"） の component "save" は、アプリに組み込みの部品の名前ではありません（使える名前: search, scope, query, summary, favorites, shortcuts, columnFilters, rowStates.untranslated, rowStates.issues, rowStates.stale, rowStates.unsaved, namedFilters, rows, bulkActions, fileActions, undo, reload, columns, languages, density, issueDisplay, detail, discard）。',
+      'toolbarItems[2]（"c"） の group "top" は、ツールバーのまとまりの名前ではありません（使える名前: find, shortcuts, columnFilters, rowStates, operations, view, plugins, save）。',
+      'toolbarItems[3]（"d"） の group 2 は、ツールバーのまとまりの名前ではありません（使える名前: find, shortcuts, columnFilters, rowStates, operations, view, plugins, save）。',
+    ]);
+  });
+});
+
 describe("秘密情報の宣言（Plugin.secrets）の形", () => {
   it("正しい宣言には、問題がない（宣言がなくてもよい）", () => {
     expect(validatePluginShape({ name: "ok" })).toEqual([]);

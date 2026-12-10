@@ -566,10 +566,22 @@ async function cmdQuery(ws: Workspace, opts: CliOptions, io: CliIO): Promise<num
     ...(opts.columns ? { cells: opts.columns } : {}),
   };
 
+  // 数える条件（--count）、計算列（--calc、--percent）、言語ごとの集計（--per-language）のどれかがあれば、集計の表を出力する。
+  const summarize = opts.counts !== undefined || opts.calcs !== undefined || opts.perLanguage;
+  const summaryRequest = {
+    languages,
+    ...(resources ? { resourceIds: resources.map((r) => r.id) } : {}),
+    ...(opts.where !== undefined ? { where: opts.where } : {}),
+    ...(opts.groupBy && opts.groupBy.length > 0 ? { groupBy: opts.groupBy } : {}),
+    ...(opts.counts ? { counts: opts.counts } : {}),
+    ...(opts.calcs ? { calcs: opts.calcs } : {}),
+    ...(opts.perLanguage ? { perLanguage: true } : {}),
+  };
+
   if (opts.format !== undefined) {
     // 集計の区切りがあれば集計を、なければ行を書き出す。
     const table = request.groupBy ? "groups" : "rows";
-    const r = await ws.exportQuery({ ...request, format: opts.format, table });
+    const r = summarize ? await ws.exportSummary({ ...summaryRequest, format: opts.format }) : await ws.exportQuery({ ...request, format: opts.format, table });
     const text = `${opts.bom ? "\uFEFF" : ""}${r.text}`;
     if (opts.out !== undefined) {
       const file = path.resolve(io.cwd, opts.out);
@@ -580,6 +592,20 @@ async function cmdQuery(ws: Workspace, opts: CliOptions, io: CliIO): Promise<num
       if (r.truncated) io.stderr("行数の上限で打ち切りました。\n");
     }
     return 0;
+  }
+
+  if (summarize) {
+    const s = await ws.summary(summaryRequest);
+    if (opts.json) {
+      json(io, s);
+      return s.unreadable.length > 0 ? 1 : 0;
+    }
+    // 見出しの行、値の行、合計の行を、「 / 」で区切って出力する（合計は、表が 2 行以上のときだけ）。
+    const lines = [s.columns.map((c) => c.label).join(" / "), ...s.rows.map((row) => `  ${row.labels.join(" / ")}`)];
+    if (s.rows.length > 1) lines.push(`  ${s.total.labels.map((l, i) => (l === "" && i > 0 ? "-" : l)).join(" / ")}`);
+    for (const u of s.unreadable) lines.push(`  ${u.path}  (読めません: ${u.error})`);
+    io.stdout(lines.join("\n") + "\n");
+    return s.unreadable.length > 0 ? 1 : 0;
   }
 
   const r = await ws.query({ ...request, limit: opts.limit ?? 0 });

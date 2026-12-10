@@ -382,6 +382,28 @@ export function resolveSingleField(ctx: WsContext, raw: string, targets: Languag
   return { ...field, read: (row) => variant.read(row) };
 }
 
+/**
+ * 集計（summary）の区切りの欄。perLanguage（言語を 1 つずつ見る集計。targets はその言語だけ）のときは、
+ * 言語ごとの列を、言語を省いて書ける（その言語の列になる。その言語にない列は、値なし）。
+ */
+export function resolveGroupField(
+  ctx: WsContext,
+  raw: string,
+  targets: LanguageDef[],
+  needs: Needs,
+  what: string,
+  perLanguage: boolean,
+): ResolvedField & { read(row: RowFacts): unknown; language?: LanguageDef } {
+  if (typeof raw !== "string" || raw === "") throw invalid(`${what} には列の ID を指定してください。`);
+  const field = resolveField(ctx, { raw, pos: 0 }, targets, needs);
+  const single = field.quantifier === "one" && field.variants.length === 1;
+  if (!single && !(perLanguage && field.variants.length <= 1)) {
+    throw invalid(`${what} の "${raw}" は言語ごとの列です。"${raw.split("@")[0]}@言語 ID" のように言語を 1 つ指定するか、言語ごとの集計（perLanguage）にしてください。`);
+  }
+  const variant = field.variants[0];
+  return { ...field, read: (row) => variant?.read(row), ...(variant?.language ? { language: variant.language } : {}) };
+}
+
 /** needs に合わせて、行のセルを読む（entries と同じ順）。 */
 export async function readFacts(ctx: WsContext, doc: DocState, entries: EntryData[], needs: Needs): Promise<RowFacts[]> {
   if (entries.length === 0) return [];

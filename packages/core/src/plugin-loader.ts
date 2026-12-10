@@ -11,6 +11,7 @@ import { inspectPluginCode } from "./code-graph.js";
 import { createSettingsReader, validateSettingDefs } from "./plugin-settings.js";
 import type { PluginSettingValue } from "./plugin-settings.js";
 import type { ExtensionKind, LoadedPlugin, PluginDirSpec, PluginLayer, PluginLoadError } from "./types.js";
+import { TOOLBAR_COMPONENTS, TOOLBAR_GROUPS } from "./ui-config.js";
 
 /** 読み込む前に信頼を確かめるプラグイン（1 ファイル、またはフォルダ）。 */
 export interface PluginCandidate {
@@ -263,6 +264,7 @@ const REQUIRED_FUNCTIONS: Record<ExtensionKind, string[]> = {
   glossary: ["terms"],
   progress: ["calculate"],
   filter: ["columns", "test"],
+  toolbar: [],
 };
 
 /** 種類ごとに必須の文字列。 */
@@ -280,6 +282,8 @@ const REQUIRED_STRINGS: Record<ExtensionKind, string[]> = {
   glossary: [],
   progress: [],
   filter: ["label", "scope"],
+  // ツールバーの部品は module か component のどちらか一方があればよい（下で確かめる）。
+  toolbar: ["label"],
 };
 
 /**
@@ -415,7 +419,21 @@ export function validatePluginShape(plugin: unknown): string[] {
       if (kind === "action" && obj.runBatch !== undefined && typeof obj.runBatch !== "function") {
         problems.push(`${label} の runBatch は関数にしてください。`);
       }
-      if (kind === "renderer" && typeof obj.module === "string") {
+      if (kind === "toolbar") {
+        const hasModule = obj.module !== undefined;
+        const hasComponent = obj.component !== undefined;
+        if (hasModule && hasComponent) problems.push(`${label} の module と component は、どちらか一方だけにしてください。`);
+        else if (!hasModule && !hasComponent) {
+          problems.push(`${label} には、module（プラグインのブラウザ用モジュール）か component（アプリに組み込みの部品の名前）のどちらかを書いてください。`);
+        } else if (hasModule && typeof obj.module !== "string") problems.push(`${label} の module は文字列にしてください。`);
+        else if (hasComponent && !(TOOLBAR_COMPONENTS as readonly unknown[]).includes(obj.component)) {
+          problems.push(`${label} の component ${JSON.stringify(obj.component)} は、アプリに組み込みの部品の名前ではありません（使える名前: ${TOOLBAR_COMPONENTS.join(", ")}）。`);
+        }
+        if (obj.group !== undefined && !TOOLBAR_GROUPS.some((g) => g.id === obj.group)) {
+          problems.push(`${label} の group ${JSON.stringify(obj.group)} は、ツールバーのまとまりの名前ではありません（使える名前: ${TOOLBAR_GROUPS.map((g) => g.id).join(", ")}）。`);
+        }
+      }
+      if ((kind === "renderer" || kind === "toolbar") && typeof obj.module === "string") {
         const problem = rendererModuleProblem(obj.module);
         if (problem) problems.push(`${label} の module "${obj.module}" は使えません: ${problem}。`);
       }

@@ -15,6 +15,7 @@
 | 列ソース | `builtin.db`、`builtin.reviews` | 列の値を共有 DB に保存する。レビュー投稿を共有 DB に追記する |
 | 列 | `builtin.key`、`builtin.text`、`builtin.textStatus`、`builtin.reviewStatus`、`builtin.length` | キー、本文、進捗ステータス、レビュー、文字数の各列定義 |
 | 用語ソース | `builtin.csvGlossary` | ツリー外に置いた CSV / TSV を用語集として読み込む |
+| ツールバーの部品 | `builtin.toolbar.search` など 23 個 | 標準のツールバーの部品（検索欄、条件、列で絞り込む、行の追加と削除、行の高さなど）。設定に何も書かなくても並び、設定の `toolbar` の `hide` で消せる |
 
 ツリーの `glossary`（用語集にするリソース）と CSV / TSV の `term`（行の用語の印）もこのプラグインの options です。用語集の使い方は [GLOSSARY.md](../../GLOSSARY.md) を参照してください。
 
@@ -63,6 +64,18 @@ error 0 / warning 0 / info 0
 ```
 
 （`minimal` はこの例におけるプロジェクトフォルダ名です。）
+
+## ツールバーに並べる部品を選ぶ
+
+設定に `toolbar` を書かなければ、標準の部品がすべて並びます。ワークフローで使わない部品は、`toolbar` の `hide` に ID を書いて消します。ほかの部品は、何も書かなくても並んだままです。
+
+```json
+"toolbar": { "hide": ["builtin.toolbar.rowStates", "builtin.toolbar.undo"] }
+```
+
+この例は、「状態で絞り込む」の同梱のボタン 4 つ（`builtin.toolbar.rowStates.untranslated` など）と、「元に戻す」「やり直す」を消します。ID の前半だけを書くと、その下の部品をまとめて消せます。
+
+スタジオのプラグインの部品を足すときは `show` に書きます。標準の部品を `show` に書くと、別のまとまりに移せます。部品の ID は [settings.md のツールバーの部品](settings.md#ツールバーの部品)、書き方の一覧と決まりは [CONFIG.md の toolbar](../../CONFIG.md#toolbar) にあります。
 
 ## 検証を選ぶ
 

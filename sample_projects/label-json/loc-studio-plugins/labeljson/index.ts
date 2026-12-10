@@ -18,7 +18,7 @@
 // 逆翻訳と判定のセルを開いたときの画面（翻訳元、逆翻訳の結果、逆翻訳した文章を横に並べ、その下に LLM の判定）は、
 // プラグインでは描かない。プロジェクト設定の、列の open の cards（アプリの「カードを並べた画面」）で決めている。
 import { definePlugin } from "@loc-studio/sdk";
-import type { CellPatch, Generator, GeneratorParamDef, GeneratorRunContext, PluginSettingsReader, PluginSetupContext, RowFilterDef, TextSyntax, TextToken, ValidationIssue, Validator, WorkflowHook } from "@loc-studio/sdk";
+import type { CellPatch, Generator, GeneratorParamDef, GeneratorRunContext, Options, PluginSettingsReader, PluginSetupContext, RowFilterDef, TextSyntax, TextToken, ValidationIssue, Validator, WorkflowHook } from "@loc-studio/sdk";
 import { labelJsonFormat } from "./format";
 import { labelJsonTree } from "./tree";
 import { markupTokens, tagName } from "./web/markup.js";
@@ -313,25 +313,53 @@ function backTranslate(settings: PluginSettingsReader): Generator {
   };
 }
 
+/** 絞り込みが見る列（設定の filters の options。column: 生成列の ID。text: 本文の列の ID）。 */
+const filterColumns = (options: Options): string[] => [String(options["text"] ?? "text"), String(options["column"] ?? "backJa")];
+
+/**
+ * 訳文の入っているセルの、生成列の状態。訳文が空のとき、その言語に生成列がないとき（翻訳元の言語など）は undefined。
+ * 生成列でない列を選んだときは、値があれば "fresh"、なければ "missing" として扱う。
+ */
+function generatedState(row: { cell(columnId: string): { value: unknown; generated?: "fresh" | "stale" | "missing" } | undefined }, options: Options): "fresh" | "stale" | "missing" | undefined {
+  const [textColumn, column] = filterColumns(options) as [string, string];
+  const text = row.cell(textColumn)?.value;
+  if (typeof text !== "string" || text === "") return undefined;
+  const cell = row.cell(column);
+  if (!cell) return undefined;
+  if (cell.generated !== undefined) return cell.generated;
+  return cell.value === undefined || cell.value === null || cell.value === "" ? "missing" : "fresh";
+}
+
 /**
  * 絞り込み: 訳文が入っていて、生成列をまだ生成していない行（言語ごとに確かめる）。
  * 見る列は、設定の filters の options で決める（column: 生成列の ID。text: 本文の列の ID）。
- * その言語に生成列がないとき（翻訳元の言語など）は、合わない。生成したあとで訳文を変えた行（「変更あり」）は、
- * 生成済みとして扱う（アプリの「要確認」で探せる）。
+ * その言語に生成列がないとき（翻訳元の言語など）は、合わない。
+ * 生成したあとで訳文を変えた行（「変更あり」）は、options の stale が true のときだけ合う（生成し直しが要る行として数える）。
+ * 省略時は、生成済みとして扱う。
  */
 const notGenerated: RowFilterDef = {
   id: "labeljson.notGenerated",
   label: "未生成",
   description: "訳文が入力済みで未生成の行のみ表示",
   scope: "language",
-  columns: (options) => [String(options["text"] ?? "text"), String(options["column"] ?? "backJa")],
+  columns: filterColumns,
   test({ row, options }) {
-    const text = row.cell(String(options["text"] ?? "text"))?.value;
-    if (typeof text !== "string" || text === "") return false;
-    const cell = row.cell(String(options["column"] ?? "backJa"));
-    if (!cell) return false;
-    return cell.generated !== undefined ? cell.generated === "missing" : cell.value === undefined || cell.value === null || cell.value === "";
+    const state = generatedState(row, options);
+    return state === "missing" || (options["stale"] === true && state === "stale");
   },
+};
+
+/**
+ * 絞り込み: 訳文が入っていて、生成列の結果が最新の行（言語ごとに確かめる）。
+ * 生成したあとで訳文を変えた行（「変更あり」）と、未生成の行は合わない。見る列は、notGenerated と同じ options で決める。
+ */
+const generated: RowFilterDef = {
+  id: "labeljson.generated",
+  label: "生成済み",
+  description: "訳文が入力済みで、生成結果が最新の行のみ表示",
+  scope: "language",
+  columns: filterColumns,
+  test: ({ row, options }) => generatedState(row, options) === "fresh",
 };
 
 export default (setup: PluginSetupContext) =>
@@ -360,8 +388,10 @@ export default (setup: PluginSetupContext) =>
     validators: [tagCount],
     hooks: [statusOnSave],
     generators: [backTranslate(setup.settings), judge(setup.settings)],
-    filters: [notGenerated],
+    filters: [notGenerated, generated],
     renderers: [{ id: "labeljson.text", module: "web/markup.js" }],
+    // ツールバーに出す部品（ブラウザで動くモジュール）。言語を選ぶと、その言語についての条件式を当てる。
+    toolbarItems: [{ id: "labeljson.languageFilter", label: "言語を選んで絞り込む", module: "web/language-filter.js" }],
     columns: [
       {
         id: "labeljson.status",

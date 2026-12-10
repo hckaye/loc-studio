@@ -25,6 +25,7 @@ const KIND_LABEL: Record<string, string> = {
   glossary: "用語ソース",
   progress: "進捗計算",
   filter: "絞り込み",
+  toolbar: "ツールバーの部品",
 };
 
 export function PluginsDialog({ onClose, onUntrusted }: { onClose(): void; onUntrusted(): void }) {

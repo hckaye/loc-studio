@@ -24,6 +24,9 @@
 - [hooks](#hooks)
 - [glossaries](#glossaries)
 - [filters](#filters)
+- [favorites](#favorites)
+- [toolbar](#toolbar)
+- [ui](#ui)
 - [roles](#roles)
 - [editor](#editor)
 - [validation](#validation)
@@ -121,6 +124,9 @@ BOM 付きファイル、コメント付きファイル、未知のキーを含�
 | `hooks` | `UseRef[]` | 書き込み前後に呼ぶフック（記述順に実行） |
 | `glossaries` | `UseRef[]` | 用語ソース（リソース外の場所から用語を読み込む実装）。記述順に、リソース由来の用語の後ろへ追加 |
 | `filters` | `RowFilterUse[]` | 名前付きの絞り込み（プラグインが登録した実装）。ツールバーのボタンと条件式の欄として使える |
+| `favorites` | `ProjectFavorite[]` | プロジェクトのお気に入り（絞り込みの条件式や集計の定義）。お気に入りのメニューとパネル、ツールバーのボタンに表示 |
+| `toolbar` | `{ show?, hide?, base? }` か `ToolbarUse[]` | ツールバーに並べる部品。標準の並び（同梱のプラグインが登録した部品）に足す部品（`show`）と、消す部品（`hide`）を書く |
+| `ui` | `{ hide?: UiPartId[] }` | ツールバーのほかの画面の部品（ツリー、上下のバー、お気に入りのパネル）のうち、表示しないもの |
 | `roles` | `Record<string, RoleDef>` | 役割定義（Web モード）。同梱の役割に追加、または同じ ID で上書き |
 | `editor` | `EditorConfig` | 本文編集画面の設定（参照する言語・列、文字数の数え方） |
 | `validators` | `(string \| ValidatorUse)[]` | 使用するバリデータ |
@@ -149,6 +155,9 @@ BOM 付きファイル、コメント付きファイル、未知のキーを含�
 | `hooks` | 実行するフックなし | ○ | サーバー管理者 | なし |
 | `glossaries` | 用語ソースなし（用語集リソースと用語マーク付きの行のみ） | ○ | サーバー管理者 | なし |
 | `filters` | 絞り込みなし | | `manage` 権限 | なし |
+| `favorites` | プロジェクトのお気に入りなし（個人のお気に入りのみ） | | `manage` 権限 | なし |
+| `toolbar` | 標準の部品をすべて、標準の並びで表示 | | `manage` 権限 | なし |
+| `ui` | すべての部品を表示 | | `manage` 権限 | なし |
 | `roles` | 同梱の 4 つの役割 | | サーバー管理者 | なし |
 | `editor` | 参照欄は基準言語の本文とその言語の生成列。文字数はコードポイント数 | | `manage` 権限 | なし |
 | `validators` | 検証なし | | `manage` 権限 | 検証 |
@@ -165,7 +174,7 @@ BOM 付きファイル、コメント付きファイル、未知のキーを含�
 
 ## すべてのキーを書いた例
 
-`ProjectConfig` の 23 キーをすべて記述した設定例です。各キーの詳細は後続の節で説明します。実際のプロジェクトでは必要なキーのみを記述してください。
+`ProjectConfig` の 26 キーをすべて記述した設定例です。各キーの詳細は後続の節で説明します。実際のプロジェクトでは必要なキーのみを記述してください。
 
 ```json
 {
@@ -201,6 +210,25 @@ BOM 付きファイル、コメント付きファイル、未知のキーを含�
   "filters": [
     { "use": "mystudio.notGenerated", "id": "notTranslated", "label": "機械翻訳がまだ", "options": { "column": "mt" } }
   ],
+  "favorites": [
+    { "id": "untranslated", "label": "未翻訳", "where": "text@any is empty", "toolbar": true },
+    { "id": "koWip", "label": "韓国語: 作業中", "where": "textStatus@ko = wip", "languages": ["ja", "ko"] },
+    {
+      "id": "progress",
+      "label": "言語ごとの進み具合",
+      "summary": {
+        "perLanguage": true,
+        "counts": [{ "label": "未翻訳", "where": "text is empty" }, { "label": "確定", "where": "textStatus = done" }],
+        "calcs": [{ "label": "翻訳率", "expr": "(rows - 未翻訳) / rows", "format": "percent" }, { "label": "残り", "expr": "rows - 確定" }]
+      }
+    }
+  ],
+  "toolbar": {
+    "base": "standard",
+    "hide": ["builtin.toolbar.rowStates.unsaved"],
+    "show": [{ "use": "mystudio.languageFilter", "group": "rowStates", "options": { "label": "未翻訳の言語", "where": "text@{language} is empty" } }]
+  },
+  "ui": { "hide": ["tree.matchCounts", "status.storage"] },
   "sources": {
     "teamStatus": { "use": "builtin.db", "options": { "namespace": "mygame.status" } }
   },
@@ -268,6 +296,7 @@ BOM 付きファイル、コメント付きファイル、未知のキーを含�
 - 用語ソース `builtin.csvGlossary` が読み込む、見出しが `ID,JP,EN` の `Glossary/vendor-terms.csv`（ツリー外）。ファイルが存在しない場合は警告を出し、その用語ソースなしで動作します。
 - プラグインフォルダ（`loc-studio-plugins/`）に配置したアクション `mystudio.trim` / `mystudio.openTicket`（[plugins/action.md](plugins/action.md#例)）とフック `mystudio.resetOnSave`（[plugins/hook.md](plugins/hook.md#例)）。`actions`、`hooks`、`review.targets` には同梱実装がないためプラグインが必要です。プラグインを置かない場合はこれら 3 キーを省略します。
 - 同じプラグインフォルダに配置した絞り込み `mystudio.notGenerated`（[plugins/filter.md](plugins/filter.md#例)）。`filters` にも同梱実装がないため、プラグインを置かない場合はこのキーも省略します。
+- 同じプラグインフォルダに配置したツールバーの部品 `mystudio.languageFilter`（[plugins/toolbar.md](plugins/toolbar.md#例-言語を選んでその言語の条件で絞り込む)）。`toolbar` は、標準の並びから「未保存」（`builtin.toolbar.rowStates.unsaved`）を消し、この部品を「状態で絞り込む」のまとまりに足しています。プラグインを置かない場合は、`show` を削除します。
 - `generators` の接続先（`endpoint`）はサンプル URL です。生成を実行するまで接続は発生しません。
 
 2026-11-18 に Windows 11（Node.js 26.5.1）で、この設定ファイル、上の CSV（3 行）、2 つの文書から取り出したプラグインを一時フォルダに配置して次を確認しました。
@@ -288,6 +317,12 @@ BOM 付きファイル、コメント付きファイル、未知のキーを含�
 同日、`trust`（`"prompt"`）を追加した構成でも CLI の `plugins`（`--json` の `errors` / `warnings` が空）、`tree`、`validate`、`generate mt --dry-run`（8 件カウント）を確認しました（サービス層の `info()` および画面は未確認）。`"always"` の挙動は [trust](#trust) に記載しています。
 
 2026-12-04 に `filters`（絞り込み `mystudio.notGenerated`）を追加した構成で再検証し、CLI の `plugins`（`--json` の `errors` / `warnings` が空）、`query --where "notTranslated"`（英語か韓国語の本文がある 3 行をカウント）、`generate mt --where "notTranslated" --dry-run` を確認しました（サービス層の `info()` および画面は未確認）。
+
+2026-12-09 に `favorites`、`toolbar`（ツールバーの部品 `mystudio.languageFilter`）、`ui` を追加した構成で再検証し、CLI の `plugins`（`--json` の `errors` / `warnings` が空）とサービス層の `info()`（`warnings` と `pluginErrors` が空、`ui.hidden` が 2 件、`favorites` が 3 件、`toolbarItems` が 1 件）を確認しました。あわせて、`query --per-language --count "未翻訳=text is empty" --count "確定=textStatus = done"` が言語ごとの行数と条件ごとの数を出力すること、お気に入り `progress` の集計の定義でサービス層の `summary` が言語ごとの行を返すことを確認しました。画面での表示は、この構成では確認していません。
+
+同日、`toolbar` を、標準の並びから消す部品（`hide` に `builtin.toolbar.rowStates.unsaved`）と足す部品（`show` に `mystudio.languageFilter`）を書く形に、`ui.hide` を `tree.matchCounts` と `status.storage` に書き換えた構成で再検証しました。この例の設定、見出しを合わせた CSV、文書から取り出したプラグイン（`action.md`、`hook.md`、`filter.md`、`toolbar.md` の例）を一時フォルダに配置し、CLI の `plugins`（`--json` の `errors` / `warnings` が空）とサービス層の `info()`（設定ファイルとプラグインを信頼したあと、`warnings` と `pluginErrors` が空、`ui.hidden` が 2 件、`favorites` が 3 件、`toolbarItems` が 23 件で、標準の部品から「未保存」を除いた 22 個のあとに、まとまりが `rowStates` の `mystudio.languageFilter` が入ること、`rendererModule("mystudio.languageFilter", "toolbar")` のハッシュが一致すること）を確認しました。画面での表示は、この構成では確認していません（`toolbar` に `hide` と `show` を書いた構成の画面は、`sample_projects/label-json` で確認しています）。
+
+2026-12-10 に、お気に入り `progress` の集計の定義に計算列（`calcs`。翻訳率と残り）を追加した構成で再検証しました。同じ手順（この例の設定、見出しを合わせた CSV、文書から取り出したプラグインを一時フォルダに配置）で、CLI の `plugins`（`--json` の `errors` / `warnings` が空）とサービス層の `info()`（`warnings` と `pluginErrors` が空、`favorites` が 3 件で、`progress` の `summary` に `calcs` が 2 件入ること）を確認しました。あわせて、その定義でサービス層の `summary` が、言語ごとの行に翻訳率（`100.0%`、`75.0%` など）と残りの行数を返すこと、CLI の `query --per-language --count … --percent "翻訳率=(rows - 未翻訳) / rows" --calc "残り=rows - 確定"` が同じ値を出力することを確認しました。画面での表示は、この構成では確認していません（計算列のあるお気に入りの画面は、`sample_projects/label-json` で確認しています）。
 
 ## use と options
 
@@ -931,6 +966,200 @@ API キーは秘密情報 `llm.apiKey` から読み込みます（ローカル�
 - `id` には、列の ID と同じ名前、空白や `( ) , " ' = < > ~ ! @` を含む名前、`and` / `or` / `not` / `is` / `in` / `empty` は使用できません。
 - 無効な設定（未登録、`id` の重複、`id` に使えない名前）は、警告を出してその絞り込みだけを除外します。絞り込みが参照する列が設定にない場合は、警告を出したうえで、その列を値なしとして扱います。
 - コードの場所や接続先を指定する値ではないため、信頼確認の対象外です。Web モードでは `manage` 権限で変更できます。
+
+## favorites
+
+```json
+"favorites": [
+  { "id": "untranslated", "label": "未翻訳", "description": "訳文が空の行", "where": "text@any is empty", "toolbar": true },
+  { "id": "koWip", "label": "韓国語: 作業中", "where": "textStatus@ko = wip", "languages": ["ja", "ko"] },
+  {
+    "id": "progress",
+    "label": "言語ごとの進み具合",
+    "summary": {
+      "perLanguage": true,
+      "counts": [{ "label": "未翻訳", "where": "text is empty" }, { "label": "確定", "where": "textStatus = done" }],
+      "calcs": [{ "label": "翻訳率", "expr": "(rows - 未翻訳) / rows", "format": "percent" }, { "label": "残り", "expr": "rows - 確定" }]
+    }
+  }
+]
+```
+
+プロジェクトで共有するお気に入りを列挙します。画面では、記述順に、「お気に入り」のメニューの「プロジェクトのお気に入り」と、ツリーの上のお気に入りのパネルに表示されます。`toolbar` が `true` のものは、ツールバーの「ショートカット」にもボタンで表示されます。個人のお気に入り（画面で保存したもの。その PC の DB に保存）とは別に扱われ、画面からは削除できません。
+
+| 項目 | 型 | 意味 |
+| --- | --- | --- |
+| `id` | `string` | お気に入りの ID（必須。ほかのお気に入りと重複不可） |
+| `label` | `string` | ボタンに表示する名前（必須） |
+| `description` | `string` | ツールチップに表示する説明 |
+| `where` | `string` | 絞り込みの条件式（[QUERY.md](QUERY.md#条件式の書き方)）。省略時は条件式なし |
+| `languages` | `LanguageId[]` | 表示する言語。指定すると、適用時に表示する言語を切り替える |
+| `view` | `"grid" \| "search" \| "summary"` | 開く画面。`grid` はリソースの表、`search` はプロジェクト全体の検索結果、`summary` は集計。省略時は、`summary` があれば `"summary"`、なければ `"grid"` |
+| `summary` | `SummaryDef` | 集計の定義。`view` が `"summary"` のときに使う |
+| `toolbar` | `boolean` | `true` にすると、ツールバーにもボタンを表示 |
+
+集計の定義（`summary`）の項目は次のとおりです。画面の集計については [QUERY.md の集計](QUERY.md#集計)を参照してください。
+
+| 項目 | 型 | 意味 |
+| --- | --- | --- |
+| `perLanguage` | `boolean` | `true` にすると、表示中の言語を 1 つずつ集計し、言語ごとの行を返す。条件式と区切りの欄は、言語を省いて書くと、その言語の列になる（`text is empty`、`status`） |
+| `groupBy` | `string[]` | 集計の区切りにする欄（4 個まで）。欄の値の組ごとに行を分ける |
+| `counts` | `{ label, where }[]` | 数える条件（30 個まで）。`label` は表の列の見出し、`where` は条件式。条件に合う行の数が列になる |
+| `calcs` | `{ label, expr, format?, digits? }[]` | 計算列（30 個まで）。`label` は表の列の見出し、`expr` は計算式。行数や数える条件の数から計算した値が列になる |
+
+計算列（`calcs`）の項目は次のとおりです。計算式の書き方は [QUERY.md の計算列](QUERY.md#計算列)を参照してください。
+
+| 項目 | 型 | 意味 |
+| --- | --- | --- |
+| `label` | `string` | 表の列の見出し（必須）。数える条件やほかの計算列と重複不可 |
+| `expr` | `string` | 計算式（必須）。`rows`、`characters`、`words`、数える条件と計算列の見出し、数、`+ - * /`、かっこ、`total(式)`、`subtotal(式)` を書ける |
+| `format` | `"number" \| "percent"` | 表示形式。`percent` は値を 100 倍して `%` を付ける。省略時は `number` |
+| `digits` | `number` | 小数点以下の桁数（0 以上 6 以下の整数）。省略時は、`percent` が 1 桁、`number` が 2 桁まで（末尾の 0 は表示しない） |
+
+- お気に入りを押すと、条件式を `where` に入れ替え、`view` の画面を開きます。列の値の絞り込みと、行の状態の絞り込みは変えないため、お気に入りの条件に重ねて使えます。効いているお気に入りをもう一度押すと、条件式を外して表に戻ります。
+- 条件式には、設定の `filters` の絞り込みを欄として書けます（`status@ko = in-review and notTranslated@ko`）。
+- 使えないお気に入り（`id` や `label` がない、`id` の重複、プロジェクトにない言語、誤った条件式、列の選択肢にない値、誤った計算式、計算式に書いた列にない名前）は、理由を警告に出して、そのお気に入りだけを除外します。
+- 画面の表示だけを決める項目のため、信頼確認の対象外です。Web モードでは `manage` 権限で変更できます。
+
+## toolbar
+
+```json
+"toolbar": {
+  "hide": ["builtin.toolbar.rowStates", "builtin.toolbar.undo"],
+  "show": [
+    { "use": "mystudio.languageFilter", "group": "rowStates", "options": { "label": "未翻訳の言語", "where": "text@{language} is empty" } }
+  ]
+}
+```
+
+ツールバーに並べる部品を決めます。部品は、プラグインが登録した `ToolbarItem` です。検索欄や「列で絞り込む」などの標準の部品も、同梱のプラグイン `@loc-studio/builtin` が `builtin.toolbar.*` の ID で登録しています。
+
+`toolbar` を省略すると、標準の部品がすべて、標準の並びで表示されます。設定には、標準の並びと違うところだけを書きます。
+
+| 項目 | 型 | 意味 |
+| --- | --- | --- |
+| `show` | `ToolbarUse[]` | 足す部品。スタジオのプラグインの部品は、ここに書くと表示されます |
+| `hide` | `string[]` | 標準の並びから消す部品の ID。ID の前半だけを書くと、その下の部品をまとめて消します |
+| `base` | `"standard"` か `"empty"` | 土台にする並び。省略すると `"standard"`（標準の並び）。`"empty"` にすると、`show` に書いた部品だけを並べます |
+
+配列で書くと、`show` だけを書いたものとして扱います。`"toolbar": ["mystudio.languageFilter"]` は、標準の並びに部品を 1 つ足します。
+
+### よくある書き方
+
+| したいこと | 書き方 |
+| --- | --- |
+| 標準のツールバーのまま使う | `toolbar` を書かない |
+| 標準の並びから、使わない部品を消す | `"toolbar": { "hide": ["builtin.toolbar.undo", "builtin.toolbar.detail"] }` |
+| 「状態で絞り込む」の同梱のボタン 4 つをまとめて消す | `"toolbar": { "hide": ["builtin.toolbar.rowStates"] }` |
+| まとめて消したうちの 1 つだけを残す | `"toolbar": { "hide": ["builtin.toolbar.rowStates"], "show": ["builtin.toolbar.rowStates.stale"] }` |
+| プラグインの部品を足す | `"toolbar": { "show": ["mystudio.languageFilter"] }` |
+| プラグインの部品を、標準の部品の途中に置く（「要確認」と「未保存」の間） | `"toolbar": { "show": [{ "use": "mystudio.languageFilter", "group": "rowStates" }, "builtin.toolbar.rowStates.unsaved", "builtin.toolbar.namedFilters"] }` |
+| 標準の部品を、別のまとまりに移す | `"toolbar": { "show": [{ "use": "builtin.toolbar.detail", "group": "operations" }] }` |
+| 使う部品だけを、一から並べる | `"toolbar": { "base": "empty", "show": ["builtin.toolbar.search", "builtin.toolbar.columnFilters", "builtin.toolbar.languages"] }` |
+
+### show（足す部品）
+
+要素は、部品の ID の文字列か、次の形のオブジェクトです。
+
+| 項目 | 型 | 意味 |
+| --- | --- | --- |
+| `use` | `string` | 部品の登録 ID（必須） |
+| `group` | `string` | 並べるまとまり。省略すると、部品の既定のまとまり |
+| `options` | `object` | 部品のモジュールに渡す値（プラグインのモジュールで描く部品だけが受け取ります） |
+
+- 足した部品は、まとまりごとに、標準の部品のあとに、書いた順で並びます。
+- 標準の部品を書くと、その部品は、標準の位置から、書いた位置（まとまりの末尾。`group` を書けば、そのまとまりの末尾）に移ります。まとまりの中の順を入れ替えたいときは、後ろに置きたい部品を、置きたい順に書きます。
+- 部品の位置を直接指定するキー（「この部品の前」「この部品のあと」）はありません。足す部品を標準の部品の途中に置くときは、足す部品に続けて、その後ろに置く標準の部品を、標準の並びの順に書きます。上の表の例では、`mystudio.languageFilter` のあとに「未保存」と設定の `filters` のボタンを書いているので、「状態で絞り込む」のまとまりは、未翻訳のみ、問題あり、要確認、`mystudio.languageFilter`、未保存、設定の `filters` のボタンの順になります。
+- `show` に書いた部品は、`hide` に当てはまっていても表示されます（まとめて消して、一部だけを残す書き方ができます）。
+- プラグインのモジュールで描く部品は、`options` を変えて複数回並べられます。標準の部品（アプリに組み込みの部品）は、1 回だけ並べられます。2 回目は、警告を出して除外します。
+
+### hide（消す部品）
+
+- 値は、部品の ID です。ID が同じ部品と、ID がその値に `.` を付けたもので始まる部品を、標準の並びから消します。`"builtin.toolbar.rowStates"` は `builtin.toolbar.rowStates.untranslated` などの 4 つを消し、`"builtin.toolbar"` は標準の部品をすべて消します。
+- `.` の区切りで比べます。`"builtin.toolbar.row"` は、`builtin.toolbar.rows` にも `builtin.toolbar.rowStates.stale` にも当てはまりません。
+- 当てはまる部品が 1 つも登録されていない値は、使える ID を添えて警告します。
+
+### まとまりと並ぶ順
+
+ツールバーは、役目ごとのまとまりに見出しを付けて並べます。まとまりの順は決まっていて、変えられません。部品が 1 つもないまとまりは、見出しごと表示されません。
+
+| `group` | 段 | 見出し | 標準で入る部品 |
+| --- | --- | --- | --- |
+| `find` | 上 | 検索 | 検索欄、検索範囲、条件、集計、お気に入り |
+| `shortcuts` | 上 | ショートカット | ツールバーに表示したお気に入りのボタン |
+| `columnFilters` | 上 | 列で絞り込む | 列で絞り込む |
+| `rowStates` | 上 | 状態で絞り込む | 未翻訳のみ、問題あり、要確認、未保存、設定の `filters` のボタン |
+| `operations` | 下 | 操作 | 行を追加・行を削除、一括アクション、アクション、元に戻す・やり直す、再読み込み |
+| `view` | 下 | 表示 | 列、言語、行の高さ、検証表示、詳細 |
+| `plugins` | 下 | プラグイン | なし（`group` を書かないプラグインの部品が入ります） |
+| `save` | 下（右端） | なし | 取り消す。「保存」は、このまとまりの最後にいつも表示されます |
+
+### 標準の並び
+
+`toolbar` を省略したときに並ぶ部品です。上から順に並びます。`hide` と `show` には、この表の ID を書きます。部品ごとの説明は [同梱のプラグインの設定項目](bundled-plugins/builtin/settings.md#ツールバーの部品)にあります。
+
+| ID | 部品 | まとまり |
+| --- | --- | --- |
+| `builtin.toolbar.search` | 検索欄 | `find` |
+| `builtin.toolbar.scope` | 検索範囲の切り替え（このファイル / 全体） | `find` |
+| `builtin.toolbar.query` | 「条件」 | `find` |
+| `builtin.toolbar.summary` | 「集計」 | `find` |
+| `builtin.toolbar.favorites` | 「お気に入り」のメニュー | `find` |
+| `builtin.toolbar.shortcuts` | ツールバーに表示したお気に入りのボタン | `shortcuts` |
+| `builtin.toolbar.columnFilters` | 「列で絞り込む」 | `columnFilters` |
+| `builtin.toolbar.rowStates.untranslated` | 「未翻訳のみ」 | `rowStates` |
+| `builtin.toolbar.rowStates.issues` | 「問題あり」 | `rowStates` |
+| `builtin.toolbar.rowStates.stale` | 「要確認」 | `rowStates` |
+| `builtin.toolbar.rowStates.unsaved` | 「未保存」 | `rowStates` |
+| `builtin.toolbar.namedFilters` | 設定の `filters` の絞り込みのボタン | `rowStates` |
+| `builtin.toolbar.rows` | 「行を追加」「行を削除」 | `operations` |
+| `builtin.toolbar.bulkActions` | 「一括アクション」 | `operations` |
+| `builtin.toolbar.fileActions` | 「アクション」（リソース全体が対象のアクション） | `operations` |
+| `builtin.toolbar.undo` | 「元に戻す」「やり直す」 | `operations` |
+| `builtin.toolbar.reload` | 「再読み込み」 | `operations` |
+| `builtin.toolbar.columns` | 「列」（列の表示） | `view` |
+| `builtin.toolbar.languages` | 「言語」（表示する言語） | `view` |
+| `builtin.toolbar.density` | 「行の高さ」 | `view` |
+| `builtin.toolbar.issueDisplay` | 「検証表示」 | `view` |
+| `builtin.toolbar.detail` | 「詳細」（詳細パネル） | `view` |
+| `builtin.toolbar.discard` | 「取り消す」（未保存の変更の取り消し） | `save` |
+
+### 決まり
+
+- 「保存」と、絞り込みが効いているときの「絞り込みを解除」は部品ではなく、何を書いても表示されます（標準の部品をすべて消すと、この 2 つだけのツールバーになります）。
+- ツールバーに並んでいない切り替えの見え方は、既定に戻ります。「行の高さ」を消すと全行表示、「検証表示」を消すとアイコン表示、「詳細」を消すと詳細パネルは閉じたままになります（前に選んだ見え方が保存されていても同じです）。「ショートカット」を消すと、お気に入りの「ツールバーに表示」の切り替えも表示されません。
+- 絞り込みのボタンを消しても、保存されていた絞り込みやお気に入りで効いている絞り込みは、「絞り込みを解除」で外せます。
+- 対象のないときは、並んでいても表示されない部品があります。「アクション」はリソース全体が対象のアクションがないとき、「一括アクション」は表を開いていないとき、設定の `filters` のボタンは `filters` がないときです。
+- 登録されていない ID と、モジュールを配信できない部品は、警告を出してその部品だけを除外します。`group` がまとまりの名前でないときは、警告を出して、部品の既定のまとまりに並べます。
+- 形の誤りは、警告を出して、誤った部分だけを使いません。`toolbar` がオブジェクトでも配列でもないときは標準の並びにし、`show` や `hide` が配列でないときはその項目を無視し、知らないキーは無視し、`base` が `"standard"` でも `"empty"` でもないときは標準の並びを土台にします。
+- 変わるのは画面の表示だけです。操作できるかどうか（権限）は変わりません。消した操作も、コマンドラインや API からは実行できます。
+- どの部品を表示するかを選ぶだけで、コードの場所は指定しません（部品のコードは、同梱のプラグインか、信頼確認を通ったプラグインのものです）。Web モードでは `manage` 権限で変更できます。
+- 部品の実装方法は [plugins/toolbar.md](plugins/toolbar.md) を参照してください。
+
+## ui
+
+```json
+"ui": { "hide": ["tree.progress", "status.storage"] }
+```
+
+ツールバーのほかの画面の部品（ツリー、上下のバー、お気に入りのパネル）のうち、プロジェクトのワークフローで使わないものを、表示しないようにします。`hide` に、次の表の ID を並べます。ツールバーの部品は、ここではなく [toolbar](#toolbar) の `hide` で消します。
+
+| ID | 表示しなくなる部品 |
+| --- | --- |
+| `topbar.plugins` | 上のバーの「プラグイン」 |
+| `tree.search` | ツリーの「名前で絞り込む」 |
+| `tree.create` | ツリーの「リソースを作成」 |
+| `tree.progress` | ツリーの進捗（進捗の列の名前と、進捗のバー） |
+| `tree.issues` | ツリーのエラーの数 |
+| `tree.matchCounts` | ツリーの、条件に一致する行の数 |
+| `sidebar.favorites` | お気に入りのパネル |
+| `status.storage` | 下のバーの「共有 DB / ローカル DB」 |
+| `status.resourceIssues` | 下のバーの「このファイルの検証」 |
+
+- `tree.progress` と `tree.issues` の両方を指定すると、ツリーは進捗とエラーの数の集計を読み込みません。`tree.matchCounts` を指定すると、リソースごとの一致件数を数えません。
+- 上のバーの「設定」、下のバーの「設定とファイルの警告」は、表示しないようにはできません。
+- 変わるのは画面の表示だけです。操作できるかどうか（権限）は変わりません。権限は `roles` で決めます。表示していない操作も、コマンドラインや API からは実行できます。
+- `hide` にある、表にない ID は、警告を出して無視します。ツールバーの部品の ID（`toolbar.undo` など）を書いたときは、警告で、`toolbar` の `hide` に書くよう案内します。
 
 ## roles
 

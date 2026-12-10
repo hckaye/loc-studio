@@ -3,9 +3,9 @@
  */
 import { existsSync } from "node:fs";
 import path from "node:path";
-import { EXTENSION_FIELDS, EXTENSION_KINDS, isEnforceable } from "@loc-studio/core";
+import { EXTENSION_FIELDS, EXTENSION_KINDS, isEnforceable, resolveProjectFavorites, resolveUiConfig } from "@loc-studio/core";
 import type { ExtensionKind } from "@loc-studio/core";
-import type { Action } from "@loc-studio/sdk";
+import type { Action, ProjectFavorite } from "@loc-studio/sdk";
 import type { ActionInfo, PluginInfo, ProjectInfo } from "./api-types.js";
 import type { WsContext } from "./context.js";
 import { enumOf } from "./context.js";
@@ -13,7 +13,10 @@ import { listSettings } from "./settings-api.js";
 import { untrustedInfo } from "./trust.js";
 import { currentCall } from "./call-context.js";
 import { permissionsFor, roleList } from "./permissions.js";
-import { listRenderers } from "./renderers.js";
+import { listRenderers, listToolbarItems } from "./renderers.js";
+import { checkSummary } from "./summary-api.js";
+import { compileQuery } from "./query.js";
+import { errorText } from "./context.js";
 
 function actionInfo(a: Action): ActionInfo {
   const info: ActionInfo = { id: a.id, label: a.label, target: a.target };
@@ -29,6 +32,7 @@ export async function info(ctx: WsContext): Promise<ProjectInfo> {
   const config = project.config;
   // 独自描画の確認で出る警告も warnings に入るよう、先に求める。
   const renderers = await listRenderers(ctx);
+  const toolbarItems = await listToolbarItems(ctx);
   const user = ctx.userInfo();
   const validators = new Map<string, { id: string; label: string }>();
   for (const rv of project.resolveValidators()) validators.set(rv.validator.id, { id: rv.validator.id, label: rv.validator.label });
@@ -93,6 +97,22 @@ export async function info(ctx: WsContext): Promise<ProjectInfo> {
   // 進捗の計算（設定の grid.progress）。登録されていないときの警告は、プロジェクトを開いたときに出ている。
   const calculator = project.progressCalculator()?.calculator;
   const progress = calculator ? { id: calculator.id, ...(typeof calculator.unit === "string" && calculator.unit !== "" ? { unit: calculator.unit } : {}) } : undefined;
+  // 画面の部品の出し分けと、プロジェクトのお気に入り。条件式の誤ったお気に入りは、出さずに知らせる。
+  const ui = resolveUiConfig(config);
+  warnings.push(...ui.warnings);
+  const declared = resolveProjectFavorites(config);
+  warnings.push(...declared.warnings);
+  const favorites: ProjectFavorite[] = [];
+  for (const favorite of declared.favorites) {
+    const languages = favorite.languages ? favorite.languages.flatMap((id) => project.language(id) ?? []) : project.languages;
+    try {
+      if (favorite.summary) checkSummary(ctx, { ...favorite.summary, ...(favorite.where !== undefined ? { where: favorite.where } : {}), languages: languages.map((l) => l.id) });
+      else compileQuery(ctx, favorite.where, languages);
+      favorites.push(favorite);
+    } catch (err) {
+      warnings.push(`設定の favorites の "${favorite.id}"（${favorite.label}）は使えません: ${errorText(err)}`);
+    }
+  }
   warnings.push(...ctx.runtimeWarnings);
   return {
     name: config.name ?? path.basename(project.root),
@@ -114,6 +134,8 @@ export async function info(ctx: WsContext): Promise<ProjectInfo> {
     reviewTargets: ctx.reviewTargets().filter((a) => a.action.target === "review").map((a) => actionInfo(a.action)),
     validators: [...validators.values()],
     filters: project.rowFilters().map((f) => ({ id: f.id, label: f.label, ...(f.description !== undefined ? { description: f.description } : {}), scope: f.scope })),
+    ui: { hidden: ui.hidden },
+    favorites,
     blockComplete: config.validation?.blockComplete ?? false,
     warnings,
     pluginErrors: project.pluginErrors,
@@ -123,6 +145,7 @@ export async function info(ctx: WsContext): Promise<ProjectInfo> {
     permissions: permissionsFor(currentCall(), project.roles()),
     roles: roleList(project.roles()),
     renderers,
+    toolbarItems,
   };
 }
 

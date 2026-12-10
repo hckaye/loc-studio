@@ -9,6 +9,7 @@ function notFound(): Response {
 
 /**
  * GET /api/renderer/<id>?project=…&h=<hash>  プラグインの独自描画のモジュール（ブラウザが import する）。
+ * kind=toolbar を付けると、ツールバーの部品のモジュール。
  * - 認証（ローカルは起動の合言葉、Web はセッション）と、同じオリジン（Sec-Fetch-Site: same-origin。ないときは認証のクッキー）が必要。
  *   別のサイトの <script> から読み込めない。
  * - この起動ですでに開いたプロジェクトだけ（GET でワークスペースを開いたり、状態を変えたりしない）。
@@ -23,7 +24,8 @@ export async function GET(request: Request, ctx: { params: Promise<{ id: string 
     const projectId = await resolveProjectId(url.searchParams.get("project") ?? undefined);
     if (!isOpened(projectId)) return notFound();
     const rt = await getRuntime();
-    const mod = await rt.rendererModule({ projectId, id, ...(g.user ? { user: g.user } : {}) });
+    const kind = url.searchParams.get("kind") === "toolbar" ? "toolbar" : "renderer";
+    const mod = await rt.rendererModule({ projectId, id, kind, ...(g.user ? { user: g.user } : {}) });
     if (!mod) return notFound();
     const fresh = url.searchParams.get("h") === mod.hash;
     return new Response(mod.source, {

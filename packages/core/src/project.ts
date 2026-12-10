@@ -39,6 +39,8 @@ import { createProjectReader } from "./project-reader.js";
 import { resolveRoles } from "./roles.js";
 import { resolveRowFilters } from "./row-filters.js";
 import type { ResolvedRowFilter } from "./row-filters.js";
+import { resolveToolbarItems } from "./ui-config.js";
+import type { ResolvedToolbarItem } from "./ui-config.js";
 import { createMemoryDb } from "./memory-db.js";
 import { defaultPluginDirs, loadPluginDirs } from "./plugin-loader.js";
 import type { PluginCandidate } from "./plugin-loader.js";
@@ -173,6 +175,8 @@ export interface Project {
   progressCalculator(): { calculator: ProgressCalculator; options: Options } | undefined;
   /** 設定の filters で選んだ絞り込み（使えないものは除く。警告は開いたときに出している）。 */
   rowFilters(): ResolvedRowFilter[];
+  /** 設定の toolbar で選んだ、プラグインのツールバーの部品（使えないものは除く。警告は開いたときに出している）。 */
+  toolbarItems(): ResolvedToolbarItem[];
   /**
    * その言語の「基にする列」（LanguageDef.basedOnColumn）。指定がない、使えない、本文の列を指している場合は undefined
    * （基の値は、基にする言語の本文）。使えない指定の警告は、開いたときに出している。
@@ -284,6 +288,7 @@ interface ProjectState {
   columns: ColumnDef[];
   roles: Record<string, RoleDef>;
   rowFilters: ResolvedRowFilter[];
+  toolbarItems: ResolvedToolbarItem[];
   pluginSettings: PluginSettingsState[];
 }
 
@@ -336,6 +341,7 @@ async function buildState(root: string, opts: OpenProjectOptions): Promise<Proje
   // 言語の「基にする列」の、使えない指定。
   const baseColumnWarnings = config.languages.flatMap((l) => resolveBaseColumn(l, resolved.columns).problem ?? []);
   const rowFilters = resolveRowFilters(config, registry, resolved.columns);
+  const toolbarItems = resolveToolbarItems(config, registry);
   const warnings = [
     ...loaded.local.warnings,
     ...dirWarnings,
@@ -344,6 +350,7 @@ async function buildState(root: string, opts: OpenProjectOptions): Promise<Proje
     ...resolved.warnings,
     ...baseColumnWarnings,
     ...rowFilters.warnings,
+    ...toolbarItems.warnings,
     ...roles.warnings,
     ...pluginSettings.warnings,
   ];
@@ -363,6 +370,7 @@ async function buildState(root: string, opts: OpenProjectOptions): Promise<Proje
     columns: resolved.columns,
     roles: roles.roles,
     rowFilters: rowFilters.filters,
+    toolbarItems: toolbarItems.items,
     pluginSettings: pluginSettings.states,
   };
 }
@@ -714,6 +722,10 @@ class ProjectImpl implements Project {
 
   rowFilters(): ResolvedRowFilter[] {
     return this.state.rowFilters;
+  }
+
+  toolbarItems(): ResolvedToolbarItem[] {
+    return this.state.toolbarItems;
   }
 
   resolveValidators(): ResolvedValidator[] {
